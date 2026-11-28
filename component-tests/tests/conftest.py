@@ -25,7 +25,11 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     pytest-xdist hands each worker a consecutive run of the collected tests, and work
     stealing takes tests from the end of a worker's run. Slow tests next to each other
     would wait for each other on one worker while the rest sit idle; spread out, each
-    starts early on a worker of its own (as long as there are as many workers)."""
+    starts early on a worker of its own (as long as there are as many workers).
+
+    This shortens only parallel runs, such as CI's `-n auto`. The pipeline's component
+    runner (app/languages/python/component_suite) runs the suite in one process, where
+    the new order changes nothing."""
     slow = [item for item in items if item.get_closest_marker("slow")]
     if not slow:
         return

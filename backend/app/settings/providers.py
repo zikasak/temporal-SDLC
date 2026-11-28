@@ -173,11 +173,15 @@ async def _pi_models() -> list[ModelOption]:
 # version. Failures and empty catalogs are not kept, so "refresh provider options" after
 # fixing the provider discovers again at once.
 CLAUDE_CATALOG_TTL_SECONDS = 300.0
+# How long one provider's discovery may take.
+DISCOVERY_TIMEOUT_SECONDS = 20
 
 
-def _reused(discover, ttl: float):
+def _reused(discover, ttl: float, timeout: float = DISCOVERY_TIMEOUT_SECONDS):
     """`discover`, with its last non-empty result reused for `ttl` seconds. Concurrent
-    callers while nothing is cached share one discovery."""
+    callers while nothing is cached share one discovery, which is bounded by `timeout`
+    on its own: a caller that gives up does not stop it, and a stalled one must not keep
+    every later caller waiting on it."""
     cached: list = []  # [(expires_at, models)]
     running: list[asyncio.Task] = []
 
@@ -186,7 +190,7 @@ def _reused(discover, ttl: float):
         if cached and cached[0][0] > time.monotonic():
             return list(cached[0][1])
         if not running or running[0].done() or running[0].get_loop() is not loop:
-            task = loop.create_task(discover())
+            task = loop.create_task(asyncio.wait_for(discover(), timeout))
             # Retrieved even when every caller gave up waiting for it.
             task.add_done_callback(lambda done: done.cancelled() or done.exception())
             running[:] = [task]
@@ -217,7 +221,8 @@ async def get_provider_options(adapters: Iterable[Adapter] | None = None, *,
             label = endpoint.display_name or label
         try:
             models = await asyncio.wait_for(
-                discover_models(endpoint) if adapter == 'openai' else discover_models(), timeout=20)
+                discover_models(endpoint) if adapter == 'openai' else discover_models(),
+                timeout=DISCOVERY_TIMEOUT_SECONDS)
             models = sorted({item.id: item for item in models}.values(), key=lambda item: item.label.lower())
             return adapter, ProviderOptions(
                 label=label, models=models,
