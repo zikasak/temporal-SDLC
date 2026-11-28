@@ -78,6 +78,26 @@ async def test_claude_catalog_reads_model_capabilities_without_sending_a_prompt(
         ('fast', ['default']), ('smart', ['default', 'low', 'high'])]
 
 
+async def test_claude_catalog_is_reused_once_discovered_and_a_failure_is_retried(
+        client, monkeypatch):
+    launches = []
+
+    async def discover():
+        launches.append(None)
+        if len(launches) == 1:
+            raise providers.ProviderDiscoveryError('Claude is not signed in.')
+        return [providers.ModelOption(id='smart', label='Smart')]
+
+    monkeypatch.setattr(providers, 'PROVIDERS', {
+        'claude': ('Claude', providers._reused(discover, providers.CLAUDE_CATALOG_TTL_SECONDS))})
+    failed = (await client.get('/settings/providers')).json()['claude']
+    assert failed['models'] == [] and failed['error'] == 'Claude is not signed in.'
+    for _ in range(2):
+        catalog = (await client.get('/settings/providers')).json()['claude']
+        assert [item['id'] for item in catalog['models']] == ['smart']
+    assert len(launches) == 2
+
+
 async def test_google_catalog_follows_pages_and_excludes_embedding_models(
         client, monkeypatch, saved_endpoint):
     requests = []

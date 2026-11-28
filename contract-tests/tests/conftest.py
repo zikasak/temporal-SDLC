@@ -92,6 +92,40 @@ def admin_session(admin_credentials) -> dict:
     return dict(admin_credentials["registration"])
 
 
+@pytest.fixture(scope="session")
+def renewal_member(base_url, admin_session) -> dict:
+    """Credentials of a non-administrator account, created through POST /auth/users, whose
+    sessions the session renewal tests start and revoke."""
+    login = f"renewal-{uuid.uuid4().hex[:12]}"
+    with new_client(base_url, admin_session["access_token"]) as client:
+        created = client.post("/auth/users", json={"login": login, "password": PASSWORD})
+    assert created.status_code == 201, created.text
+    return {"login": login, "password": PASSWORD}
+
+
+@pytest.fixture(scope="session")
+def replaced_refresh_token(base_url, renewal_member) -> dict:
+    """A session of the renewal member whose first refresh token was replaced by a
+    refresh: "first" (the replaced token), "current" (the refresh response) and
+    "replaced_at" (time.monotonic() of the refresh)."""
+    signed_in = sign_in(base_url, renewal_member["login"], renewal_member["password"])
+    assert signed_in.status_code == 200, signed_in.text
+    first = signed_in.json()["refresh_token"]
+    with new_client(base_url) as client:
+        renewed = client.post("/auth/refresh", json={"refresh_token": first})
+    assert renewed.status_code == 200, renewed.text
+    return {"first": first, "current": renewed.json(), "replaced_at": time.monotonic()}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def grace_period_started_early(request):
+    """Replaces the refresh token of test_zy_session_renewal.py's grace period test before
+    the first test, when that test is selected, so the grace period (NFR-11) runs out
+    while the rest of the suite runs instead of being waited out on its own."""
+    if any("replaced_refresh_token" in item.fixturenames for item in request.session.items):
+        request.getfixturevalue("replaced_refresh_token")
+
+
 @pytest.fixture
 def admin(base_url, admin_session, admin_credentials):
     """A client signed in as the administrator. Signing out revokes the session on the

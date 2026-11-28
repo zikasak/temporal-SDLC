@@ -19,6 +19,27 @@ FAST_TASK_DISPATCH = [
     for arg in ('--dynamic-config-value', setting)]
 
 
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Spread the tests marked slow evenly over the collection, the first one first.
+
+    pytest-xdist hands each worker a consecutive run of the collected tests, and work
+    stealing takes tests from the end of a worker's run. Slow tests next to each other
+    would wait for each other on one worker while the rest sit idle; spread out, each
+    starts early on a worker of its own (as long as there are as many workers)."""
+    slow = [item for item in items if item.get_closest_marker("slow")]
+    if not slow:
+        return
+    rest = [item for item in items if not item.get_closest_marker("slow")]
+    spacing = len(items) / len(slow)
+    ordered: list[pytest.Item] = []
+    for index, item in enumerate(slow):
+        take = max(0, round(index * spacing) - len(ordered))
+        ordered.extend(rest[:take])
+        del rest[:take]
+        ordered.append(item)
+    items[:] = ordered + rest
+
+
 @pytest.fixture(autouse=True)
 def recorder() -> Recorder:
     """What the fake workflows saw, empty at the start of each test."""

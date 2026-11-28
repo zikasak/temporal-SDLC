@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import tempfile
+import time
 from collections.abc import Iterable
 from urllib.parse import urlparse
 
@@ -167,10 +168,41 @@ async def _pi_models() -> list[ModelOption]:
             await process.wait()
 
 
+# How long a successful Claude discovery is reused. Each discovery starts the Claude CLI,
+# about a second per Settings request, while its catalog changes only with the CLI
+# version. Failures and empty catalogs are not kept, so "refresh provider options" after
+# fixing the provider discovers again at once.
+CLAUDE_CATALOG_TTL_SECONDS = 300.0
+
+
+def _reused(discover, ttl: float):
+    """`discover`, with its last non-empty result reused for `ttl` seconds. Concurrent
+    callers while nothing is cached share one discovery."""
+    cached: list = []  # [(expires_at, models)]
+    running: list[asyncio.Task] = []
+
+    async def discover_reused() -> list[ModelOption]:
+        loop = asyncio.get_running_loop()
+        if cached and cached[0][0] > time.monotonic():
+            return list(cached[0][1])
+        if not running or running[0].done() or running[0].get_loop() is not loop:
+            task = loop.create_task(discover())
+            # Retrieved even when every caller gave up waiting for it.
+            task.add_done_callback(lambda done: done.cancelled() or done.exception())
+            running[:] = [task]
+        # A caller that gives up (its timeout) leaves the discovery to the others.
+        models = await asyncio.shield(running[0])
+        if models:
+            cached[:] = [(time.monotonic() + ttl, list(models))]
+        return list(models)
+
+    return discover_reused
+
+
 PROVIDERS = {
     'pi': ('Pi', _pi_models),
     'openai': ('OpenAI', _openai_models),
-    'claude': ('Claude', _claude_models),
+    'claude': ('Claude', _reused(_claude_models, CLAUDE_CATALOG_TTL_SECONDS)),
 }
 
 
