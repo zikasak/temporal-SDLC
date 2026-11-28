@@ -60,8 +60,14 @@ class ArchitectureContext:
         if self.requirements is not None:
             self.requirements = [dict(item) for item in self.requirements]
 
-    def component_names(self) -> list[str]:
+    def _current(self) -> ArchitectureStructure | None:
+        """The draft, or the existing architecture while no draft has been started: the
+        components of an existing architecture count as defined."""
         structure = self.result()
+        return structure if structure is not None else self.base
+
+    def component_names(self) -> list[str]:
+        structure = self._current()
         return [item["name"] for item in structure["components"]] if structure else []
 
     def unassigned(self) -> list[str]:
@@ -148,8 +154,8 @@ class ArchitectureContext:
         raise ValueError(f"Unknown component {name!r}.")
 
     def _component(self, name: str) -> str:
-        assert self.structure is not None
-        for item in self.structure["components"]:
+        structure = self._current()
+        for item in structure["components"] if structure else []:
             if _key(item["name"]) == _key(name):
                 return item["name"]
         raise ValueError(f"Unknown component {name!r}; record it with record_component first.")
