@@ -1,4 +1,5 @@
 """Settings catalog against the providers' HTTP and CLI protocols, without model calls."""
+import asyncio
 import json
 import os
 import sys
@@ -76,6 +77,49 @@ async def test_claude_catalog_reads_model_capabilities_without_sending_a_prompt(
     assert response.status_code == 200
     assert [(item['id'], item['thinking_levels']) for item in response.json()['claude']['models']] == [
         ('fast', ['default']), ('smart', ['default', 'low', 'high'])]
+
+
+async def test_claude_catalog_is_reused_once_discovered_and_a_failure_is_retried(
+        client, monkeypatch):
+    launches = []
+
+    async def discover():
+        launches.append(None)
+        if len(launches) == 1:
+            raise providers.ProviderDiscoveryError('Claude is not signed in.')
+        return [providers.ModelOption(id='smart', label='Smart')]
+
+    monkeypatch.setattr(providers, 'PROVIDERS', {
+        'claude': ('Claude', providers._reused(discover, providers.CLAUDE_CATALOG_TTL_SECONDS))})
+    failed = (await client.get('/settings/providers')).json()['claude']
+    assert failed['models'] == [] and failed['error'] == 'Claude is not signed in.'
+    for _ in range(2):
+        catalog = (await client.get('/settings/providers')).json()['claude']
+        assert [item['id'] for item in catalog['models']] == ['smart']
+    assert len(launches) == 2
+
+
+async def test_stalled_claude_discovery_is_given_up_and_the_next_request_discovers_again(
+        client, monkeypatch):
+    launches, stopped = [], []
+
+    async def discover():
+        launches.append(None)
+        if len(launches) == 1:
+            try:
+                await asyncio.Event().wait()  # the CLI never answers
+            finally:
+                stopped.append(None)
+        return [providers.ModelOption(id='smart', label='Smart')]
+
+    monkeypatch.setattr(providers, 'PROVIDERS', {'claude': ('Claude', providers._reused(
+        discover, providers.CLAUDE_CATALOG_TTL_SECONDS, timeout=0.2))})
+    stalled = (await client.get('/settings/providers')).json()['claude']
+    assert stalled['models'] == [] and 'timed out' in stalled['error']
+    assert stopped, 'the stalled discovery was left running'
+    catalog = (await client.get('/settings/providers')).json()['claude']
+    assert [item['id'] for item in catalog['models']] == ['smart']
+    assert len(launches) == 2
 
 
 async def test_google_catalog_follows_pages_and_excludes_embedding_models(

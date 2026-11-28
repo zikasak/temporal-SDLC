@@ -155,6 +155,8 @@ class TestGracefulTermination:
             f"docker() waited {elapsed:.1f}s for a process that exited on SIGTERM")
         assert_gone(pid, "the timed-out process was not reaped")
 
+    # Waits out the whole grace period.
+    @pytest.mark.slow
     async def test_timeout_kills_a_process_ignoring_sigterm_only_after_the_grace_period(
         self, make_cli,
     ) -> None:
@@ -180,6 +182,8 @@ class TestGracefulTermination:
             f"{GRACE_SECONDS}s grace period that follows the 1s timeout")
         assert_gone(pid, "the process that ignored SIGTERM was not killed and reaped after the timeout")
 
+    # Waits out the whole grace period.
+    @pytest.mark.slow
     async def test_process_ignoring_sigterm_is_killed_after_the_grace_period_and_reaped(
         self, make_cli,
     ) -> None:
@@ -206,6 +210,8 @@ class TestGracefulTermination:
 
 
 class TestReapIsShielded:
+    # Waits out the whole grace period.
+    @pytest.mark.slow
     async def test_second_cancel_during_the_wait_leaves_no_running_process(
         self, make_cli,
     ) -> None:

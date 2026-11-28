@@ -27,10 +27,11 @@ service that already has accounts, supply the first user's credentials as
 `CONTRACT_TESTS_ADMIN_LOGIN` and `CONTRACT_TESTS_ADMIN_PASSWORD`.
 
 The API allows 10 sign-in and registration attempts per client address per minute by
-default. The modules before `tests/test_zy_session_renewal.py` make about 9 (one is the
+default. The modules before `tests/test_zy_session_renewal.py` make about 10 (one is the
 non-administrator account of `tests/test_openai_endpoint.py`, one replaces the
 administrator's session after `test_logout_while_signed_in_clears_the_cookie` signs it
-out). `tests/test_zy_session_renewal.py` starts about 10 sessions of its own. Sign-ins
+out, one is the session of the grace period test, started before the first test).
+`tests/test_zy_session_renewal.py` starts about 9 sessions of its own. Sign-ins
 that set up test data go through `conftest.sign_in`, which waits once for `Retry-After`
 when it gets 429, so the run may pause for up to a minute. `tests/test_zz_rate_limit.py`
 then makes failed sign-ins until it gets 429 with `Retry-After`, using up the budget for
@@ -208,9 +209,12 @@ Covered:
 - Refresh by body and by cookie alone. The new access token works, and both tokens and
   cookies are replaced. A body token is used instead of the cookie, and an unusable bearer
   token is ignored.
-- A just-replaced token is accepted again at once (grace period). After waiting 40
-  seconds, reusing it answers 401 `revoked`, and the session's current refresh and access
-  tokens stop working.
+- A just-replaced token is accepted again at once (grace period). 40 seconds after it was
+  replaced, reusing it answers 401 `revoked`, and the session's current refresh and access
+  tokens stop working. The token is replaced before the first test
+  (`conftest.grace_period_started_early`) and reused by the last test of
+  `tests/test_zy_session_renewal.py`, so the grace period runs out while the other tests
+  run and only what is left of the 40 seconds is waited out.
 - A missing or unknown token answers 401 `invalid` with `WWW-Authenticate: Bearer`. A
   non-string token or a non-object body answers 422.
 - Sign-out by bearer or cookie access token, or by refresh token in the body only, revokes

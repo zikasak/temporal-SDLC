@@ -19,14 +19,10 @@ REFRESH_COOKIE_PATH = "/api/auth/refresh"
 PAST_GRACE_PERIOD_SECONDS = 40
 
 
-@pytest.fixture(scope="module")
-def member(base_url, admin_session) -> dict:
+@pytest.fixture
+def member(renewal_member) -> dict:
     """Credentials of a non-administrator account created through POST /auth/users."""
-    login = f"renewal-{uuid.uuid4().hex[:12]}"
-    with new_client(base_url, admin_session["access_token"]) as client:
-        created = client.post("/auth/users", json={"login": login, "password": PASSWORD})
-    assert created.status_code == 201, created.text
-    return {"login": login, "password": PASSWORD}
+    return renewal_member
 
 
 @pytest.fixture
@@ -117,24 +113,6 @@ def assert_refresh_cookie(response, value: str) -> None:
     assert "httponly" in attributes, cookie
     assert attributes.get("samesite", "").lower() == "strict", cookie
     assert attributes.get("path") == REFRESH_COOKIE_PATH, cookie
-
-
-def test_reused_refresh_token_after_the_grace_period_revokes_the_session(base_url, signed_in):
-    first = signed_in.json()["refresh_token"]
-    renewed = refresh(base_url, {"refresh_token": first})
-    assert renewed.status_code == 200, renewed.text
-    current = renewed.json()
-
-    time.sleep(PAST_GRACE_PERIOD_SECONDS)
-    reused = refresh(base_url, {"refresh_token": first})
-    assert_rejected(reused, {"revoked"})
-    assert current["refresh_token"] not in reused.text and first not in reused.text
-
-    # The whole session is revoked: the current refresh token and access token stop working.
-    assert_rejected(refresh(base_url, {"refresh_token": current["refresh_token"]}), {"revoked"})
-    me = profile(base_url, current["access_token"])
-    assert me.status_code == 401
-    assert me.headers["www-authenticate"] == "Bearer"
 
 
 def test_sign_in_issues_a_refresh_token_in_the_body_and_a_scoped_cookie(signed_in, member):
@@ -259,3 +237,23 @@ def test_sign_out_ignores_the_body_when_an_access_token_is_present(base_url, mem
     assert profile(base_url, second["access_token"]).status_code == 200
     kept = refresh(base_url, {"refresh_token": second["refresh_token"]})
     assert kept.status_code == 200, kept.text
+
+
+def test_reused_refresh_token_after_the_grace_period_revokes_the_session(
+        base_url, replaced_refresh_token):
+    # The token was replaced before the first test (conftest.grace_period_started_early),
+    # so only what is left of the grace period is waited out here, at the end of the module.
+    first = replaced_refresh_token["first"]
+    current = replaced_refresh_token["current"]
+
+    time.sleep(max(0.0, replaced_refresh_token["replaced_at"] + PAST_GRACE_PERIOD_SECONDS
+                   - time.monotonic()))
+    reused = refresh(base_url, {"refresh_token": first})
+    assert_rejected(reused, {"revoked"})
+    assert current["refresh_token"] not in reused.text and first not in reused.text
+
+    # The whole session is revoked: the current refresh token and access token stop working.
+    assert_rejected(refresh(base_url, {"refresh_token": current["refresh_token"]}), {"revoked"})
+    me = profile(base_url, current["access_token"])
+    assert me.status_code == 401
+    assert me.headers["www-authenticate"] == "Bearer"
