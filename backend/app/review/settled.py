@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
 from pathlib import Path
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -23,6 +24,8 @@ PENDING = 'pending-part-{part}.json'
 KEPT_RUNS = 30
 MAX_RECORD_BYTES = 4 * 1024 * 1024
 _AGENT = Path(__file__).with_name('agent.py')
+# The parts of a round, reviewed side by side in this worker, add their runs to one record.
+_RECORDING = threading.Lock()
 
 
 def digest(text: str) -> str:
@@ -109,6 +112,7 @@ def record_run(artifact_dir: Path, part: int, findings: Sequence[Mapping[str, An
     run = {'round': noted.get('round'), 'key': noted.get('key'), 'pathless': pathless,
            'files': {path: {'hash': hashed, 'findings': counts[path]}
                      for path, hashed in (noted.get('files') or {}).items()}}
-    runs = [*read_record(artifact_dir), run][-KEPT_RUNS:]
-    _write_json(artifact_dir / RECORD, {'runs': runs})
+    with _RECORDING:
+        runs = [*read_record(artifact_dir), run][-KEPT_RUNS:]
+        _write_json(artifact_dir / RECORD, {'runs': runs})
     pending.unlink(missing_ok=True)

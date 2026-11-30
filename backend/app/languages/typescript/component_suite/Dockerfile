@@ -8,10 +8,12 @@ RUN useradd --create-home --uid 10001 tester && mkdir /tests /runner \
 USER tester
 COPY --chown=tester:tester repository /repository
 ARG PROJECT=.
-RUN cd "/repository/$PROJECT" && npm ci --ignore-scripts --no-audit --no-fund
+# The downloads, not the installs, are kept between builds in a BuildKit cache that no
+# image holds: every round of a delivery rebuilds this image with its changed sources.
+RUN --mount=type=cache,id=sdlc-npm,target=/home/tester/.npm,uid=10001,gid=10001 cd "/repository/$PROJECT" && npm ci --prefer-offline --ignore-scripts --no-audit --no-fund
 COPY --chown=tester:tester suite /tests
 WORKDIR /tests
-RUN npm ci --ignore-scripts --no-audit --no-fund
+RUN --mount=type=cache,id=sdlc-npm,target=/home/tester/.npm,uid=10001,gid=10001 npm ci --prefer-offline --ignore-scripts --no-audit --no-fund
 RUN test -x node_modules/.bin/vitest || { echo "The suite does not install vitest" >&2; exit 1; }
 COPY vitest.config.mjs run-tests.sh /runner/
 ENV PART=/repository/${PROJECT} REPORT=/tests/reports/junit.xml NO_COLOR=1

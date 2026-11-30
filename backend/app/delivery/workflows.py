@@ -82,6 +82,11 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
         # The code review findings the authors are correcting now, which the analysis of
         # failed checks is told: empty while no correction runs.
         self._correcting: list[dict[str, Any]] = []
+        # The review round the delivery expects after the verification under way, as
+        # (instructions, findings already corrected), and that round's review when it was
+        # started beside the repository's checks (ReviewRounds._checks_beside_review).
+        self._review_next: tuple[str | None, list[Any]] | None = None
+        self._review_ahead: dict[str, Any] | None = None
         # Whether this run's own push succeeded, whether or not its commit changed: a
         # round whose correction was already present pushes the same SHA again.
         self._pushed = False

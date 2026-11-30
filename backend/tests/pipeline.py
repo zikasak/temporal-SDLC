@@ -168,6 +168,11 @@ class FakeStages:
         self.checks_failures: list[int] = []
         self.checks_runs: list[str] = []
         self.checks_after: list[list[str]] = []
+        # Set, each run of the checks waits a while for a code review to start beside it,
+        # and records whether one did.
+        self.checks_await_review = False
+        self.review_started = asyncio.Event()
+        self.reviews_beside_checks: list[bool] = []
         self.analysed: list[str] = []
         # How often the analysis is refused for the provider's limits before it answers,
         # and the cause it gives.
@@ -439,6 +444,13 @@ class FakeStages:
     async def run_repository_checks(self, session_id: str, language: str) -> dict[str, Any]:
         # Kept apart from `stages`: what had run before each run of the checks.
         self.checks_after.append(list(self.stages))
+        if self.checks_await_review:
+            try:
+                await asyncio.wait_for(self.review_started.wait(), timeout=5)
+            except TimeoutError:
+                pass
+            self.reviews_beside_checks.append(self.review_started.is_set())
+            self.review_started.clear()
         status = self.checks_results[min(len(self.checks_runs), len(self.checks_results) - 1)]
         self.checks_runs.append(status)
         if status == 'failed':
@@ -526,6 +538,10 @@ class FakeStages:
                 'instructions': f'Correct the {target}.', 'path': '/diagnosis',
                 **({'suite': suite} if suite else {})}
 
+    @activity.defn(name='plan_review_parts')
+    async def plan_review_parts(self, session_id: str, context: dict[str, Any]) -> dict[str, Any]:
+        return {'parts': 1}
+
     @activity.defn(name='review_changes')
     async def review_changes(self, session_id: str, context: dict[str, Any]) -> dict[str, Any]:
         scope = context.get('review_scope')
@@ -536,6 +552,7 @@ class FakeStages:
             listed, reviewed = self.stage_review_findings[scope], self.stage_reviewed[scope]
         else:
             listed, reviewed = self.review_findings, self.reviewed
+            self.review_started.set()
         findings = listed[min(len(reviewed), len(listed) - 1)]
         reviewed.append(context)
         return {'session_id': session_id, 'findings': findings, 'path': '/review'}
@@ -659,7 +676,8 @@ async def stage_workers(env, stages: FakeStages):
         workflows=[DiagnosisWorkflow], activities=[stages.diagnose_failure],
     ), Worker(
         env.client, task_queue=REVIEW_TASK_QUEUE,
-        workflows=[ReviewWorkflow], activities=[stages.review_changes],
+        workflows=[ReviewWorkflow],
+        activities=[stages.plan_review_parts, stages.review_changes],
     ), Worker(
         env.client, task_queue=ROUTING_TASK_QUEUE,
         workflows=[ObservabilityWorkflow], activities=[stages.route_requirements],

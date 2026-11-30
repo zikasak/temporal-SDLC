@@ -91,6 +91,9 @@ class AgentWorkflow:
     def __init__(self) -> None:
         self._questions: list[Question] = []
         self._answers: list[str] | None = None
+        # Agent runs of one stage side by side, such as a review's parts, ask the user in
+        # turn: the stage has one set of open questions.
+        self._asking = asyncio.Lock()
 
     @workflow.query
     def get_questions(self) -> list[Question]:
@@ -148,29 +151,36 @@ class AgentWorkflow:
                 result = await execute_agent_activity(activity_fn, session_id,
                                                       {**context, RESUME_KEY: True})
                 continue
-            asked = result['questions']
-            self._questions, self._answers = asked, None
-            workflow.logger.info('%s agent asked %d questions', self.STAGE,
-                                 len(self._questions))
-            await self._tell_delivery(ASKED_SIGNAL, {
-                'workflow_id': workflow.info().workflow_id, 'stage': self.STAGE,
-                'questions': self._questions})
-            try:
-                await workflow.wait_condition(lambda: self._answers is not None,
-                                              timeout=ANSWER_TIMEOUT)
-            except asyncio.TimeoutError:
-                self._questions = []
-                await self._tell_delivery(ANSWERED_SIGNAL, workflow.info().workflow_id)
-                raise ApplicationError("The agent's questions were not answered in time.",
-                                       non_retryable=True)
-            answered: Any = workflow.info().workflow_id
-            if workflow.patched(ANSWERS_TO_DELIVERY_PATCH):
-                answered = {'workflow_id': answered, 'stage': self.STAGE,
-                            'questions': asked, 'answers': self._answers}
-            await self._tell_delivery(ANSWERED_SIGNAL, answered)
+            async with self._asking:
+                answers = await self._ask(result['questions'])
             result = await execute_agent_activity(activity_fn, session_id,
-                                                  {**context, ANSWERS_KEY: self._answers})
+                                                  {**context, ANSWERS_KEY: answers})
         return result
+
+    async def _ask(self, asked: list[Question]) -> list[str]:
+        """Show the agent's questions and wait for the user's answers."""
+        self._questions, self._answers = asked, None
+        workflow.logger.info('%s agent asked %d questions', self.STAGE,
+                             len(self._questions))
+        await self._tell_delivery(ASKED_SIGNAL, {
+            'workflow_id': workflow.info().workflow_id, 'stage': self.STAGE,
+            'questions': self._questions})
+        try:
+            await workflow.wait_condition(lambda: self._answers is not None,
+                                          timeout=ANSWER_TIMEOUT)
+        except asyncio.TimeoutError:
+            self._questions = []
+            await self._tell_delivery(ANSWERED_SIGNAL, workflow.info().workflow_id)
+            raise ApplicationError("The agent's questions were not answered in time.",
+                                   non_retryable=True)
+        answers = self._answers
+        assert answers is not None  # the wait ended with them
+        answered: Any = workflow.info().workflow_id
+        if workflow.patched(ANSWERS_TO_DELIVERY_PATCH):
+            answered = {'workflow_id': answered, 'stage': self.STAGE,
+                        'questions': asked, 'answers': answers}
+        await self._tell_delivery(ANSWERED_SIGNAL, answered)
+        return answers
 
     async def _tell_delivery(self, signal: str, argument: Any) -> None:
         parent = workflow.info().parent

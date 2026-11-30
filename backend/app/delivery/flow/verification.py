@@ -65,11 +65,15 @@ class Verification(FlowBase):
 
     async def _verify_built(self) -> None:
         """Verification needs both images; a failed build leaves nothing to verify."""
+        # The first review round, of a run told no findings, may start beside the checks.
+        self._review_next = (None, [])
         if self.progress.component_tests:
             workflow.deprecate_patch(COMPONENT_REPAIRS_PATCH)
             await self._verify_components_and_repair()
             if self._components_passed():
                 await self._review_rounds()
+            else:
+                await self._drop_review_ahead()
             return
         if (self.progress.implementation and self.progress.tests
                 and not self.progress.implementation_error and not self.progress.tests_error):
@@ -80,6 +84,8 @@ class Verification(FlowBase):
                 await self._restore_kept()
             if self._passed():
                 await self._review_rounds()
+            else:
+                await self._drop_review_ahead()
         else:
             self.progress.verification_status = 'skipped'
 
@@ -273,6 +279,9 @@ class Verification(FlowBase):
         (app.delivery.rounds), up to MAX_REPAIR_ROUNDS."""
         self.progress.repair_decision = None
         self.progress.checks = None
+        # A review started beside earlier checks reviewed what this verification may have
+        # changed.
+        await self._drop_review_ahead()
         history: list[RoundOutcome] = []
         previous: str | None = None
         attempt = 0
@@ -282,7 +291,7 @@ class Verification(FlowBase):
             if tests_failed():
                 failing = 'tests'
             elif green():
-                await self._run_checks()
+                await self._checks_beside_review()
                 if self._checks_failed():
                     failing = 'checks'
             if failing is None:
@@ -507,6 +516,8 @@ class Verification(FlowBase):
             if not restore or not self.progress.verification_error:
                 return
             workflow.logger.info('Restore round %d: %d repository tests', attempt, len(restore))
+            # The tests the review started beside the checks read change now.
+            await self._drop_review_ahead()
             self.progress.verification_status = 'repairing'
             await self._generate_tests(
                 review_request([restore_finding(restore)], 'tests', attempt, restore=restore))

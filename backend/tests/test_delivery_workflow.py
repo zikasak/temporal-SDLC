@@ -249,6 +249,25 @@ async def test_failing_checks_are_repaired_from_their_analysis_before_the_push(
     assert state.publication_status == 'completed' and worker.published
 
 
+async def test_the_review_runs_beside_the_checks_and_failed_checks_discard_it(
+        env, worker, repository_selection):
+    finding = {'summary': 'The handler swallows errors.', 'target': 'implementation',
+               'reason': 'The contract requires a 500.', 'path': 'backend/app/main.py'}
+    # The review beside the failed checks finds something in code their repair changes;
+    # the one beside the passing checks finds nothing.
+    worker.review_findings = [[finding], []]
+    worker.checks_results = ['failed', 'passed']
+    worker.checks_await_review = True
+    state = await delivered(env, await deliver(env, repository_selection))
+    assert worker.reviews_beside_checks == [True, True]
+    # Only the review of the code as pushed is a round: its finding was never corrected.
+    assert state.reviews == [{'round': 1, 'findings': []}]
+    assert [item['summary'] for item in state.repairs] == [
+        "The repository's checks failed: A test patches a removed attribute."]
+    assert state.verification_status == 'completed'
+    assert state.publication_status == 'completed' and worker.published
+
+
 CLOSED_FLOWS = 'component-tests/tests/test_closed_flows.py::test_a_mention_starts_a_new_flow'
 
 
@@ -1680,7 +1699,8 @@ async def test_a_kept_test_a_review_finding_names_may_be_rewritten(env, worker, 
                         'listing is empty its assertions never run.',
              'target': 'tests', 'reason': 'Only the test is wrong.',
              'path': 'tests/src/test/java/com/example/RoomsTest.java'}
-    worker.review_findings = [[wrong], []]
+    # The review that starts beside the first checks, before the restore, finds it too.
+    worker.review_findings = [[wrong], [wrong], []]
     state = await delivered(env, await deliver(env, repository_selection, kind="api_change"))
     # Its author may now change it, told why, and it is not proved unsupported again.
     corrected = worker.test_contexts[-1]

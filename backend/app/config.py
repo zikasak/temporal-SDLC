@@ -32,6 +32,9 @@ DIAGNOSIS_TASK_QUEUE = os.getenv("TEMPORAL_DIAGNOSIS_TASK_QUEUE", "diagnosis")
 DOCUMENTATION_TASK_QUEUE = os.getenv("TEMPORAL_DOCUMENTATION_TASK_QUEUE", "documentation")
 REVIEW_TASK_QUEUE = os.getenv("TEMPORAL_REVIEW_TASK_QUEUE", "review")
 ROUTING_TASK_QUEUE = os.getenv("TEMPORAL_ROUTING_TASK_QUEUE", "routing")
+# How many review agents the worker runs at once: the parts of one round are reviewed side
+# by side. Each agent container takes up to 4 GB and two CPUs.
+REVIEW_CONCURRENCY = max(int(os.getenv("REVIEW_CONCURRENCY", "3") or 3), 1)
 
 GENERATED_CODE_DIR = Path(
     os.getenv(

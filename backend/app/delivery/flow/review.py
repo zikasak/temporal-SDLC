@@ -26,6 +26,14 @@ with workflow.unsafe.imports_passed_through():
 # retried, sends them back again instead of correcting the same findings again; deliveries
 # recorded before it failed the correction at that baseline.
 CORRECTION_REPRODUCE_PATCH = 'reproduce-corrected-tests'
+# Marks the workflow code that starts the review round the delivery expects next beside the
+# repository's checks of the verified delivery, which it reviews: once the checks pass,
+# the round takes that review, and failed checks cancel it. Before, the review started
+# after the checks.
+REVIEW_BESIDE_CHECKS_PATCH = 'review-beside-checks'
+# What a review started beside the checks is compared by, besides its round: the answers
+# its own agent may have had from the user since.
+AHEAD_IGNORED = ('user_answers',)
 
 
 class ReviewRounds(FlowBase):
@@ -67,12 +75,16 @@ class ReviewRounds(FlowBase):
                     workflow.logger.info('Review findings remain after %d rounds',
                                          MAX_REVIEW_ROUNDS)
                     break
+                following = list(earlier)
+                for index, item in again:
+                    following[index] = self._as_earlier(item)
+                following += [self._as_earlier(item) for item in new]
+                self._review_next = (instructions, following)
                 if not await self._correct(batch, self.progress.reviews[-1]['round']):
                     return
-                for index, item in again:
-                    earlier[index] = self._as_earlier(item)
+                for index, _ in again:
                     sent[index] += 1
-                earlier += [self._as_earlier(item) for item in new]
+                earlier[:] = following
                 sent += [1] * len(new)
                 continue
             new = [item for item in findings if 'repeats' not in item]
@@ -87,6 +99,7 @@ class ReviewRounds(FlowBase):
                 workflow.logger.info('Review findings remain after %d rounds',
                                      MAX_REVIEW_ROUNDS)
                 break
+            self._review_next = (instructions, [*earlier, *new])
             if not await self._correct(new, self.progress.reviews[-1]['round']):
                 return
             earlier += new
@@ -163,22 +176,17 @@ class ReviewRounds(FlowBase):
         fixes were made from them."""
         self.progress.verification_status = 'reviewing'
         number = len(self.progress.reviews) + 1
-        context = self._coding_context()
-        if 'component_routes' in context:
-            # The criteria the HTTP suite proves have contract tests of the change's own.
-            context['contract_tests'] = bool(self.progress.tests)
-        if self.spec.kind == 'bugfix':
-            # Every test a correction adds has to fail without the fix, as the others did.
-            context['regression'] = True
-        if instructions:
-            context['instructions'] = instructions
-        if earlier:
-            context['previous_findings'] = earlier_findings(earlier)
+        context = self._review_context(instructions, earlier)
+        self._review_next = None
+        ahead = await self._take_review_ahead(number, context)
+        child_id = ahead['child_id'] if ahead else self._child_id('review', number)
         try:
-            result = await self._child(
-                'ReviewWorkflow', REVIEW_TASK_QUEUE, self._child_id('review', number), context)
+            result = await (ahead['task'] if ahead else self._child(
+                'ReviewWorkflow', REVIEW_TASK_QUEUE, child_id, context))
         except ChildWorkflowError as exc:
             workflow.logger.warning('Code review failed: %s', exc.cause or exc)
+            # What one of its agents asked or waited for stays unanswered.
+            self._forget_agent(child_id)
             self.progress.review_error = with_cause('The code review could not run.', exc)
             self.progress.verification_status = 'error'
             return None
@@ -194,6 +202,93 @@ class ReviewRounds(FlowBase):
         self.progress.reviews.append(round_)
         workflow.logger.info('Review round %d: %d findings', number, len(findings))
         return findings
+
+    def _review_context(self, instructions: str | None,
+                        earlier: list[ReviewFinding]) -> dict[str, Any]:
+        """What a review round is given, told the findings already corrected."""
+        context = self._coding_context()
+        if 'component_routes' in context:
+            # The criteria the HTTP suite proves have contract tests of the change's own.
+            context['contract_tests'] = bool(self.progress.tests)
+        if self.spec.kind == 'bugfix':
+            # Every test a correction adds has to fail without the fix, as the others did.
+            context['regression'] = True
+        if instructions:
+            context['instructions'] = instructions
+        if earlier:
+            context['previous_findings'] = earlier_findings(earlier)
+        return context
+
+    async def _checks_beside_review(self) -> None:
+        """Run the repository's checks of the verified delivery, and beside them the review
+        round the delivery expects next (`_review_next`) of the same delivery: the round
+        then takes that review once the checks pass. Failed checks cancel it, as their
+        repair changes what it reviews."""
+        expected = self._review_next
+        # A verification that passed with an error of its own, such as a skipped test, is
+        # not reviewed, whatever the checks.
+        follows = not self.progress.verification_error and (
+            self.spec.kind != 'bugfix' and not self.progress.component_tests
+            or self.progress.baseline_status == 'reproduced')
+        if (expected is None or not follows or not self.spec.checkout or not self.spec.language
+                or not workflow.patched(REVIEW_BESIDE_CHECKS_PATCH)):
+            await self._run_checks()
+            return
+        await self._drop_review_ahead()
+        number = len(self.progress.reviews) + 1
+        context = self._review_context(*expected)
+        child_id = self._child_id('review', number)
+        workflow.logger.info('Review round %d starts beside the checks', number)
+        self._review_ahead = {
+            'number': number, 'context': context, 'child_id': child_id,
+            'task': asyncio.create_task(self._child(
+                'ReviewWorkflow', REVIEW_TASK_QUEUE, child_id, context))}
+        await self._run_checks()
+        if self._checks_failed():
+            await self._drop_review_ahead()
+
+    async def _take_review_ahead(self, number: int,
+                                 context: dict[str, Any]) -> dict[str, Any] | None:
+        """The review started beside the checks (its `task` and `child_id`), when it is the
+        round `number` with this `context`; any other is cancelled."""
+        ahead = self._review_ahead
+        if ahead is None:
+            return None
+        same = {key: value for key, value in context.items() if key not in AHEAD_IGNORED}
+        if ahead['number'] == number and same == {
+                key: value for key, value in ahead['context'].items()
+                if key not in AHEAD_IGNORED}:
+            self._review_ahead = None
+            workflow.logger.info('Review round %d was started beside the checks', number)
+            return ahead
+        await self._drop_review_ahead()
+        return None
+
+    async def _drop_review_ahead(self) -> None:
+        """Cancel the review started beside the checks, if any, and forget what its agent
+        asked or waits for."""
+        ahead = self._review_ahead
+        if ahead is None:
+            return
+        self._review_ahead = None
+        task = ahead['task']
+        if not task.done():
+            workflow.logger.info('Cancelling review round %d started beside the checks',
+                                 ahead['number'])
+            task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, ChildWorkflowError):
+            # Cancelled before it started, or as a child workflow.
+            pass
+        self._forget_agent(ahead['child_id'])
+
+    def _forget_agent(self, child_id: str) -> None:
+        """Forget what the agents of the stage `child_id`, which ended, asked or waited for."""
+        self.progress.agent_questions = [item for item in self.progress.agent_questions
+                                         if item['workflow_id'] != child_id]
+        self.progress.provider_waits = [item for item in self.progress.provider_waits
+                                        if item['workflow_id'] != child_id]
 
     async def _correct(self, findings: list[ReviewFinding], number: int,
                        instructions: str | None = None,
@@ -229,6 +324,9 @@ class ReviewRounds(FlowBase):
         be rejected again. Otherwise the corrected delivery is only verified again."""
         self.progress.correction_failed = False
         number = self.progress.reviews[-1]['round']
+        # The run of review rounds after it knows the open findings as corrected.
+        self._review_next = (None, [self._as_earlier(item)
+                                    for item in open_review_findings(self.progress)])
         workflow.deprecate_patch('correct-rejected-suite')
         rejected = self._rejected_suite()
         failed = (self.progress.implementation_error or self.progress.tests_error
@@ -327,6 +425,7 @@ class ReviewRounds(FlowBase):
             await self._prove_kept()
         if self._passed():
             return True
+        await self._drop_review_ahead()
         if self.progress.verification_status == 'completed':
             # The tests no longer pass: the delivery is not pushed this way.
             self.progress.verification_status = 'error'
@@ -373,6 +472,7 @@ class ReviewRounds(FlowBase):
         self.state.code_fix = {
             'instructions': instructions, 'findings': findings, 'number': number,
             'mention': dict(self._mention_ref) if self._mention_ref else None}
+        self._review_next = (instructions, [self._as_earlier(item) for item in findings])
         if await self._correct(findings, number, instructions):
             self.state.code_fix = None
             await self._review_rounds(instructions, findings)
@@ -388,6 +488,8 @@ class ReviewRounds(FlowBase):
         number = fix['number']
         self._mention_ref = fix.get('mention')
         self.progress.verification_status = 'repairing'
+        self._review_next = (instructions,
+                             [self._as_earlier(item) for item in fix['findings']])
         try:
             self._correcting = list(fix['findings'])
             await (self._implement_service if worker == 'implementation'

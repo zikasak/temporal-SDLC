@@ -3,12 +3,14 @@
 # network; only this build installs anything.
 FROM python:3.12-slim
 ARG MYPY
-RUN pip install --no-cache-dir "$MYPY"
+# The downloads, not the installs, are kept between builds in a BuildKit cache that no
+# image holds: every round of a delivery rebuilds this image with its changed sources.
+RUN --mount=type=cache,id=sdlc-pip,target=/root/.cache/pip pip install "$MYPY"
 RUN useradd --create-home --uid 10001 checker
 COPY repository /repository
 ARG REQUIREMENTS=""
-RUN for file in $REQUIREMENTS; do \
-        (cd "/repository/$(dirname "$file")" && pip install --no-cache-dir -r "$(basename "$file")") || exit 1; \
+RUN --mount=type=cache,id=sdlc-pip,target=/root/.cache/pip for file in $REQUIREMENTS; do \
+        (cd "/repository/$(dirname "$file")" && pip install -r "$(basename "$file")") || exit 1; \
     done
 COPY components /components
 COPY check.sh literals.py /

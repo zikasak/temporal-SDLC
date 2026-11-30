@@ -343,6 +343,11 @@ its own setting, off by default until compared with reviews without it
 (`plans/deterministic-checks.md`; `app/review/checks.py`, `app/review/settled.py`).
 Every review trace carries `review_scope` (`review`, `seam` or `regression`) and
 `review_part` in its metadata, so runs, rounds and parts can be grouped in Langfuse.
+A change too large for one reviewer's context is reviewed in parts. The review workflow
+plans them first (`plan_review_parts`) and runs every part's agent side by side, each
+with its own paused workspace and log; their findings add up in the parts' order. The
+review worker runs up to `REVIEW_CONCURRENCY` agents at once (default 3, each up to 4 GB
+and two CPUs). Parts that ask the user something at the same time ask in turn.
 - `REVIEW_SKIP_SETTLED`: after every completed run the host records in the scope's
   artifact directory (`reviewed.json`) each reviewed file's diff hash, the findings
   reported on it and the run's judgement key (scope, instructions, contracts and brief,
@@ -1499,6 +1504,15 @@ verify the delivery), `not_applicable` (no repository) or `error` (the script di
 finish, or could not be run, which is reported and does not stop the delivery, since it
 says nothing about the code). The whole output is kept as
 `<session>/checks/<run>/output.log`.
+
+The checks take minutes and change nothing, so the review round the delivery expects next
+starts beside them (`ReviewRounds._checks_beside_review`, patch `review-beside-checks`):
+the first round after a verification, or the next one after a correction, with the
+instructions and corrected findings it will be told. Once the checks pass, that round
+takes the review's result instead of starting one; failed checks cancel it, since their
+repair changes what it reviewed, as does anything else that changes the code first or a
+verification that does not pass. A verification that passed with an error of its own,
+such as a skipped test, starts no review.
 
 A failed run's output is mostly noise for whoever fixes it. `failure_excerpt` cuts it down
 without the LLM, for any toolchain: colours, timestamps, dependency downloads, progress

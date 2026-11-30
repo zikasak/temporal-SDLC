@@ -2,6 +2,8 @@
 
 Each stage keeps its own task queue and a Worker that runs one activity at a time, so
 stages neither wait on one another nor run two containers of the same stage at once.
+Code review is the exception: the parts of one round run side by side, up to
+REVIEW_CONCURRENCY at once.
 Run with `python -m app.agent_workflows.worker`.
 """
 import asyncio
@@ -14,7 +16,7 @@ from app import docker_agents
 
 from app.config import (
     COMPONENT_TEST_GENERATION_TASK_QUEUE, DIAGNOSIS_TASK_QUEUE, DOCUMENTATION_TASK_QUEUE, IMPLEMENTATION_TASK_QUEUE,
-    REVIEW_TASK_QUEUE, ROUTING_TASK_QUEUE, TEMPORAL_ADDRESS, TEST_GENERATION_TASK_QUEUE,
+    REVIEW_CONCURRENCY, REVIEW_TASK_QUEUE, ROUTING_TASK_QUEUE, TEMPORAL_ADDRESS, TEST_GENERATION_TASK_QUEUE,
     VERIFICATION_TASK_QUEUE,
 )
 from app.agent_workflows.interruption import InterruptionInterceptor
@@ -25,7 +27,7 @@ from app.documentation.workflows import DocumentationWorkflow
 from app.implementation.activities import implement_service
 from app.implementation.workflows import ImplementationWorkflow
 from app.logging_setup import configure_logging
-from app.review.activities import review_changes
+from app.review.activities import plan_review_parts, review_changes
 from app.review.workflows import ReviewWorkflow
 from app.routing.activities import route_requirements
 from app.routing.workflows import ObservabilityWorkflow
@@ -57,7 +59,7 @@ STAGES = (
       verify_documentation, build_component_runner, run_component_suite,
       run_repository_checks, analyze_checks_failure]),
     ('Diagnosis', DIAGNOSIS_TASK_QUEUE, DiagnosisWorkflow, [diagnose_failure]),
-    ('Code review', REVIEW_TASK_QUEUE, ReviewWorkflow, [review_changes]),
+    ('Code review', REVIEW_TASK_QUEUE, ReviewWorkflow, [plan_review_parts, review_changes]),
     ('Documentation', DOCUMENTATION_TASK_QUEUE, DocumentationWorkflow, [write_documentation]),
 )
 
@@ -74,7 +76,10 @@ async def main() -> None:
     workers = []
     for label, task_queue, workflow_type, activities in STAGES:
         workers.append(Worker(client, task_queue=task_queue, workflows=[workflow_type],
-                              activities=activities, max_concurrent_activities=1,
+                              activities=activities,
+                              max_concurrent_activities=(REVIEW_CONCURRENCY
+                                                         if task_queue == REVIEW_TASK_QUEUE
+                                                         else 1),
                               interceptors=[InterruptionInterceptor()]))
         logger.info('%s worker started on %s', label, task_queue)
     try:

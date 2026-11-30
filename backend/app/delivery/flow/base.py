@@ -16,6 +16,8 @@ class FlowBase:
     progress: DeliveryProgress
     _child_ids: dict[str, int]
     _correcting: list[dict[str, Any]]
+    _review_next: tuple[str | None, list[Any]] | None
+    _review_ahead: dict[str, Any] | None
 
     if TYPE_CHECKING:
         # The mixins are one workflow: a method of one that another calls is not known

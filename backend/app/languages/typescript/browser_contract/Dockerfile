@@ -13,12 +13,14 @@ RUN useradd --create-home --uid 10001 checker && mkdir /runner /site /contract /
 USER checker
 COPY --chown=checker:checker repository /repository
 ARG PROJECT=.
-RUN cd "/repository/$PROJECT" && npm ci --ignore-scripts --no-audit --no-fund \
+# The downloads, not the installs, are kept between builds in a BuildKit cache that no
+# image holds: every round of a delivery rebuilds this image with its changed sources.
+RUN --mount=type=cache,id=sdlc-npm,target=/home/checker/.npm,uid=10001,gid=10001 cd "/repository/$PROJECT" && npm ci --prefer-offline --ignore-scripts --no-audit --no-fund \
     && node_modules/.bin/vite build --outDir /site --emptyOutDir --logLevel warn \
     && { test -f /site/index.html || { echo "The part's web client did not build an index.html" >&2; exit 1; }; }
 COPY --chown=checker:checker package.json package-lock.json /runner/
 WORKDIR /runner
-RUN npm ci --ignore-scripts --no-audit --no-fund
+RUN --mount=type=cache,id=sdlc-npm,target=/home/checker/.npm,uid=10001,gid=10001 npm ci --prefer-offline --ignore-scripts --no-audit --no-fund
 COPY contract /contract
 COPY checks /checks
 COPY check-pages.mjs /runner/

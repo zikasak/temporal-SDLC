@@ -486,8 +486,68 @@ def static_checks(language: Language, own: dict[str, str]) -> list[StaticCheck]:
             if not check.suffixes or any(path.endswith(check.suffixes) for path in own)]
 
 
+def part_file(name: str, part: int) -> str:
+    """The name of a review run's own file `name`, such as its log: the first part's is
+    `name` itself, as when a round had one part; the others', which run beside it, are
+    told apart by their number."""
+    if not part:
+        return name
+    stem, dot, suffix = name.partition('.')
+    return f'{stem}-part-{part + 1}{dot}{suffix}'
+
+
+def _paused_dir(artifact_dir: Path, part: int, continuing: bool) -> Path:
+    """Where the run of `part` keeps its paused agent. Parts of a round run side by side,
+    each keeping its own; a part paused while they ran one after another was kept where
+    the first part's is, and is continued from there when that agent was this part's."""
+    own = artifact_dir / part_file(docker_agents.PAUSED_DIR, part)
+    shared = artifact_dir / docker_agents.PAUSED_DIR
+    if not part or not continuing or own.exists():
+        return own
+    try:
+        inputs = json.loads((shared / 'input.json').read_text(encoding='utf-8'))
+        kept = int((inputs.get(PART_KEY) or {}).get('part') or 0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return own
+    return shared if kept == part + 1 else own
+
+
+def count_review_parts(language: Language, session_dir: Path, context: dict[str, Any],
+                       record: list[dict[str, Any]], round_id: str) -> int:
+    """The number of parts the round's changes are reviewed in, as the run of each part
+    plans them; 1 when a host check decides the round, which then runs no other part."""
+    with tempfile.TemporaryDirectory() as temporary:
+        workspace = Path(temporary) / 'workspace'
+        workspace.mkdir()
+        prepared = plan_review(language, session_dir, context, workspace, 0,
+                               record=record, round_id=round_id)
+    return 1 if prepared.decided is not None else prepared.count
+
+
+@activity.defn
+async def plan_review_parts(session_id: str, context: dict[str, Any]) -> dict[str, Any]:
+    """Activity 'plan_review_parts': how many parts a review round takes, so that the
+    workflow reviews them side by side. Returns `parts`."""
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,200}', session_id):
+        raise ApplicationError('Invalid session ID', non_retryable=True)
+    context = {key: value for key, value in context.items()
+               if key not in (ANSWERS_KEY, RESUME_KEY, PART_KEY)}
+    language = session_language(context.get('language'))
+    session_dir = GENERATED_CODE_DIR / session_id
+    scope = context.get(SCOPE_KEY)
+    if scope is not None and scope not in SCOPE_TARGETS:
+        raise ApplicationError(f'Unknown review scope {scope!r}', non_retryable=True)
+    artifact_dir = session_dir / ('review' if scope is None else f'review-{scope}')
+    record = await run_sync(settled.read_record, artifact_dir)
+    count = await run_sync(count_review_parts, language, session_dir, context, record,
+                           _round_id())
+    logger.info('Review planned in %d parts (session=%s)', count, session_id)
+    return {'parts': count}
+
+
 async def _static_findings(language: Language, session_id: str, workspace: Path,
-                           own: dict[str, str], artifact_dir: Path) -> list[dict[str, Any]]:
+                           own: dict[str, str], artifact_dir: Path,
+                           part: int = 0) -> list[dict[str, Any]]:
     """The static tools over the trees under review, in the language's agent image without
     a network, cut to the lines the run's changes add. A tool that fails is left out: the
     reviewer then looks for those problems itself, as without the tools."""
@@ -498,7 +558,7 @@ async def _static_findings(language: Language, session_id: str, workspace: Path,
         try:
             report = await docker_agents.run_tool(
                 'review', session_id, workspace, check.command, STATIC_REPORT,
-                artifact_dir / f'static-{check.name}.log', image_build=image,
+                artifact_dir / part_file(f'static-{check.name}.log', part), image_build=image,
                 timeout=STATIC_TIMEOUT)
         except Exception:
             logger.warning('The static check %s could not run (session=%s)', check.name,
@@ -541,7 +601,7 @@ async def run_review(session_id: str, context: dict[str, Any]) -> dict[str, Any]
     if scope is not None and scope not in SCOPE_TARGETS:
         raise ApplicationError(f'Unknown review scope {scope!r}', non_retryable=True)
     artifact_dir = session_dir / ('review' if scope is None else f'review-{scope}')
-    paused = artifact_dir / docker_agents.PAUSED_DIR
+    paused = await run_sync(_paused_dir, artifact_dir, part, bool(answers or resume))
     target = SCOPE_TARGETS.get(scope) if scope else None
     await run_sync(artifact_dir.mkdir, parents=True, exist_ok=True)
     async with async_context(tempfile.TemporaryDirectory) as temporary:
@@ -586,7 +646,7 @@ async def run_review(session_id: str, context: dict[str, Any]) -> dict[str, Any]
             if (scope is None and config.REVIEW_STATIC_CHECKS
                     and static_checks(language, prepared.own)):
                 static = await _static_findings(language, session_id, workspace,
-                                                prepared.own, artifact_dir)
+                                                prepared.own, artifact_dir, part)
                 if static:
                     await _add_input(workspace, {STATIC_KEY: static})
         changed = {path for paths in changes.values() for path in paths}
@@ -602,7 +662,7 @@ async def run_review(session_id: str, context: dict[str, Any]) -> dict[str, Any]
             try:
                 await docker_agents.run_agent(
                     'review', session_id, workspace, output, 'review',
-                    artifact_dir / 'agent.log', paused=paused,
+                    artifact_dir / part_file('agent.log', part), paused=paused,
                     image_build=dataclasses.replace(
                         docker_agents.default_agent_image('review', 'review'),
                         dockerfile=language.agent_dockerfile))
