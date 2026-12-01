@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { errorMessage, failure, isObject, readBody } from "./api";
+import { failure, isObject, readJson } from "./api";
 import { ApiModelSection, isApiModel, type ApiModel } from "./ApiModel";
 import { ArchitectureSection, architectureStructure, type ArchitectureStructure } from "./Architecture";
 import {
@@ -7,14 +7,17 @@ import {
   type DeliveryProgress, type GenerationStage, type OpenAnswers,
 } from "./Delivery";
 import ForkButton from "./ForkButton";
-import { AskedQuestions, questionList, type Question } from "./Questions";
+import { AskedQuestions, type Question } from "./Questions";
 import RepositoryPicker, { RepositorySummary } from "./RepositoryPicker";
 import {
   repositoryCheckout, repositorySelection, selectionInput, type RepositoryCheckout, type RepositorySelection,
 } from "./github";
 import {
-  ConversationMarkdown, RequirementLookupProvider, lookupRequirementList, type LookupRequirement,
+  ConversationMarkdown, RequirementLookupProvider, type LookupRequirement,
 } from "./RequirementLookup";
+import {
+  baseSessionRecord, forkedFrom, lookupRequirements, sessionMessages, taskFlowId,
+} from "./session-record";
 import {
   ForceDialog, MessageBox, ReviewPanel, messageWarning, requirementsReview, type RequirementsReview,
 } from "./RequirementsReview";
@@ -131,8 +134,7 @@ export async function startOnboarding(repository: RepositorySelection): Promise<
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ repository: selectionInput(repository) }),
   });
-  const body = await readBody(response);
-  if (!response.ok) throw new Error(errorMessage(body, response.status));
+  const body = await readJson(response);
   return sessionIdResult(body);
 }
 
@@ -144,52 +146,40 @@ function isRequirement(item: unknown): item is Requirement {
 }
 
 function sessionRecord(value: unknown): Session {
+  const base = baseSessionRecord(value, statuses, "The backend returned an invalid onboarding.");
   if (
-    !isObject(value) ||
-    typeof value.session_id !== "string" ||
-    !(statuses as unknown[]).includes(value.status) ||
-    !Array.isArray(value.messages) ||
-    !value.messages.every((item) => isObject(item) &&
-      (item.role === "user" || item.role === "assistant") && typeof item.content === "string") ||
-    !Array.isArray(value.requirements) ||
-    !value.requirements.every(isRequirement) ||
-    !isApiModel(value.api) ||
-    !Array.isArray(value.problems) ||
-    !Array.isArray(value.existing_artifacts)
+    !Array.isArray(base.requirements) ||
+    !base.requirements.every(isRequirement) ||
+    !isApiModel(base.api) ||
+    !Array.isArray(base.problems) ||
+    !Array.isArray(base.existing_artifacts)
   ) {
     throw new Error("The backend returned an invalid onboarding.");
   }
-  const repository = repositorySelection(value.repository);
+  const repository = repositorySelection(base.repository);
   return {
-    session_id: value.session_id,
-    status: value.status as OnboardingStatus,
+    session_id: base.session_id,
+    status: base.status as OnboardingStatus,
     repository,
-    task_flow_id: typeof value.task_flow_id === "string" ? value.task_flow_id : null,
-    review: requirementsReview(value.review),
-    checkout: repositoryCheckout(value.checkout),
-    forked_from:
-      isObject(value.forked_from) && typeof value.forked_from.session_id === "string" &&
-      typeof value.forked_from.message_index === "number"
-        ? { session_id: value.forked_from.session_id, message_index: value.forked_from.message_index }
-        : null,
-    existing_contract: value.existing_contract === true,
-    existing_artifacts: value.existing_artifacts.filter(
+    task_flow_id: taskFlowId(base),
+    review: requirementsReview(base.review),
+    checkout: repositoryCheckout(base.checkout),
+    forked_from: forkedFrom(base),
+    existing_contract: base.existing_contract === true,
+    existing_artifacts: base.existing_artifacts.filter(
       (item): item is Artifact => typeof item === "string" && item in artifactLabels),
-    replaced_contract: value.replaced_contract === true,
-    architecture_missing: value.architecture_missing === true,
-    architecture_only: value.architecture_only === true,
-    architecture_structure: architectureStructure(value.architecture_structure),
-    messages: value.messages.map((item) => ({
-      role: item.role, content: item.content, questions: questionList(item.questions),
-    })),
-    requirements: value.requirements as Requirement[],
-    lookup_requirements: lookupRequirementList(
-      "lookup_requirements" in value ? value.lookup_requirements : null),
-    api: value.api,
-    language: typeof value.language === "string" ? value.language : null,
-    problems: value.problems.filter((item): item is string => typeof item === "string"),
-    error: typeof value.error === "string" ? value.error : null,
-    delivery: isObject(value.delivery) ? deliveryProgress(value.delivery, repository) : null,
+    replaced_contract: base.replaced_contract === true,
+    architecture_missing: base.architecture_missing === true,
+    architecture_only: base.architecture_only === true,
+    architecture_structure: architectureStructure(base.architecture_structure),
+    messages: sessionMessages(base),
+    requirements: base.requirements as Requirement[],
+    lookup_requirements: lookupRequirements(base),
+    api: base.api,
+    language: typeof base.language === "string" ? base.language : null,
+    problems: base.problems.filter((item): item is string => typeof item === "string"),
+    error: typeof base.error === "string" ? base.error : null,
+    delivery: isObject(base.delivery) ? deliveryProgress(base.delivery, repository) : null,
   };
 }
 
@@ -224,8 +214,7 @@ export default function Onboarding() {
           `/api/onboarding/sessions/${encodeURIComponent(sessionId)}`,
           { signal: controller.signal },
         );
-        const body = await readBody(response);
-        if (!response.ok) throw new Error(errorMessage(body, response.status));
+        const body = await readJson(response);
         if (controller.signal.aborted) return;
         const record = sessionRecord(body);
         setSession(record);
@@ -261,8 +250,7 @@ export default function Onboarding() {
         ? {}
         : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     });
-    const parsed = await readBody(response);
-    if (!response.ok) throw new Error(errorMessage(parsed, response.status));
+    const parsed = await readJson(response);
     return parsed;
   }
 

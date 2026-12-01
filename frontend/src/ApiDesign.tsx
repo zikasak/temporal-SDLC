@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { errorMessage, failure, isObject, readBody } from "./api";
+import { failure, isObject, readJson } from "./api";
 import { ApiModelSection, type ApiModel } from "./ApiModel";
 import { ArchitectureSection, architectureStructure, type ArchitectureStructure } from "./Architecture";
 import ForkButton from "./ForkButton";
-import { AskedQuestions, questionList, type Question } from "./Questions";
+import { AskedQuestions, type Question } from "./Questions";
 import { RepositorySummary } from "./RepositoryPicker";
 import {
   DeliveryResults, OpenQuestionsForm, answeredProgress, decidedProgress, deliveryPending, deliveryProgress, retriedProgress, taskKind,
@@ -13,8 +13,11 @@ import {
   repositoryCheckout, repositorySelection, type RepositoryCheckout, type RepositorySelection,
 } from "./github";
 import {
-  ConversationMarkdown, RequirementLookupProvider, lookupRequirementList, type LookupRequirement,
+  ConversationMarkdown, RequirementLookupProvider, type LookupRequirement,
 } from "./RequirementLookup";
+import {
+  baseSessionRecord, forkedFrom, lookupRequirements, sessionMessages, taskFlowId,
+} from "./session-record";
 import { flowStepsLink, rememberSessionId, urlParam } from "./url";
 
 type SessionStatus = "preparing" | "interviewing" | "turn_running" | "finalizing" | "completed" | "failed";
@@ -77,65 +80,44 @@ const statusLabels: Record<SessionStatus, string> = {
   failed: "Failed",
 };
 function sessionRecord(value: unknown): Session {
+  const base = baseSessionRecord(value, sessionStatuses, "The backend returned an invalid session.");
   if (
-    !isObject(value) ||
-    typeof value.session_id !== "string" ||
-    !(sessionStatuses as unknown[]).includes(value.status) ||
-    !Array.isArray(value.messages) ||
-    !value.messages.every(
-      (item) =>
-        isObject(item) &&
-        (item.role === "user" || item.role === "assistant") &&
-        typeof item.content === "string",
-    ) ||
-    !Array.isArray(value.requirements) ||
-    !isObject(value.api) ||
-    !isObject(value.api.info) ||
-    !Array.isArray(value.api.schemas) ||
-    !Array.isArray(value.api.endpoints) ||
-    !Array.isArray(value.problems)
+    !Array.isArray(base.requirements) ||
+    !isObject(base.api) ||
+    !isObject(base.api.info) ||
+    !Array.isArray(base.api.schemas) ||
+    !Array.isArray(base.api.endpoints) ||
+    !Array.isArray(base.problems)
   ) {
     throw new Error("The backend returned an invalid session.");
   }
   const document =
-    isObject(value.document) && typeof value.document.document_id === "string"
-      ? (value.document as OpenApiDocument)
+    isObject(base.document) && typeof base.document.document_id === "string"
+      ? (base.document as OpenApiDocument)
       : null;
-  const repository = repositorySelection(value.repository);
+  const repository = repositorySelection(base.repository);
   return {
-    ...deliveryProgress(value, repository),
-    session_id: value.session_id,
+    ...deliveryProgress(base, repository),
+    session_id: base.session_id,
     repository,
-    checkout: repositoryCheckout(value.checkout),
+    checkout: repositoryCheckout(base.checkout),
     source_session_id:
-      typeof value.source_session_id === "string" ? value.source_session_id : "",
+      typeof base.source_session_id === "string" ? base.source_session_id : "",
     architecture_session_id:
-      typeof value.architecture_session_id === "string" ? value.architecture_session_id : null,
-    architecture_structure: architectureStructure(value.architecture_structure),
-    status: value.status as SessionStatus,
-    messages: value.messages.map((item) => ({
-      role: item.role, content: item.content, questions: questionList(item.questions),
-    })),
-    requirements: value.requirements as Requirement[],
-    lookup_requirements: lookupRequirementList(
-      "lookup_requirements" in value ? value.lookup_requirements : null),
-    kind: taskKind(value.kind),
-    api: value.api as ApiModel,
-    language: typeof value.language === "string" ? value.language : null,
-    problems: value.problems.filter((item): item is string => typeof item === "string"),
+      typeof base.architecture_session_id === "string" ? base.architecture_session_id : null,
+    architecture_structure: architectureStructure(base.architecture_structure),
+    status: base.status as SessionStatus,
+    messages: sessionMessages(base),
+    requirements: base.requirements as Requirement[],
+    lookup_requirements: lookupRequirements(base),
+    kind: taskKind(base.kind),
+    api: base.api as ApiModel,
+    language: typeof base.language === "string" ? base.language : null,
+    problems: base.problems.filter((item): item is string => typeof item === "string"),
     document,
-    error: typeof value.error === "string" ? value.error : null,
-    task_flow_id: "task_flow_id" in value && typeof value.task_flow_id === "string"
-      ? value.task_flow_id : null,
-    forked_from:
-      isObject(value.forked_from) &&
-      typeof value.forked_from.session_id === "string" &&
-      typeof value.forked_from.message_index === "number"
-        ? {
-            session_id: value.forked_from.session_id,
-            message_index: value.forked_from.message_index,
-          }
-        : null,
+    error: typeof base.error === "string" ? base.error : null,
+    task_flow_id: taskFlowId(base),
+    forked_from: forkedFrom(base),
   };
 }
 
@@ -172,8 +154,7 @@ export default function ApiDesign() {
           `/api/api-design/sessions/${encodeURIComponent(sessionId)}`,
           { signal: controller.signal },
         );
-        const body = await readBody(response);
-        if (!response.ok) throw new Error(errorMessage(body, response.status));
+        const body = await readJson(response);
         if (controller.signal.aborted) return;
         const record = sessionRecord(body);
         setSession(record);
@@ -208,8 +189,7 @@ export default function ApiDesign() {
         ? {}
         : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     });
-    const parsed = await readBody(response);
-    if (!response.ok) throw new Error(errorMessage(parsed, response.status));
+    const parsed = await readJson(response);
     return parsed;
   }
 

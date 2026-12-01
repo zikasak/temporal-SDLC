@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { errorMessage, failure, isObject, readBody } from "./api";
+import { failure, isObject, readJson } from "./api";
 import ForkButton from "./ForkButton";
-import { AskedQuestions, QuestionForm, questionList, type Question } from "./Questions";
+import { AskedQuestions, QuestionForm, type Question } from "./Questions";
 import { RepositorySummary } from "./RepositoryPicker";
 import {
   repositoryCheckout, repositorySelection, type RepositoryCheckout, type RepositorySelection,
 } from "./github";
 import {
-  ConversationMarkdown, RequirementLookupProvider, lookupRequirementList, type LookupRequirement,
+  ConversationMarkdown, RequirementLookupProvider, type LookupRequirement,
 } from "./RequirementLookup";
+import {
+  baseSessionRecord, forkedFrom, lookupRequirements, sessionMessages, taskFlowId,
+} from "./session-record";
 import { flowStepsLink, rememberSessionId, urlParam } from "./url";
 import { SpoilerSection } from "./Spoiler";
 
@@ -89,54 +92,37 @@ export function architectureStructure(value: unknown): ArchitectureStructure | n
 }
 
 function sessionRecord(value: unknown): Session {
-  if (
-    !isObject(value) ||
-    typeof value.session_id !== "string" ||
-    !(sessionStatuses as unknown[]).includes(value.status) ||
-    !Array.isArray(value.messages) ||
-    !value.messages.every(
-      (item) => isObject(item) && (item.role === "user" || item.role === "assistant") &&
-        typeof item.content === "string",
-    ) ||
-    !Array.isArray(value.requirements) ||
-    !Array.isArray(value.problems)
-  ) {
+  const base = baseSessionRecord(value, sessionStatuses, "The backend returned an invalid architecture session.");
+  if (!Array.isArray(base.requirements) || !Array.isArray(base.problems)) {
     throw new Error("The backend returned an invalid architecture session.");
   }
-  const proposal = isObject(value.skip_proposal) && typeof value.skip_proposal.reason === "string" &&
-    typeof value.skip_proposal.message_index === "number"
-    ? { reason: value.skip_proposal.reason, message_index: value.skip_proposal.message_index }
+  const proposal = isObject(base.skip_proposal) && typeof base.skip_proposal.reason === "string" &&
+    typeof base.skip_proposal.message_index === "number"
+    ? { reason: base.skip_proposal.reason, message_index: base.skip_proposal.message_index }
     : null;
   return {
-    session_id: value.session_id,
-    source_session_id: typeof value.source_session_id === "string" ? value.source_session_id : "",
-    status: value.status as SessionStatus,
-    kind: value.kind === "api_change" ? "api_change" : "new_service",
-    messages: value.messages.map((item) => ({
-      role: item.role, content: item.content, questions: questionList(item.questions),
-    })),
-    requirements: value.requirements as Requirement[],
-    lookup_requirements: lookupRequirementList(
-      "lookup_requirements" in value ? value.lookup_requirements : null),
-    architecture: typeof value.architecture === "string" ? value.architecture : null,
-    structure: architectureStructure(value.structure),
+    session_id: base.session_id,
+    source_session_id: typeof base.source_session_id === "string" ? base.source_session_id : "",
+    status: base.status as SessionStatus,
+    kind: base.kind === "api_change" ? "api_change" : "new_service",
+    messages: sessionMessages(base),
+    requirements: base.requirements as Requirement[],
+    lookup_requirements: lookupRequirements(base),
+    architecture: typeof base.architecture === "string" ? base.architecture : null,
+    structure: architectureStructure(base.structure),
     skip_proposal: proposal,
-    skip_declined: value.skip_declined === true,
-    document: isObject(value.document) && typeof value.document.document_id === "string"
-      ? (value.document as Session["document"])
+    skip_declined: base.skip_declined === true,
+    document: isObject(base.document) && typeof base.document.document_id === "string"
+      ? (base.document as Session["document"])
       : null,
-    error: typeof value.error === "string" ? value.error : null,
-    task_flow_id: "task_flow_id" in value && typeof value.task_flow_id === "string"
-      ? value.task_flow_id : null,
-    forked_from: isObject(value.forked_from) && typeof value.forked_from.session_id === "string" &&
-      typeof value.forked_from.message_index === "number"
-      ? { session_id: value.forked_from.session_id, message_index: value.forked_from.message_index }
-      : null,
-    repository: repositorySelection(value.repository),
-    checkout: repositoryCheckout(value.checkout),
-    problems: value.problems.filter((item): item is string => typeof item === "string"),
-    api_design_session_id: typeof value.api_design_session_id === "string"
-      ? value.api_design_session_id : null,
+    error: typeof base.error === "string" ? base.error : null,
+    task_flow_id: taskFlowId(base),
+    forked_from: forkedFrom(base),
+    repository: repositorySelection(base.repository),
+    checkout: repositoryCheckout(base.checkout),
+    problems: base.problems.filter((item): item is string => typeof item === "string"),
+    api_design_session_id: typeof base.api_design_session_id === "string"
+      ? base.api_design_session_id : null,
   };
 }
 
@@ -225,8 +211,7 @@ export default function Architecture() {
       try {
         const response = await fetch(`/api/architecture/sessions/${encodeURIComponent(sessionId)}`,
           { signal: controller.signal });
-        const body = await readBody(response);
-        if (!response.ok) throw new Error(errorMessage(body, response.status));
+        const body = await readJson(response);
         if (controller.signal.aborted) return;
         const record = sessionRecord(body);
         setSession(record);
@@ -263,8 +248,7 @@ export default function Architecture() {
         ? {}
         : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     });
-    const parsed = await readBody(response);
-    if (!response.ok) throw new Error(errorMessage(parsed, response.status));
+    const parsed = await readJson(response);
     return parsed;
   }
 

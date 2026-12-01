@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { errorMessage, failure, readBody } from "./api";
+import { failure, readJson } from "./api";
 import {
   DeliveryResults, OpenQuestionsForm, answeredProgress, decidedProgress, deliveryPending, deliveryProgress, retriedProgress,
   type DeliveryProgress, type GenerationStage, type OpenAnswers,
@@ -7,12 +7,15 @@ import {
 import ForkButton from "./ForkButton";
 import { onboardingLink, startOnboarding } from "./Onboarding";
 import IntakeForm, { type Intake } from "./Intake";
-import { AskedQuestions, questionList, type Question } from "./Questions";
+import { AskedQuestions, type Question } from "./Questions";
 import RepositoryPicker, { RepositorySummary } from "./RepositoryPicker";
 import { repositoryCheckout, repositorySelection, selectionInput, type RepositoryCheckout, type RepositorySelection } from "./github";
 import {
-  ConversationMarkdown, RequirementLookupProvider, lookupRequirementList, type LookupRequirement,
+  ConversationMarkdown, RequirementLookupProvider, type LookupRequirement,
 } from "./RequirementLookup";
+import {
+  baseSessionRecord, forkedFrom, lookupRequirements, sessionMessages, taskFlowId,
+} from "./session-record";
 import {
   ForceDialog, MessageBox, ReviewPanel, messageWarning, requirementsReview, type RequirementsReview,
 } from "./RequirementsReview";
@@ -113,80 +116,47 @@ function isRequirement(item: unknown): boolean {
 }
 
 function sessionRecord(value: unknown): Session {
+  const base = baseSessionRecord(value, sessionStatuses, "The backend returned an invalid session.");
   if (
-    typeof value !== "object" ||
-    value === null ||
-    !("session_id" in value) ||
-    typeof value.session_id !== "string" ||
-    !("status" in value) ||
-    !(sessionStatuses as unknown[]).includes(value.status) ||
-    !("messages" in value) ||
-    !Array.isArray(value.messages) ||
-    !value.messages.every(
-      (item) =>
-        typeof item === "object" &&
-        item !== null &&
-        (item.role === "user" || item.role === "assistant") &&
-        typeof item.content === "string",
-    ) ||
-    !("requirements" in value) ||
-    !Array.isArray(value.requirements) ||
-    !value.requirements.every(isRequirement) ||
-    !("retired" in value) ||
-    !Array.isArray(value.retired) ||
-    !value.retired.every(isRequirement)
+    !Array.isArray(base.requirements) ||
+    !base.requirements.every(isRequirement) ||
+    !Array.isArray(base.retired) ||
+    !base.retired.every(isRequirement)
   ) {
     throw new Error("The backend returned an invalid session.");
   }
   const document =
-    "document" in value &&
-    typeof value.document === "object" &&
-    value.document !== null &&
-    "document_id" in value.document &&
-    typeof value.document.document_id === "string"
-      ? (value.document as RequirementsDocument)
+    "document" in base &&
+    typeof base.document === "object" &&
+    base.document !== null &&
+    "document_id" in base.document &&
+    typeof base.document.document_id === "string"
+      ? (base.document as RequirementsDocument)
       : null;
-  const repository = repositorySelection("repository" in value ? value.repository : null);
-  const delivery = "delivery" in value ? value.delivery : null;
+  const repository = repositorySelection("repository" in base ? base.repository : null);
+  const delivery = "delivery" in base ? base.delivery : null;
   return {
     delivery: typeof delivery === "object" && delivery !== null
       ? deliveryProgress(delivery as Record<string, unknown>, repository) : null,
-    session_id: value.session_id,
-    status: value.status as SessionStatus,
-    messages: value.messages.map((item) => ({
-      role: item.role, content: item.content, questions: questionList(item.questions),
-    })),
-    requirements: value.requirements as Requirement[],
-    retired: value.retired as Requirement[],
-    lookup_requirements: lookupRequirementList(
-      "lookup_requirements" in value ? value.lookup_requirements : null),
-    kind: "kind" in value && typeof value.kind === "string" && value.kind in kindLabels
-      ? (value.kind as TaskKind)
+    session_id: base.session_id,
+    status: base.status as SessionStatus,
+    messages: sessionMessages(base),
+    requirements: base.requirements as Requirement[],
+    retired: base.retired as Requirement[],
+    lookup_requirements: lookupRequirements(base),
+    kind: "kind" in base && typeof base.kind === "string" && base.kind in kindLabels
+      ? (base.kind as TaskKind)
       : null,
-    review: requirementsReview("review" in value ? value.review : null),
+    review: requirementsReview("review" in base ? base.review : null),
     document,
-    error: "error" in value && typeof value.error === "string" ? value.error : null,
-    task_flow_id: "task_flow_id" in value && typeof value.task_flow_id === "string"
-      ? value.task_flow_id : null,
-    forked_from: forkOrigin(value),
+    error: "error" in base && typeof base.error === "string" ? base.error : null,
+    task_flow_id: taskFlowId(base),
+    forked_from: forkedFrom(base),
     repository,
-    checkout: repositoryCheckout("checkout" in value ? value.checkout : null),
-    architecture_session_id: "architecture_session_id" in value &&
-      typeof value.architecture_session_id === "string" ? value.architecture_session_id : null,
+    checkout: repositoryCheckout("checkout" in base ? base.checkout : null),
+    architecture_session_id: "architecture_session_id" in base &&
+      typeof base.architecture_session_id === "string" ? base.architecture_session_id : null,
   };
-}
-
-function forkOrigin(value: object): Session["forked_from"] {
-  if (!("forked_from" in value)) return null;
-  const origin = value.forked_from;
-  return typeof origin === "object" &&
-    origin !== null &&
-    "session_id" in origin &&
-    typeof origin.session_id === "string" &&
-    "message_index" in origin &&
-    typeof origin.message_index === "number"
-    ? { session_id: origin.session_id, message_index: origin.message_index }
-    : null;
 }
 
 export default function Requirements() {
@@ -218,8 +188,7 @@ export default function Requirements() {
           `/api/requirements/sessions/${encodeURIComponent(sessionId)}`,
           { signal: controller.signal },
         );
-        const body = await readBody(response);
-        if (!response.ok) throw new Error(errorMessage(body, response.status));
+        const body = await readJson(response);
         if (controller.signal.aborted) return;
         const record = sessionRecord(body);
         setSession(record);
@@ -259,8 +228,7 @@ export default function Requirements() {
         ? {}
         : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     });
-    const parsed = await readBody(response);
-    if (!response.ok) throw new Error(errorMessage(parsed, response.status));
+    const parsed = await readJson(response);
     return parsed;
   }
 
