@@ -36,9 +36,8 @@ backend/data/
 backend/tools/*.jar
 
 # Frontend
-Frontend/node_modules/
-node_modules/
-frontend/dist/
+node_modules
+frontend/dist
 *.local
 *.tsbuildinfo
 npm-debug.log*
