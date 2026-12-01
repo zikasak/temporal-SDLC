@@ -36,6 +36,7 @@ backend/data/
 backend/tools/*.jar
 
 # Frontend
+Frontend/node_modules/
 node_modules/
 frontend/dist/
 *.local

@@ -26,3 +26,17 @@ export function failure(error: unknown, fallback: string) {
 export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
+
+/** Parses a response body, throwing an Error with the backend's message when it is not ok. */
+export async function readJson(response: Response): Promise<unknown> {
+  const body = await readBody(response);
+  if (!response.ok) throw new Error(errorMessage(body, response.status));
+  return body;
+}
+
+/** Reads the `request_id` a form/action response promises, throwing when it is missing. */
+export function requestId(value: unknown): string {
+  if (!isObject(value) || typeof value.request_id !== "string")
+    throw new Error("The backend did not return a request ID.");
+  return value.request_id;
+}

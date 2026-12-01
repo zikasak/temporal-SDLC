@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Markdown from "react-markdown";
-import { errorMessage, readBody } from "./api";
+import { readJson, requestId as nextRequestId } from "./api";
 import ForkButton from "./ForkButton";
 import RepositoryPicker, { RepositorySummary } from "./RepositoryPicker";
 import { repositorySelection, selectionInput, type RepositorySelection } from "./github";
@@ -201,8 +201,7 @@ export default function App() {
           `/api/llm/requests/${encodeURIComponent(requestId)}`,
           { signal: controller.signal },
         );
-        const body = await readBody(response);
-        if (!response.ok) throw new Error(errorMessage(body, response.status));
+        const body = await readJson(response);
         if (controller.signal.aborted) return;
 
         const record = requestRecord(body);
@@ -280,18 +279,8 @@ export default function App() {
             ...(!parentRequestId && repository ? { repository: selectionInput(repository) } : {}),
           }),
       });
-      const body = await readBody(response);
-      if (!response.ok) throw new Error(errorMessage(body, response.status));
-      if (
-        typeof body !== "object" ||
-        body === null ||
-        !("request_id" in body) ||
-        typeof body.request_id !== "string"
-      ) {
-        throw new Error("The backend did not return a request ID.");
-      }
-
-      const id = body.request_id;
+      const body = await readJson(response);
+      const id = nextRequestId(body);
       setMessage("");
       setForkAfter(null);
       setFile(null);
@@ -365,17 +354,8 @@ export default function App() {
           body: JSON.stringify({ message_index: index }),
         },
       );
-      const body = await readBody(response);
-      if (!response.ok) throw new Error(errorMessage(body, response.status));
-      if (
-        typeof body !== "object" ||
-        body === null ||
-        !("request_id" in body) ||
-        typeof body.request_id !== "string"
-      ) {
-        throw new Error("The backend did not return a request ID.");
-      }
-      const id = body.request_id;
+      const body = await readJson(response);
+      const id = nextRequestId(body);
       setForkAfter(null);
       setLookupId(id);
       setRequestId(id);
@@ -414,17 +394,8 @@ export default function App() {
         `/api/llm/requests/${encodeURIComponent(record.request_id)}/retry`,
         { method: "POST" },
       );
-      const body = await readBody(response);
-      if (!response.ok) throw new Error(errorMessage(body, response.status));
-      if (
-        typeof body !== "object" ||
-        body === null ||
-        !("request_id" in body) ||
-        typeof body.request_id !== "string"
-      ) {
-        throw new Error("The backend did not return a request ID.");
-      }
-      const id = body.request_id;
+      const body = await readJson(response);
+      const id = nextRequestId(body);
       setLookupId(id);
       setRequestId(id);
       rememberRequestId(id);
