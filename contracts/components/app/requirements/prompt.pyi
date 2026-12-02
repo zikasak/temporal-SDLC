@@ -15,8 +15,7 @@ def interview_messages(messages: list[ConversationMessage], requirements: list[R
     after the user confirmed it or named another kind. Whether or not a kind is recorded,
     when the user says which kind the task is (in the chat, or by a message from the
     panel's selector), the interviewer records that kind with set_task_kind in the same
-    turn without asking for confirmation. The pure helpers with_current_state and
-    message_text run as they are."""
+    turn without asking for confirmation."""
     ...
 def kind_guidance(kind: TaskKind | None) -> str:
     """The kind-dependent part of the interviewer's instructions. With kind None it states
