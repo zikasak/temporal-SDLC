@@ -184,11 +184,19 @@ class RequirementsContext:
 def build(ctx: RequirementsContext) -> list[BaseTool]:
     @tool
     async def set_task_kind(kind: str) -> str:
-        """Record what kind of task this is, once the user has confirmed the kind you
-        proposed or named another one themselves.
+        """Record what kind of task this is.
+
+        Call it at once, without asking the user, when what needs to be done fits
+        only one kind, and then name the recorded kind in your reply and say the
+        user can change it in the chat or with the selector in the session panel.
+        Call it in the same turn, without a confirmation question, when the user
+        names a kind (in the chat or from the panel's selector), whether or not a
+        kind is already recorded. Only when the task could reasonably be more than
+        one kind, ask the user with ask_user to confirm a proposed kind and call
+        this after they confirm it or name another kind.
 
         kind: new_service, api_change, bugfix (also any other change that leaves
-            the API as it is), or docs. Never call this with an unconfirmed guess.
+            the API as it is), or docs.
         """
         try:
             renumbered = ctx.set_kind(kind)
