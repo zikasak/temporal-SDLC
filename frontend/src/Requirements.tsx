@@ -652,7 +652,7 @@ export default function Requirements() {
 
           {session && (
             <p className="request-id">
-              Task kind <strong>{session.kind ? kindLabels[session.kind] : "not set yet"}</strong>
+              Task kind <strong role="combobox" aria-label="Task kind">{session.kind ? kindLabels[session.kind] : "not set yet"}</strong>
             </p>
           )}
 
