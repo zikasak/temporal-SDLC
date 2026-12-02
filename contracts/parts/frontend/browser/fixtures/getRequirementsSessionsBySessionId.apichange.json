@@ -1,0 +1,27 @@
+{
+  "status": 200,
+  "body": {
+    "session_id": "requirements-session-7d3e9a1c5b8f4e2a9d6c0b1f3e5a7c9d",
+    "status": "interviewing",
+    "kind": "api_change",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Add a field to an endpoint."
+      },
+      {
+        "role": "assistant",
+        "content": "What should the field hold?"
+      }
+    ],
+    "requirements": [],
+    "retired": [],
+    "lookup_requirements": [],
+    "review": {
+      "status": "not_started",
+      "round": 0,
+      "contradictions": [],
+      "questions_open": false
+    }
+  }
+}

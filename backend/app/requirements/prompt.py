@@ -1,6 +1,8 @@
 """Prompts for the requirements interview and the final document."""
 
 import json
+import re
+from typing import cast
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
@@ -13,7 +15,7 @@ from app.tools.questions import GUIDANCE as QUESTIONS_GUIDANCE
 OPENING_MESSAGE = ("Hi! I'll help you work out what needs to be done. First, tell me what "
                    "kind of task this is.")
 # The greeting a session started from what needs to be done opens with; the kind of task
-# is proposed by the interviewer and confirmed by the user in the conversation.
+# is recorded by the interviewer, asking the user only when it is not sure.
 TASK_OPENING_MESSAGE = ("Hi! I'll help you work out what needs to be done. Tell me what "
                         "needs to be done.")
 # How the kinds are offered to the user; TASK_KINDS describes them to the model.
@@ -26,6 +28,18 @@ KIND_OPTIONS: dict[TaskKind, str] = {
 # The user may still write another kind in the interview.
 KIND_QUESTION: Question = {"question": "What kind of task is this?",
                            "options": list(KIND_OPTIONS.values())}
+
+
+# The message the session panel's kind selector sends, such as "Set the task kind to
+# bugfix (Bugfix or other non-API change)."; the web client writes it the same way.
+KIND_SELECTOR_MESSAGE = re.compile(
+    r"Set the task kind to (new_service|api_change|bugfix|docs)\b[^\n]*")
+
+
+def kind_selector_choice(message: str) -> TaskKind | None:
+    """The kind a message from the session panel's kind selector asks for, else None."""
+    match = KIND_SELECTOR_MESSAGE.fullmatch(message.strip())
+    return cast(TaskKind, match.group(1)) if match else None
 
 
 def opening_message() -> ConversationMessage:
@@ -59,16 +73,26 @@ INTERVIEWER_GUIDANCE = (
 
 KIND_UNKNOWN = (
     "\nThe kind of task is not recorded yet, and the rest of the interview depends "
-    "on it. The kinds are: {kinds}. Propose the kind that fits what needs to be done "
-    "best and ask the user with ask_user to confirm it, with the kinds as its options "
-    "and the proposed one first ({options}). Never record a kind the user has not "
-    "confirmed: call set_task_kind only once the user has confirmed your proposal or "
-    "named another kind themselves. Until then, ask nothing else."
+    "on it. The kinds are: {kinds}.\n"
+    "- When the user says which kind the task is (in the chat, or by a message sent from "
+    "the kind selector in the session panel), record that kind with set_task_kind in this "
+    "same turn, without asking for confirmation.\n"
+    "- Otherwise, when what needs to be done fits only one of the kinds, record it at once "
+    "with set_task_kind without asking the user. In your reply in that turn, name the kind "
+    "you recorded and say that the user can change it in the chat or with the selector in "
+    "the session panel.\n"
+    "- Only when you are not sure, that is when the task could reasonably be more than one "
+    "kind (for example a new endpoint versus a pure fix), propose the kind that fits best "
+    "and ask the user with ask_user to confirm it, with the kinds as its options and the "
+    "proposed one first ({options}). In that case call set_task_kind only after the user "
+    "has confirmed your proposal or named another kind, and until then ask nothing else."
 )
 
 KIND_KNOWN = (
-    "\nThe user confirmed this task is {description}. Change it with set_task_kind only "
-    "when the user says it is a different kind."
+    "\nThe kind of task is recorded: this task is {description}. As soon as the user says "
+    "the task is another kind (in the chat, or by a message sent from the kind selector in "
+    "the session panel), record that kind with set_task_kind in the same turn, without "
+    "asking for confirmation."
 )
 
 # The service may be one project of several in its repository, such as a web frontend
