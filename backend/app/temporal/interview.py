@@ -121,9 +121,13 @@ class Interview(Generic[StateT]):
     @send_message.validator
     def validate_send_message(self, message: str) -> None:
         self._check_open()
-        if self._questions_open():
+        if self._questions_open() and not self._message_drops_questions(message.strip()):
             raise ValueError(f"Answer the {self.INTERVIEWER}'s questions first.")
         check_message(self.state.messages, message.strip(), self.TOO_LONG)
+
+    def _message_drops_questions(self, message: str) -> bool:
+        """Whether `message` may be sent while the last message's questions are open."""
+        return False
 
     @workflow.update
     async def answer_questions(self, answers: list[str]) -> None:

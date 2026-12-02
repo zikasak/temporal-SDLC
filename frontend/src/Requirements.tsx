@@ -275,8 +275,15 @@ export default function Requirements() {
     void sendText();
   }
 
-  async function sendText() {
-    const content = message.trim();
+  /** The kind selector asks the interviewer, by a chat message, to record the chosen kind;
+   * the panel shows the kind once the interviewer has recorded it. */
+  function chooseKind(kind: TaskKind) {
+    if (!session || !(kind in kindLabels) || kind === session.kind) return;
+    return sendText(`Set the task kind to ${kind} (${kindLabels[kind]}).`);
+  }
+
+  async function sendText(text?: string) {
+    const content = (text ?? message).trim();
     if (!session || !content) return;
     const warning = messageWarning(session.review);
     if (warning && !window.confirm(warning)) return;
@@ -284,7 +291,7 @@ export default function Requirements() {
     setError("");
     try {
       await post(`/${encodeURIComponent(session.session_id)}/messages`, { message: content });
-      setMessage("");
+      if (text === undefined) setMessage("");
       setSession({
         ...session,
         status: "turn_running",
@@ -517,6 +524,9 @@ export default function Requirements() {
     session!.requirements.length > 0 && !unanswered &&
     (session!.status === "interviewing" || (session!.status === "finalizing" && reviewing));
   const canUpdateCheckout = canCompose && Boolean(session.checkout);
+  // The kind can be set or changed until the session is finalized, but not while the
+  // interviewer answers a turn.
+  const canChooseKind = canCompose;
   const status = error ? "error" : session ? session.status : sessionId ? "loading" : "idle";
   const documentUrl = session
     ? `/api/requirements/sessions/${encodeURIComponent(session.session_id)}/document`
@@ -572,6 +582,17 @@ export default function Requirements() {
   return (
     <RequirementLookupProvider requirements={session?.lookup_requirements ?? null}>
     <main className="page-shell">
+      <header className="page-heading">
+        <h1>Requirements interview</h1>
+        <p className="page-intro">
+          Choose the repository and say what needs to be done. The LLM records the kind
+          of task (asking you when it is unsure; you can change it in the chat or with the
+          Task kind selector), asks follow-up questions, records requirements as
+          you go, and writes them up as a document. A bugfix is then delivered from here: regression tests,
+          the fix, and a new branch.
+        </p>
+      </header>
+
       <div className={`workspace interview-workspace${session ? "" : " interview-start"}`}>
         {!session && composer}
         <section className="response-panel" aria-labelledby="session-title">
@@ -648,7 +669,15 @@ export default function Requirements() {
 
           {session && (
             <p className="request-id">
-              Task kind <strong>{session.kind ? kindLabels[session.kind] : "not set yet"}</strong>
+              <label htmlFor="requirements-task-kind">Task kind</label>{" "}
+              <select id="requirements-task-kind" aria-label="Task kind"
+                value={session.kind ?? ""} disabled={!canChooseKind}
+                onChange={(event) => void chooseKind(event.target.value as TaskKind)}>
+                {session.kind === null && <option value="" disabled>Not set yet</option>}
+                {(Object.keys(kindLabels) as TaskKind[]).map((kind) => (
+                  <option key={kind} value={kind}>{kindLabels[kind]}</option>
+                ))}
+              </select>
             </p>
           )}
 

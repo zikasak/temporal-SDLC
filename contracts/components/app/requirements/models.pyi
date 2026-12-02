@@ -45,3 +45,5 @@ class Requirement(TypedDict):
     rationale: NotRequired[str]
 Category = Literal['functional', 'non_functional', 'technical']
 Priority = Literal['must', 'should', 'could']
+
+TaskKind = Literal['new_service', 'api_change', 'bugfix', 'docs']

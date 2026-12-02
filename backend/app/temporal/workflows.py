@@ -30,7 +30,7 @@ with workflow.unsafe.imports_passed_through():
         CHANGE_KINDS, CONTRACT_KINDS, DIRECT_KINDS, KIND_PROBLEM, RequirementsState,
         numbered_after,
     )
-    from app.requirements.prompt import opening_message
+    from app.requirements.prompt import kind_selector_choice, opening_message
     from app.requirements_review.models import (
         CLEARED, REVIEWED_KINDS, ROUND_RUNNING, ReviewRoundResult,
     )
@@ -307,6 +307,10 @@ class RequirementsWorkflow(Interview[RequirementsState], ReviewedInterview, _Del
         if self._review_questions_open():
             return False
         return super()._questions_open()
+
+    def _message_drops_questions(self, message: str) -> bool:
+        # The session panel's kind selector sets the kind at any time of the interview.
+        return kind_selector_choice(message) is not None
 
     def _answers_given(self, answers: list[str]) -> None:
         self._review_answers(answers)
