@@ -1,11 +1,11 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 
 /** What starts a session besides the repository: what needs to be done. The kind of task
- * is proposed by the analyst and confirmed in the interview. */
+ * is recorded by the analyst, who asks only when it is unsure. */
 export type Intake = { task: string };
 
 /** The start of every session: the repository and its branch, and what needs to be done,
- * numbered. The analyst then proposes the kind of task and asks its follow-up questions. */
+ * numbered. The analyst then records the kind of task and asks its follow-up questions. */
 export default function IntakeForm({ repository, repositoryReady, disabled, submitting, onSubmit }: {
   repository: ReactNode;
   repositoryReady: boolean;
@@ -24,8 +24,8 @@ export default function IntakeForm({ repository, repositoryReady, disabled, subm
   return (
     <form className="intake-form" onSubmit={submit}>
       <p className="field-hint">
-        Choose the repository and say what needs to be done. The analyst then proposes the
-        kind of task and asks follow-up questions until the requirements are complete.
+        Choose the repository and say what needs to be done. The analyst then records the
+        kind of task (asking you when unsure) and asks follow-up questions until the requirements are complete.
       </p>
       <ol className="intake-steps">
         <li>{repository}</li>
