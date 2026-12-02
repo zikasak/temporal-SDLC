@@ -14,7 +14,7 @@ async function openInterview(page: Page, name?: string): Promise<void> {
 test.describe('questions of an interview that is over', () => {
   test('are not offered and no message input is shown once the session is complete',
     { tag: ['@desktop', '@phone'] }, async ({ page }) => {
-      // requirement: FR-270
+      // requirement: FR-274
       await openInterview(page, 'completed');
       // The status is shown only once the session has loaded.
       const interview = page.getByRole('region', { name: 'Interview', exact: true });
@@ -25,10 +25,20 @@ test.describe('questions of an interview that is over', () => {
     });
 });
 
+test.describe('a flow panel', () => {
+  test('shows no page title or introduction', { tag: ['@desktop', '@phone'] }, async ({ page }) => {
+    // requirement: FR-275
+    await openInterview(page);
+    const panel = page.getByRole('dialog', { name: 'Requirements interview', exact: true });
+    await expect(panel.getByRole('heading', { level: 1 })).toHaveCount(0);
+    await expect(panel.getByText('Choose the repository and say what needs to be done')).toHaveCount(0);
+  });
+});
+
 test.describe('the session details on a phone', () => {
   test('are behind a button in the panel bar and Escape closes only their dialog',
     { tag: ['@phone'] }, async ({ page }) => {
-      // requirement: FR-272
+      // requirement: FR-276
       await openInterview(page);
       const panel = page.getByRole('dialog', { name: 'Requirements interview', exact: true });
       await expect(panel.getByText('requirements-session-7d3e9a1c5b8f4e2a9d6c0b1f3e5a7c9d')).toBeHidden();

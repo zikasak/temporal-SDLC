@@ -582,17 +582,6 @@ export default function Requirements() {
   return (
     <RequirementLookupProvider requirements={session?.lookup_requirements ?? null}>
     <main className="page-shell">
-      <header className="page-heading">
-        <h1>Requirements interview</h1>
-        <p className="page-intro">
-          Choose the repository and say what needs to be done. The LLM records the kind
-          of task (asking you when it is unsure; you can change it in the chat or with the
-          Task kind selector), asks follow-up questions, records requirements as
-          you go, and writes them up as a document. A bugfix is then delivered from here: regression tests,
-          the fix, and a new branch.
-        </p>
-      </header>
-
       <div className={`workspace interview-workspace${session ? "" : " interview-start"}`}>
         {!session && composer}
         <section className="response-panel" aria-labelledby="session-title">
