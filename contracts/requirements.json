@@ -1887,11 +1887,11 @@
   },
   {
     "category": "functional",
-    "description": "In requirements, architecture, API design and onboarding sessions, the conversation is shown on top and the answer area with the message input at the bottom, under it, instead of in a column beside it. The conversation scrolls on its own while the answer area stays at the bottom of the panel's window, and opening a session scrolls the panel to the conversation. Before a session is open, the start form is shown first.",
+    "description": "In requirements, architecture, API design and onboarding sessions and in chat conversations, the conversation is shown on top and the answer area with the message input at the bottom, under it, instead of in a column beside it. The conversation scrolls on its own while the answer area stays at the bottom of the panel's window, and opening a session or a chat scrolls the panel to the conversation. Before an interview session is open, its start form is shown first; a new chat shows the repository choice above the input, and a chat's attachment control is under the input.",
     "id": "FR-266",
     "priority": "must",
-    "rationale": "User: move the input field to the bottom instead of being on the side.",
-    "title": "Message input at the bottom of an interview"
+    "rationale": "User: move the input field to the bottom instead of being on the side. Updated: the user asked for the chat to use the same layout.",
+    "title": "Message input at the bottom of an interview or chat"
   },
   {
     "category": "functional",
