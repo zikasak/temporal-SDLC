@@ -2155,6 +2155,30 @@
     "component": "Web client"
   },
   {
+    "category": "functional",
+    "description": "Once a requirements, architecture, API design or onboarding session is no longer interviewing (for example the document is written or the delivery runs), the interviewer's last questions are no longer shown in the question form and the message input is not shown, since it takes no more messages; the questions stay readable in the conversation, and the coding agents' open questions are still shown in the question form at the bottom.",
+    "id": "FR-270",
+    "priority": "must",
+    "rationale": "User: once execution started, remove the stale question; it made the phone view unreadable. User agreed to hide the disabled message input of a finished session too.",
+    "title": "No questions or message input once an interview is over"
+  },
+  {
+    "category": "functional",
+    "description": "The chat, requirements, architecture, API design and onboarding panels opened over the list of flows show no page title or introduction; the panel starts with its conversation heading.",
+    "id": "FR-271",
+    "priority": "must",
+    "rationale": "User: remove the \"Requirements interview\" title and description to make the panel compact.",
+    "title": "No page title or introduction in a flow panel"
+  },
+  {
+    "category": "functional",
+    "description": "In a window up to 760 px wide, a panel's technical details (repository, branch and checked-out commit, session or request ID, task kind, task flow link, and where it was forked or started from) are not shown in the panel; a \"Details\" button in the panel's bar, opposite \"All flows\", opens them in a dialog, which Escape or its close button closes without closing the panel. In a wider window they are shown under the conversation heading as before.",
+    "id": "FR-272",
+    "priority": "must",
+    "rationale": "User: move technical details into a popup opened from the header row, on the other side of \"All flows\", when there is no room.",
+    "title": "Session details behind a button in a narrow window"
+  },
+  {
     "category": "non_functional",
     "description": "In a desktop browser window (1280×800, mouse), on a tablet (768×1024, touch) and on a phone (390×844, touch), when a session with open questions is opened, the message input and the send answers button are inside the visible window and not covered, without the user scrolling, and the answer area is below the conversation.",
     "id": "NFR-15",

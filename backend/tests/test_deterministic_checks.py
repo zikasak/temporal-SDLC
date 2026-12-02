@@ -462,9 +462,58 @@ def test_collaborators_a_stubbed_function_reaches_must_be_stubbed_or_named(tmp_p
         path.write_text(_described(path.read_text()))
     check = _make_stub(tmp_path, '--check')
     assert check.returncode == 1 and 'reaches app.describe.parse,' in check.stderr
-    # A helper that only computes is left to run, as the docstring says.
+    # A docstring naming the helper leaks how the code works: rejected, and not taken as
+    # leaving it to run.
+    described = stub.read_text()
+    stub.write_text(described.replace(
+        'Does what the brief says.', 'Does what the brief says; `parse` runs as it is.', 1))
+    check = _make_stub(tmp_path, '--check')
+    assert check.returncode == 1
+    assert 'The docstring of app.describe.describe names app.describe.parse' in check.stderr
+    assert 'reaches app.describe.parse,' in check.stderr
+    assert 'Never name it in a docstring' in check.stderr
+    # The route's reason leaves a helper that only computes to run as it is.
+    stub.write_text(described)
+    (tmp_path / 'routes.json').write_text(json.dumps({'routes': [
+        {'requirement_id': 'FR-1', 'route': 'component',
+         'reason': 'Describe a session; parse runs as it is.',
+         'seam': {'module': 'app.describe', 'symbols': ['describe']}},
+    ]}))
+    check = _make_stub(tmp_path, '--check')
+    assert check.returncode == 0, check.stderr
+
+
+def test_a_new_docstring_naming_an_undeclared_helper_is_rejected(tmp_path):
+    # As a stub of the interview prompt did: the reason acknowledges the helpers, yet the
+    # docstring names them too, which states how the code builds its result.
+    _write(tmp_path, {
+        'repository/app/__init__.py': '',
+        'repository/app/text.py': ('def message_text(message: dict) -> str:\n'
+                                   '    return message["text"]\n\n\n'
+                                   'def parse(reply: str) -> str:\n    return reply\n'),
+        'repository/app/prompt.py': (
+            'from app.text import message_text, parse\n\n\n'
+            'def interview_messages(messages: list[dict]) -> list[str]:\n'
+            '    return [parse(message_text(item)) for item in messages]\n'),
+        'routes.json': json.dumps({'routes': [
+            {'requirement_id': 'FR-1', 'route': 'component',
+             'reason': 'Build the messages; message_text and parse run as they are.',
+             'seam': {'module': 'app.prompt', 'symbols': ['interview_messages']}},
+        ]}),
+    })
+    assert _make_stub(tmp_path, 'app.prompt', 'interview_messages').returncode == 0
+    stub = tmp_path / 'components/app/prompt.pyi'
     stub.write_text(stub.read_text().replace(
-        'Does what the brief says.', 'Does what the brief says; parse runs as it is.', 1))
+        STUB_PLACEHOLDER, 'The conversation as messages, to parse in order. The pure '
+                          'helper message_text runs as it is.'))
+    check = _make_stub(tmp_path, '--check')
+    assert check.returncode == 1
+    # The identifier is named; the plain word "parse" of the prose is not taken for one.
+    assert 'names app.prompt.message_text, which' in check.stderr
+    assert 'app.prompt.parse, which' not in check.stderr
+    assert 'interview_messages reaches' not in check.stderr
+    stub.write_text(stub.read_text().replace(
+        ' The pure helper message_text runs as it is.', ''))
     check = _make_stub(tmp_path, '--check')
     assert check.returncode == 0, check.stderr
 

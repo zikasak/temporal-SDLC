@@ -103,8 +103,10 @@ Rules the routing stage's output is validated against (host side, like
 - Collaborators (activities, repositories, clients) appear only as their signatures, so
   the test author can fake them; their implementation never leaks through.
 - Each docstring states behaviour the brief or the existing contract supports, not how
-  the code does it. This one cannot be checked mechanically. The code review stage
-  is told to check it.
+  the code does it. This one cannot be checked mechanically in general. The code review
+  stage is told to check it; `make_stub.py --check` and the host catch one case, a new
+  docstring naming a helper of the code that no stub declares (such a helper is named as
+  left to run in the route's `reason` instead).
 
 Published stubs stay in the repository and are supplied to later routing runs, which
 reuse or extend them. Changing a published stub is an API-level change of the seam and
