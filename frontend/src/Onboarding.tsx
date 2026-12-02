@@ -10,6 +10,7 @@ import { Composer, ComposerActions, ComposerSection } from "./Composer";
 import ForkButton from "./ForkButton";
 import { AskedQuestions, type Question } from "./Questions";
 import RepositoryPicker, { RepositorySummary } from "./RepositoryPicker";
+import { SessionDetails } from "./SessionDetails";
 import {
   repositoryCheckout, repositorySelection, selectionInput, type RepositoryCheckout, type RepositorySelection,
 } from "./github";
@@ -463,7 +464,8 @@ export default function Onboarding() {
   const canCompose = session?.status === "interviewing" && isDrafted && !unanswered && !submitting;
   // Questions of the last message are answered with the form, not with a message; only the
   // review's questions can be dropped by writing a message instead.
-  const asked = last?.role === "assistant" ? last.questions : [];
+  // Once the review of the drafts is over, its last questions are stale.
+  const asked = session?.status === "interviewing" && last?.role === "assistant" ? last.questions : [];
   const interviewerAsks = Boolean(session) && session!.status !== "awaiting_confirmation" && asked.length > 0;
   const canMessage = canCompose && (asked.length === 0 || session.review.questions_open);
   const canRetry = session?.status === "interviewing" && (!isDrafted || unanswered) && !submitting;
@@ -489,6 +491,11 @@ export default function Onboarding() {
     </button>
   );
 
+
+  // A session that is over takes no more messages, so its answer area shows only the coding
+  // agents' open questions, if any.
+  const finished = session?.status === "completed" || session?.status === "failed" ||
+    session?.status === "declined" || session?.status === "superseded";
 
   // The answer area: at the bottom under the conversation, or leading the page with the
   // start form while no session is open.
@@ -533,7 +540,7 @@ export default function Onboarding() {
             </button>
           </div>
         </div>
-      ) : session ? (
+      ) : session ? (!finished && (
         <>
           {asked.length > 0 && session.review.questions_open && (
             <p className="field-hint">
@@ -548,7 +555,7 @@ export default function Onboarding() {
               : asked.length > 0 ? "Change the drafts instead of answering…"
               : "Correct the drafts or answer…"} />
         </>
-      ) : (
+      )) : (
         !sessionId && (
           <form className="message-form" onSubmit={(event) => void start(event)}>
             <RepositoryPicker value={repositoryChoice} onChange={setRepositoryChoice}
@@ -567,16 +574,6 @@ export default function Onboarding() {
   return (
     <RequirementLookupProvider requirements={session?.lookup_requirements ?? null}>
     <main className="page-shell">
-      <header className="page-heading">
-        <h1>Onboarding</h1>
-        <p className="page-intro">
-          Bring an existing repository under contract. The LLM drafts the requirements, the
-          architecture, the API and the language from the code; you review and correct the drafts. Finalizing writes the
-          contract, contract tests and a root Dockerfile, verifies the tests against the existing
-          code, and opens a pull request from a new branch.
-        </p>
-      </header>
-
       <div className={`workspace interview-workspace${session ? "" : " interview-start"}`}>
         {!session && composer}
         <section className="response-panel" aria-labelledby="onboarding-review-title">
@@ -619,6 +616,7 @@ export default function Onboarding() {
               </p>
             </>} />
 
+          <SessionDetails show={Boolean(session || sessionId || submitting)}>
           <RepositorySummary repository={session?.repository ?? (submitting && !session ? repositoryChoice : null)}
             checkout={session?.checkout} onUpdate={canUpdateCheckout ? () => void updateCheckout() : undefined} />
 
@@ -655,6 +653,8 @@ export default function Onboarding() {
               </button>
             </p>
           )}
+
+          </SessionDetails>
 
           {session?.status === "superseded" && (
             <p className="fork-note">This onboarding was forked and ends here; continue in the fork.</p>
@@ -812,7 +812,7 @@ export default function Onboarding() {
             )}
           </div>
         </section>
-        {session && composer}
+        {session && (!finished || (session.delivery?.agent_questions.length ?? 0) > 0) && composer}
       </div>
       {session && (
         <ForceDialog open={confirmingForce} review={session.review} busy={submitting}

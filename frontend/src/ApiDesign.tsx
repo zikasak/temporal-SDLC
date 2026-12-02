@@ -6,6 +6,7 @@ import ForkButton from "./ForkButton";
 import { Composer, ComposerActions, ComposerSection } from "./Composer";
 import { AskedQuestions, type Question } from "./Questions";
 import { RepositorySummary } from "./RepositoryPicker";
+import { SessionDetails } from "./SessionDetails";
 import {
   DeliveryResults, OpenQuestionsForm, answeredProgress, decidedProgress, deliveryPending, deliveryProgress, retriedProgress, taskKind,
   type DeliveryProgress, type GenerationStage, type OpenAnswers, type TaskKind,
@@ -374,7 +375,11 @@ export default function ApiDesign() {
   const canCompose = session?.status === "interviewing" && session.messages.length > 0 && !unanswered && !submitting;
   // Questions of the last message are answered with the form, not with a message.
   const last = session?.messages.at(-1);
-  const asked = last?.role === "assistant" ? last.questions : [];
+  // Once the discussion is over, its last questions are stale.
+  const asked = session?.status === "interviewing" && last?.role === "assistant" ? last.questions : [];
+  // A session that is over takes no more messages, so its answer area shows only the coding
+  // agents' open questions, if any.
+  const finished = session?.status === "completed" || session?.status === "failed";
   const forkedFrom = session?.forked_from ?? null;
   const canFinalize = canCompose && session.problems.length === 0;
   const status = error ? "error" : session ? session.status : sessionId ? "loading" : "idle";
@@ -398,11 +403,11 @@ export default function ApiDesign() {
           progress={session} submitting={submitting} onSubmit={sendOpenAnswers} />
       ) : null}
 
-      {session ? (
+      {session ? (!finished && (
         <Composer id="design-message" message={message} onChange={setMessage}
           disabled={!canCompose || asked.length > 0} submitting={submitting} onSubmit={sendMessage}
           placeholder={asked.length > 0 ? "Answer the questions above first…" : "Answer or change the design…"} />
-      ) : (
+      )) : (
         <p className="request-note">
           API designs start by themselves when the requirements of a new service or an API
           change are generated. Open one from the Flows page or by its session ID.
@@ -414,15 +419,6 @@ export default function ApiDesign() {
   return (
     <RequirementLookupProvider requirements={session?.lookup_requirements ?? null}>
     <main className="page-shell">
-      <header className="page-heading">
-        <h1>API design</h1>
-        <p className="page-intro">
-          Each finished requirements session starts its own. The LLM drafts the API, discusses
-          resources, endpoints and data models with you, and writes them up as an OpenAPI
-          schema.
-        </p>
-      </header>
-
       <div className={`workspace interview-workspace${session ? "" : " interview-start"}`}>
         {!session && composer}
         <section className="response-panel" aria-labelledby="discussion-title">
@@ -469,6 +465,7 @@ export default function ApiDesign() {
               </form>
             } />
 
+          <SessionDetails show={Boolean(session || sessionId)}>
           <RepositorySummary repository={session?.repository ?? null} checkout={session?.checkout} />
 
           {sessionId && (
@@ -507,6 +504,7 @@ export default function ApiDesign() {
               </a>
             </p>
           )}
+          </SessionDetails>
 
           <div
             ref={conversation}
@@ -628,7 +626,7 @@ export default function ApiDesign() {
             )}
           </div>
         </section>
-        {session && composer}
+        {session && (!finished || session.agent_questions.length > 0) && composer}
       </div>
     </main>
     </RequirementLookupProvider>
