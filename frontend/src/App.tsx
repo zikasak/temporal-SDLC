@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Markdown from "react-markdown";
 import { readJson, requestId as nextRequestId } from "./api";
+import { Composer, ComposerActions, ComposerSection } from "./Composer";
 import ForkButton from "./ForkButton";
 import RepositoryPicker, { RepositorySummary } from "./RepositoryPicker";
 import { repositorySelection, selectionInput, type RepositorySelection } from "./github";
@@ -491,139 +492,7 @@ export default function App() {
         </p>
       </header>
 
-      <div className="workspace">
-        <section className="request-panel" aria-labelledby="request-title">
-          <div className="section-heading">
-            <h2 id="request-title">
-              {isForking ? "Branch conversation" : record ? "Continue conversation" : "New conversation"}
-            </h2>
-          </div>
-
-          {isForking && (
-            <p className="fork-note">
-              Your message starts a new branch after message {forkAfter + 1}. The original
-              conversation stays as it is.
-              <button type="button" onClick={() => setForkAfter(null)}>
-                Cancel
-              </button>
-            </p>
-          )}
-
-          <div className="endpoint">
-            <span className="method">POST</span>
-            <code>/llm/requests</code>
-          </div>
-
-          <form className="message-form" onSubmit={submitMessage}>
-            {!record && !requestId && <RepositoryPicker value={repositoryChoice} onChange={setRepositoryChoice} disabled={!canCompose} />}
-            <label htmlFor="message">{record ? "Reply" : "Message"}</label>
-            <textarea
-              id="message"
-              value={message}
-              onChange={(event) => setMessage(event.target.value)}
-              maxLength={10000}
-              rows={6}
-              placeholder={record ? "Write a follow-up…" : "What would you like to ask?"}
-              disabled={!canCompose}
-            />
-            <div className="attachment-control">
-              <input
-                ref={fileInput}
-                id="document-file"
-                className="visually-hidden"
-                type="file"
-                accept=".pdf,.docx,.txt"
-                disabled={!canCompose}
-                onChange={(event) => {
-                  const selected = event.target.files?.[0] ?? null;
-                  if (selected && selected.size > maxFileBytes) {
-                    setFile(null);
-                    setFileError("Choose a file smaller than 20 MiB.");
-                    event.target.value = "";
-                  } else {
-                    setFile(selected);
-                    setFileError("");
-                  }
-                }}
-              />
-              <label className={`attach-button${!canCompose ? " attach-button-disabled" : ""}`} htmlFor="document-file">
-                <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-                  <path d="m6.7 10.2 4.7-4.7a2.7 2.7 0 0 1 3.8 3.8l-6 6a4.2 4.2 0 0 1-5.9-5.9l6-6" />
-                </svg>
-                Attach document
-              </label>
-              <span className="attachment-hint">PDF, DOCX or TXT · 20 MiB max</span>
-            </div>
-            {file && (
-              <div className="selected-file">
-                <span className="selected-file-name">{file.name}</span>
-                <span className="selected-file-size">{fileSize(file.size)}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFile(null);
-                    if (fileInput.current) fileInput.current.value = "";
-                  }}
-                  disabled={!canCompose}
-                  aria-label={`Remove ${file.name}`}
-                >
-                  Remove
-                </button>
-              </div>
-            )}
-            {fileError && (
-              <div className="file-error" role="alert">
-                <span>{fileError}</span>
-                <button type="button" onClick={() => setFileError("")}>Clear</button>
-              </div>
-            )}
-            <button
-              className="run-button"
-              type="submit"
-              disabled={!canCompose || !message.trim() || Boolean(fileError) || (!record && Boolean(repositoryChoice && !repositoryChoice.branch))}
-            >
-              <span>
-                {view.kind === "submitting"
-                  ? "Submitting"
-                  : isForking
-                    ? "Start branch"
-                    : record
-                      ? "Send reply"
-                      : "Send message"}
-              </span>
-              {view.kind === "submitting" ? (
-                <span className="spinner" aria-hidden="true" />
-              ) : (
-                <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-                  <path d="M4.5 10h10m-4-4 4 4-4 4" />
-                </svg>
-              )}
-            </button>
-          </form>
-
-          {record && (
-            <button className="new-conversation" type="button" onClick={startNewConversation}>
-              Start a new conversation
-            </button>
-          )}
-
-          <form className="lookup-form" onSubmit={retrieveRequest}>
-            <label htmlFor="request-id">Retrieve by request ID</label>
-            <div className="lookup-controls">
-              <input
-                id="request-id"
-                value={lookupId}
-                onChange={(event) => setLookupId(event.target.value)}
-                placeholder="llm-request-..."
-                disabled={view.kind === "submitting"}
-              />
-              <button type="submit" disabled={view.kind === "submitting" || !lookupId.trim()}>
-                Find
-              </button>
-            </div>
-          </form>
-        </section>
-
+      <div className={`workspace interview-workspace${messages.length === 0 ? " chat-new" : ""}`}>
         <section className="response-panel" aria-labelledby="response-title">
           <div className="response-header">
             <div className="section-heading">
@@ -643,6 +512,30 @@ export default function App() {
               {status === "timed_out" && "Timed out"}
             </span>
           </div>
+
+          <ComposerActions open={!record && !requestId} label="Other conversations"
+            sessions={<>
+              {record && (
+                <button className="new-conversation" type="button" onClick={startNewConversation}>
+                  Start a new conversation
+                </button>
+              )}
+              <form className="lookup-form" onSubmit={retrieveRequest}>
+                <label htmlFor="request-id">Retrieve by request ID</label>
+                <div className="lookup-controls">
+                  <input
+                    id="request-id"
+                    value={lookupId}
+                    onChange={(event) => setLookupId(event.target.value)}
+                    placeholder="llm-request-..."
+                    disabled={view.kind === "submitting"}
+                  />
+                  <button type="submit" disabled={view.kind === "submitting" || !lookupId.trim()}>
+                    Find
+                  </button>
+                </div>
+              </form>
+            </>} />
 
           <RepositorySummary repository={view.kind === "submitting" ? view.repository :
             record?.repository ?? (view.kind === "error" ? view.submission?.repository ?? null : null)} />
@@ -794,6 +687,81 @@ export default function App() {
             )}
           </div>
         </section>
+        <ComposerSection labelledBy="request-title" session="chat">
+          <h2 id="request-title" className={record && !isForking ? "visually-hidden" : "composer-title"}>
+            {isForking ? "Branch conversation" : record ? "Continue conversation" : "New conversation"}
+          </h2>
+
+          {isForking && (
+            <p className="fork-note">
+              Your message starts a new branch after message {forkAfter + 1}. The original
+              conversation stays as it is.
+              <button type="button" onClick={() => setForkAfter(null)}>
+                Cancel
+              </button>
+            </p>
+          )}
+
+          {!record && !requestId && <RepositoryPicker value={repositoryChoice} onChange={setRepositoryChoice} disabled={!canCompose} />}
+
+          <Composer id="message" message={message} onChange={setMessage} disabled={!canCompose}
+            submitting={view.kind === "submitting"} onSubmit={submitMessage}
+            canSend={!fileError && !(!record && Boolean(repositoryChoice && !repositoryChoice.branch))}
+            placeholder={record ? "Write a follow-up…" : "What would you like to ask?"}
+            sendLabel={isForking ? "Start branch" : record ? "Send reply" : "Send message"}>
+                <div className="attachment-control">
+                  <input
+                    ref={fileInput}
+                    id="document-file"
+                    className="visually-hidden"
+                    type="file"
+                    accept=".pdf,.docx,.txt"
+                    disabled={!canCompose}
+                    onChange={(event) => {
+                      const selected = event.target.files?.[0] ?? null;
+                      if (selected && selected.size > maxFileBytes) {
+                        setFile(null);
+                        setFileError("Choose a file smaller than 20 MiB.");
+                        event.target.value = "";
+                      } else {
+                        setFile(selected);
+                        setFileError("");
+                      }
+                    }}
+                  />
+                  <label className={`attach-button${!canCompose ? " attach-button-disabled" : ""}`} htmlFor="document-file">
+                    <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                      <path d="m6.7 10.2 4.7-4.7a2.7 2.7 0 0 1 3.8 3.8l-6 6a4.2 4.2 0 0 1-5.9-5.9l6-6" />
+                    </svg>
+                    Attach document
+                  </label>
+                  <span className="attachment-hint">PDF, DOCX or TXT · 20 MiB max</span>
+                </div>
+                {file && (
+                  <div className="selected-file">
+                    <span className="selected-file-name">{file.name}</span>
+                    <span className="selected-file-size">{fileSize(file.size)}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFile(null);
+                        if (fileInput.current) fileInput.current.value = "";
+                      }}
+                      disabled={!canCompose}
+                      aria-label={`Remove ${file.name}`}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+                {fileError && (
+                  <div className="file-error" role="alert">
+                    <span>{fileError}</span>
+                    <button type="button" onClick={() => setFileError("")}>Clear</button>
+                  </div>
+                )}
+          </Composer>
+        </ComposerSection>
       </div>
     </main>
   );

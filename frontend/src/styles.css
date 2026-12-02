@@ -212,7 +212,8 @@ h2 {
   gap: 9px 12px;
 }
 
-.message-form .attach-button {
+.message-form .attach-button,
+.composer-input .attach-button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1651,7 +1652,8 @@ h2 {
   border: 0;
 }
 
-.message-form .repository-picker {
+.message-form .repository-picker,
+.composer > .repository-picker {
   margin: 0 0 8px;
 }
 
@@ -2622,6 +2624,11 @@ body.flow-panel-open {
   border-bottom: 1px solid var(--line);
 }
 
+/* A chat with no messages yet: the start form takes the room it needs. */
+.chat-new > .response-panel {
+  min-height: 150px;
+}
+
 @media (max-width: 640px) {
   .interview-workspace {
     height: calc(100dvh - 54px);
@@ -2645,6 +2652,12 @@ body.flow-panel-open {
 }
 
 .composer-input {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.composer-row {
   display: flex;
   align-items: flex-end;
   gap: 10px;
