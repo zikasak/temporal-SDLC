@@ -217,24 +217,3 @@ export function ForceDialog({ open, review, busy, what, onConfirm, onCancel }: {
     </dialog>
   );
 }
-
-/** A free message sent instead of answering the review's contradiction questions. */
-export function MessageBox({ message, onChange, disabled, submitting, onSend }: {
-  message: string;
-  onChange: (value: string) => void;
-  disabled: boolean;
-  submitting: boolean;
-  onSend: () => void;
-}) {
-  return (
-    <div className="message-instead">
-      <label htmlFor="message-instead">Message instead</label>
-      <textarea id="message-instead" value={message} rows={3} maxLength={10000}
-        onChange={(event) => onChange(event.target.value)} disabled={disabled}
-        placeholder="Change the requirements instead of answering…" />
-      <button type="button" className="run-button" disabled={disabled || !message.trim()} onClick={onSend}>
-        <span>{submitting ? "Sending" : "Send message"}</span>
-      </button>
-    </div>
-  );
-}

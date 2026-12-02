@@ -6,6 +6,7 @@ import {
   DeliveryResults, OpenQuestionsForm, answeredProgress, decidedProgress, deliveryPending, deliveryProgress, retriedProgress,
   type DeliveryProgress, type GenerationStage, type OpenAnswers,
 } from "./Delivery";
+import { Composer, ComposerActions, ComposerSection } from "./Composer";
 import ForkButton from "./ForkButton";
 import { AskedQuestions, type Question } from "./Questions";
 import RepositoryPicker, { RepositorySummary } from "./RepositoryPicker";
@@ -19,7 +20,7 @@ import {
   baseSessionRecord, forkedFrom, lookupRequirements, sessionMessages, taskFlowId,
 } from "./session-record";
 import {
-  ForceDialog, MessageBox, ReviewPanel, messageWarning, requirementsReview, type RequirementsReview,
+  ForceDialog, ReviewPanel, messageWarning, requirementsReview, type RequirementsReview,
 } from "./RequirementsReview";
 import { flowStepsLink, rememberSessionId, urlParam } from "./url";
 import { SpoilerSection } from "./Spoiler";
@@ -460,8 +461,11 @@ export default function Onboarding() {
   const unanswered = last?.role === "user" && session?.status === "interviewing";
   const isDrafted = session ? drafted(session) : false;
   const canCompose = session?.status === "interviewing" && isDrafted && !unanswered && !submitting;
-  // Questions of the last message are answered with the form, not with a message.
+  // Questions of the last message are answered with the form, not with a message; only the
+  // review's questions can be dropped by writing a message instead.
   const asked = last?.role === "assistant" ? last.questions : [];
+  const interviewerAsks = Boolean(session) && session!.status !== "awaiting_confirmation" && asked.length > 0;
+  const canMessage = canCompose && (asked.length === 0 || session.review.questions_open);
   const canRetry = session?.status === "interviewing" && (!isDrafted || unanswered) && !submitting;
   const canFinalize = canCompose && session.problems.length === 0;
   const reviewing = session?.review.status === "running";
@@ -485,6 +489,81 @@ export default function Onboarding() {
     </button>
   );
 
+
+  // The answer area: at the bottom under the conversation, or leading the page with the
+  // start form while no session is open.
+  const composer = (
+    <ComposerSection labelledBy="onboarding-title" session={session?.session_id ?? ""}>
+      <h2 id="onboarding-title" className={session ? "visually-hidden" : "composer-title"}>
+        {session ? "Your review" : "New onboarding"}
+      </h2>
+
+      {interviewerAsks || (session?.delivery?.agent_questions.length ?? 0) > 0 ? (
+        <OpenQuestionsForm questions={interviewerAsks ? asked : []}
+          questionsKey={session?.messages.length ?? 0}
+          questionsDisabled={!interviewerAsks || !canCompose}
+          progress={session?.delivery} submitting={submitting} onSubmit={sendOpenAnswers} />
+      ) : null}
+
+      {session?.status === "awaiting_confirmation" ? (
+        <div className="message-form contract-decision" role="group" aria-label="Existing contract">
+          <p className="connector-error" role="alert">
+            The branch already has {artifactList(session.existing_artifacts)}. Onboarding replaces
+            {session.existing_artifacts.length > 1 ? " them" : " it"}. Declining ends the
+            onboarding and leaves the existing files unchanged.
+            {session.architecture_missing && (
+              <> Its contract has no contracts/architecture.md: you can also add only the
+                architecture, drafted from the code, and leave every other file as it is.</>
+            )}
+          </p>
+          <div className="onboarding-decisions">
+            <button className="run-button" type="button" disabled={submitting}
+              onClick={() => void decideContract("replace")}>
+              <span>Replace and continue</span>
+            </button>
+            {session.architecture_missing && (
+              <button className="run-button" type="button" disabled={submitting}
+                onClick={() => void decideContract("architecture_only")}>
+                <span>Add only the architecture</span>
+              </button>
+            )}
+            <button className="generate-button" type="button" disabled={submitting}
+              onClick={() => void decideContract("decline")}>
+              Keep the existing files (decline)
+            </button>
+          </div>
+        </div>
+      ) : session ? (
+        <>
+          {asked.length > 0 && session.review.questions_open && (
+            <p className="field-hint">
+              Or write a message instead of answering: it drops the questions, and the next
+              review round starts when you finalize again.
+            </p>
+          )}
+          <Composer id="onboarding-message" message={message} onChange={setMessage}
+            disabled={!canMessage} submitting={submitting} onSubmit={sendMessage}
+            placeholder={asked.length > 0 && !session.review.questions_open
+              ? "Answer the questions above first…"
+              : asked.length > 0 ? "Change the drafts instead of answering…"
+              : "Correct the drafts or answer…"} />
+        </>
+      ) : (
+        !sessionId && (
+          <form className="message-form" onSubmit={(event) => void start(event)}>
+            <RepositoryPicker value={repositoryChoice} onChange={setRepositoryChoice}
+              disabled={submitting} required />
+            <button className="run-button" type="submit"
+              disabled={submitting || !repositoryChoice?.branch}>
+              <span>{submitting ? "Starting" : "Start onboarding"}</span>
+              {submitting && <span className="spinner" aria-hidden="true" />}
+            </button>
+          </form>
+        )
+      )}
+    </ComposerSection>
+  );
+
   return (
     <RequirementLookupProvider requirements={session?.lookup_requirements ?? null}>
     <main className="page-shell">
@@ -498,128 +577,8 @@ export default function Onboarding() {
         </p>
       </header>
 
-      <div className="workspace">
-        <section className="request-panel" aria-labelledby="onboarding-title">
-          <div className="section-heading">
-            <h2 id="onboarding-title">{session ? "Your review" : "New onboarding"}</h2>
-          </div>
-
-          {!(session && session.status !== "awaiting_confirmation" && asked.length > 0) &&
-            (session?.delivery?.agent_questions.length ?? 0) > 0 && (
-            <div className="message-form">
-              <OpenQuestionsForm questions={[]} questionsKey={session?.messages.length ?? 0}
-                questionsDisabled progress={session?.delivery} submitting={submitting}
-                onSubmit={sendOpenAnswers} />
-            </div>
-          )}
-
-          {session?.status === "awaiting_confirmation" ? (
-            <div className="message-form contract-decision" role="group" aria-label="Existing contract">
-              <p className="connector-error" role="alert">
-                The branch already has {artifactList(session.existing_artifacts)}. Onboarding replaces
-                {session.existing_artifacts.length > 1 ? " them" : " it"}. Declining ends the
-                onboarding and leaves the existing files unchanged.
-                {session.architecture_missing && (
-                  <> Its contract has no contracts/architecture.md: you can also add only the
-                    architecture, drafted from the code, and leave every other file as it is.</>
-                )}
-              </p>
-              <div className="onboarding-decisions">
-                <button className="run-button" type="button" disabled={submitting}
-                  onClick={() => void decideContract("replace")}>
-                  <span>Replace and continue</span>
-                </button>
-                {session.architecture_missing && (
-                  <button className="run-button" type="button" disabled={submitting}
-                    onClick={() => void decideContract("architecture_only")}>
-                    <span>Add only the architecture</span>
-                  </button>
-                )}
-                <button className="generate-button" type="button" disabled={submitting}
-                  onClick={() => void decideContract("decline")}>
-                  Keep the existing files (decline)
-                </button>
-              </div>
-            </div>
-          ) : session && asked.length > 0 ? (
-            <div className="message-form">
-              <OpenQuestionsForm questions={asked} questionsKey={session.messages.length}
-                questionsDisabled={!canCompose} progress={session.delivery} submitting={submitting}
-                onSubmit={sendOpenAnswers} />
-              {session.review.questions_open && (
-                <>
-                  <p className="field-hint">
-                    Or write a message instead: it drops the questions, and the next review
-                    round starts when you finalize again.
-                  </p>
-                  <MessageBox message={message} onChange={setMessage} disabled={!canCompose}
-                    submitting={submitting} onSend={() => void sendText()} />
-                </>
-              )}
-              {finalizeButton}
-            </div>
-          ) : session ? (
-            <form className="message-form" onSubmit={sendMessage}>
-              <label htmlFor="onboarding-message">Message</label>
-              <textarea
-                id="onboarding-message"
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-                maxLength={10000}
-                rows={6}
-                placeholder="Correct the drafts or answer the questions…"
-                disabled={!canCompose}
-              />
-              <button className="run-button" type="submit" disabled={!canCompose || !message.trim()}>
-                <span>{submitting ? "Sending" : "Send"}</span>
-                {submitting ? (
-                  <span className="spinner" aria-hidden="true" />
-                ) : (
-                  <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-                    <path d="M4.5 10h10m-4-4 4 4-4 4" />
-                  </svg>
-                )}
-              </button>
-              {finalizeButton}
-            </form>
-          ) : (
-            !sessionId && (
-              <form className="message-form" onSubmit={(event) => void start(event)}>
-                <RepositoryPicker value={repositoryChoice} onChange={setRepositoryChoice}
-                  disabled={submitting} required />
-                <button className="run-button" type="submit"
-                  disabled={submitting || !repositoryChoice?.branch}>
-                  <span>{submitting ? "Starting" : "Start onboarding"}</span>
-                  {submitting && <span className="spinner" aria-hidden="true" />}
-                </button>
-              </form>
-            )
-          )}
-
-          {session && (
-            <button className="new-conversation" type="button" onClick={startNew}>
-              Start a new onboarding
-            </button>
-          )}
-
-          <form className="lookup-form" onSubmit={retrieveSession}>
-            <label htmlFor="onboarding-session-id">Retrieve by session ID</label>
-            <div className="lookup-controls">
-              <input
-                id="onboarding-session-id"
-                value={lookupId}
-                onChange={(event) => setLookupId(event.target.value)}
-                placeholder="onboarding-session-..."
-                disabled={submitting}
-              />
-              <button type="submit" disabled={submitting || !lookupId.trim()}>Find</button>
-            </div>
-          </form>
-          <p className="field-hint">
-            <a href="?type=TaskWorkflow&origin=onboarding">All onboardings</a>
-          </p>
-        </section>
-
+      <div className={`workspace interview-workspace${session ? "" : " interview-start"}`}>
+        {!session && composer}
         <section className="response-panel" aria-labelledby="onboarding-review-title">
           <div className="response-header">
             <div className="section-heading">
@@ -633,6 +592,32 @@ export default function Onboarding() {
               {session && !error && (reviewing ? "Reviewing requirements" : statusLabels[session.status])}
             </span>
           </div>
+
+          <ComposerActions open={!session}
+            actions={session?.status === "awaiting_confirmation" ? null : finalizeButton}
+            sessions={<>
+              {session && (
+                <button className="new-conversation" type="button" onClick={startNew}>
+                  Start a new onboarding
+                </button>
+              )}
+              <form className="lookup-form" onSubmit={retrieveSession}>
+                <label htmlFor="onboarding-session-id">Retrieve by session ID</label>
+                <div className="lookup-controls">
+                  <input
+                    id="onboarding-session-id"
+                    value={lookupId}
+                    onChange={(event) => setLookupId(event.target.value)}
+                    placeholder="onboarding-session-..."
+                    disabled={submitting}
+                  />
+                  <button type="submit" disabled={submitting || !lookupId.trim()}>Find</button>
+                </div>
+              </form>
+              <p className="field-hint">
+                <a href="?type=TaskWorkflow&origin=onboarding">All onboardings</a>
+              </p>
+            </>} />
 
           <RepositorySummary repository={session?.repository ?? (submitting && !session ? repositoryChoice : null)}
             checkout={session?.checkout} onUpdate={canUpdateCheckout ? () => void updateCheckout() : undefined} />
@@ -827,6 +812,7 @@ export default function Onboarding() {
             )}
           </div>
         </section>
+        {session && composer}
       </div>
       {session && (
         <ForceDialog open={confirmingForce} review={session.review} busy={submitting}

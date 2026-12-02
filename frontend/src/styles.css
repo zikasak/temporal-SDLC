@@ -1138,6 +1138,7 @@ h2 {
 }
 
 .message-form .generate-button,
+.composer-actions .generate-button,
 .generation-failure .generate-button {
   min-height: 42px;
   padding: 0 15px;
@@ -1151,11 +1152,13 @@ h2 {
 }
 
 .message-form .generate-button:hover:not(:disabled),
+.composer-actions .generate-button:hover:not(:disabled),
 .generation-failure .generate-button:hover:not(:disabled) {
   background: var(--green-pale);
 }
 
 .message-form .generate-button:disabled,
+.composer-actions .generate-button:disabled,
 .generation-failure .generate-button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -1727,11 +1730,9 @@ h2 {
   }
 }
 
-/* The open questions in the left column: the interviewer's and the coding agents', in one form. Kept at
-   their full height so that every question, option and send button can be scrolled to. */
+/* The open questions of an interview: the interviewer's and the coding agents', in one form. */
 .agent-questions {
   flex-shrink: 0;
-  gap: 24px;
   max-width: 100%;
 }
 
@@ -1743,8 +1744,6 @@ h2 {
   gap: 12px;
   width: 100%;
   min-width: 0;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
 
@@ -1822,13 +1821,6 @@ h2 {
 .asked-questions span {
   color: var(--muted);
   font-size: 0.82rem;
-}
-
-.agent-questions > div {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-bottom: 20px;
 }
 
 /* The fixed start of a requirements session: numbered steps, all shown up front. */
@@ -2538,11 +2530,6 @@ body.flow-panel-open {
   margin: 0;
 }
 
-.message-instead {
-  display: grid;
-  gap: 8px;
-}
-
 .force-dialog {
   max-width: 560px;
   padding: 22px 24px;
@@ -2576,4 +2563,302 @@ body.flow-panel-open {
   border-color: var(--red);
   color: #fff;
   background: var(--red);
+}
+
+/* An interview, laid out as a chat: it fills the panel's window, the conversation scrolls
+   on top and the answer area stays at the bottom, the questions asked above its input. */
+.interview-workspace {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 90px);
+  min-height: 480px;
+}
+
+/* The conversation keeps at least 45% of the height; the answer area scrolls in the rest. */
+.interview-workspace > .response-panel {
+  flex: 1 1 0;
+  min-height: 45%;
+  padding-bottom: 16px;
+}
+
+.interview-workspace .response-content {
+  min-height: 0;
+  margin-top: 16px;
+  overflow-y: auto;
+}
+
+.interview-workspace .request-id {
+  margin-top: 10px;
+}
+
+.interview-workspace .request-id code {
+  display: inline;
+  margin-left: 4px;
+}
+
+.interview-workspace > .composer {
+  flex: 0 1 auto;
+  min-height: 0;
+  gap: 12px;
+  padding: 16px 28px 18px;
+  border-top: 1px solid var(--line);
+  border-right: 0;
+  border-bottom: 0;
+}
+
+/* Before a session is open, the start form leads and the page grows with it. */
+.interview-start {
+  height: auto;
+}
+
+.interview-start > .response-panel {
+  flex: none;
+  min-height: 300px;
+}
+
+.interview-start > .composer {
+  padding: 24px 28px 28px;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+@media (max-width: 640px) {
+  .interview-workspace {
+    height: calc(100dvh - 54px);
+  }
+
+  .interview-start {
+    height: auto;
+  }
+}
+
+.composer-title {
+  margin-bottom: 0;
+}
+
+.composer > * {
+  width: 100%;
+}
+
+.composer .message-form {
+  margin-top: 0;
+}
+
+.composer-input {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.composer-input textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  max-height: 30dvh;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--ink);
+  background: #fff;
+  font: inherit;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.composer-input textarea::placeholder {
+  color: var(--quiet);
+}
+
+.composer-input textarea:disabled {
+  background: #f6f7f3;
+  cursor: not-allowed;
+}
+
+.composer-input .run-button {
+  flex: none;
+  gap: 14px;
+}
+
+.composer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 14px;
+}
+
+.composer-sessions {
+  margin-left: auto;
+  font-size: 0.82rem;
+}
+
+.composer-sessions > summary {
+  color: var(--green-dark);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.composer-sessions[open] {
+  flex-basis: 100%;
+  margin-left: 0;
+}
+
+.composer-sessions .new-conversation {
+  margin-top: 10px;
+}
+
+.composer-sessions .lookup-form {
+  margin-top: 12px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.composer-sessions .field-hint {
+  margin: 10px 0 0;
+}
+
+/* The questions asked, in a card above the input. */
+.composer .question-form {
+  gap: 14px;
+  padding: 14px 16px 16px;
+  border: 1px solid #c9dccc;
+  border-radius: 4px;
+  background: #fff;
+}
+
+/* Several questions, switched like a browser's tabs. */
+.question-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+}
+
+.question-tablist {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+
+.question-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 230px;
+  min-width: 104px;
+  margin-bottom: -1px;
+  padding: 7px 11px 8px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  color: var(--muted);
+  background: transparent;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.question-tab:hover {
+  color: var(--ink);
+  background: #f1f3ee;
+}
+
+.question-tab[aria-selected="true"] {
+  border-color: var(--line);
+  color: var(--ink);
+  background: #fff;
+}
+
+.question-tab:focus-visible {
+  outline: 3px solid #5b9d7e;
+  outline-offset: -3px;
+}
+
+.question-tab-number {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--muted);
+  background: #e7ebe5;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.question-tab[aria-selected="true"] .question-tab-number {
+  color: var(--green-dark);
+  background: var(--green-pale);
+}
+
+.question-tab-answered .question-tab-number,
+.question-tab-answered[aria-selected="true"] .question-tab-number {
+  color: #fff;
+  background: var(--green);
+}
+
+.question-tab-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.question-tab-owner,
+.question-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.question-tab-owner {
+  color: var(--green-dark);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.question-panel {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.question-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 14px;
+  width: 100%;
+}
+
+.question-actions .field-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.question-progress {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+@media (max-width: 420px) {
+  .interview-workspace > .composer {
+    padding: 14px 16px 16px;
+  }
+
+  .composer .question-form {
+    padding: 12px;
+  }
+
+  .composer-input .run-button {
+    gap: 8px;
+    padding: 0 12px;
+  }
 }
