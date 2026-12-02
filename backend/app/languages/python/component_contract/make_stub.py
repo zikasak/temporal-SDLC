@@ -25,11 +25,11 @@ published symbol named as a seam in `--routes` / `routes.json`), and names the
 collaborators it reaches that no stub declares: functions of the repository, classes with
 behaviour it builds, and constants computed at import from the environment or the
 repository's code (a name the code imports is declared in the stub of its own module, where
-a test replaces it). A collaborator the function's docstring (or, for a published seam
-symbol, the route's `reason`) names is taken as left to run as it is. It exits 1 naming
-each statement that was changed or removed and each collaborator left out. Stubbing a
-symbol reports its collaborators the same way, and a symbol the module imports by name is
-stubbed as its re-export.
+a test replaces it). A collaborator the `reason` of a route names is taken as left to run
+as it is; a docstring never names one, as it states behaviour, not the code's helpers. It
+exits 1 naming each statement that was changed or removed, each collaborator left out and
+each new docstring that names one. Stubbing a symbol reports its collaborators the same
+way, and a symbol the module imports by name is stubbed as its re-export.
 
 Options: --repository (default repository), --components (default components),
 --source-root (default the `source_root` of components/runtime.json, else `.`),
@@ -718,14 +718,20 @@ def _seam_match(module: str, qualified: str, seams: set[tuple[str, str]] | None)
     return (module, qualified) in seams or bool(klass and (module, klass) in seams)
 
 
-def _seam_reason(module: str, qualified: str, reasons: dict[tuple[str, str], str] | None) -> str:
-    if not reasons:
-        return ''
-    parts = [reasons.get((module, qualified), '')]
-    klass = qualified.rpartition('.')[0]
-    if klass:
-        parts.append(reasons.get((module, klass), ''))
-    return '\n'.join(part for part in parts if part)
+def _named(name: str, text: str) -> bool:
+    return bool(re.search(rf'\b{re.escape(name)}\b', text))
+
+
+def _named_as_code(name: str, text: str) -> bool:
+    """Whether `text` names `name` as the code's identifier rather than as a word of the
+    prose: in backticks or called, or a name no sentence uses (`with_current_state`,
+    `DATA_DIR`, `SessionWorkspace`); a plain word such as `parse` in "parse the reply" is
+    not taken for it."""
+    if not _named(name, text):
+        return False
+    if '_' in name or any(char.isupper() for char in name[1:]):
+        return True
+    return bool(re.search(rf'`{re.escape(name)}\b|\b{re.escape(name)}\(', text))
 
 
 def unstubbed(repository: Path, components: Path, source_root: str,
@@ -735,12 +741,16 @@ def unstubbed(repository: Path, components: Path, source_root: str,
               published: Path | None = None) -> list[str]:
     """For each documented function of the stubs in `components` that the published stubs
     do not hold, plus any published symbol named in `only` or `seams` (promoted seams),
-    the collaborators its code reaches that no stub declares and its docstring (or route
-    reason, for a published seam) does not name. The published stubs are read from
-    `published`, by default `repository`/contracts/components: a caller whose
-    `repository` is a copy without contracts/ (the host's baseline) passes the checkout's."""
+    the collaborators its code reaches that no stub declares and no route `reason` names
+    as left to run as it is. A docstring is the contract's statement of behaviour, so one
+    the delivery writes that names such a collaborator is reported too: the name of a
+    helper of the code is how the code does it, not what the symbol does. The published
+    stubs are read from `published`, by default `repository`/contracts/components: a
+    caller whose `repository` is a copy without contracts/ (the host's baseline) passes
+    the checkout's."""
     published_root = repository / PUBLISHED if published is None else published
     reach = Reach(repository / source_root, components)
+    acknowledged = '\n'.join(reasons.values()) if reasons else ''
     problems: list[str] = []
     for stub in sorted(components.rglob('*.pyi')) if components.is_dir() else []:
         module = _stub_module(components, stub)
@@ -757,14 +767,16 @@ def unstubbed(repository: Path, components: Path, source_root: str,
                     continue
             elif qualified in kept and not _seam_match(module, qualified, seams):
                 continue
-            docstring = ast.get_docstring(node) or ''
-            if qualified in kept:
-                extra = _seam_reason(module, qualified, reasons)
-                if extra:
-                    docstring = f'{docstring}\n{extra}'
-            missing = [name for name in reach.of(module, qualified)
-                       if not re.search(rf'\b{re.escape(name.rpartition(".")[2])}\b',
-                                        docstring)]
+            reached = reach.of(module, qualified)
+            # A published docstring cannot change any more, so only a new one is held to it.
+            docstring = '' if qualified in kept else ast.get_docstring(node) or ''
+            leaked = [name for name in reached
+                      if _named_as_code(name.rpartition('.')[2], docstring)]
+            if leaked:
+                problems.append(f'The docstring of {module}.{qualified} names '
+                                f'{", ".join(leaked)}, which no stub declares')
+            missing = [name for name in reached
+                       if not _named(name.rpartition('.')[2], acknowledged)]
             if missing:
                 problems.append(f'{module}.{qualified} reaches {", ".join(missing)}, which '
                                 'no stub declares')
@@ -777,8 +789,10 @@ UNSTUBBED_ADVICE = (
     'functions with make_stub.py in their own module, and a constant computed at import '
     '(such as a directory read from the environment) in the stub of the module that '
     'uses it, so a test can replace it there. One a test can leave to run as it is, such '
-    'as a helper that only computes, is named in the docstring of the symbol that reaches '
-    'it, saying so.')
+    'as a helper that only computes, is named in routes.json, in the `reason` of the route '
+    'whose behaviour reaches it, saying so. Never name it in a docstring: a docstring '
+    'states the behaviour the brief or the existing contract supports, not the code\'s '
+    'helpers or steps.')
 
 
 def check_published(repository: Path, components: Path) -> list[str]:

@@ -36,7 +36,8 @@ docstrings of the symbols you add).
   where they matter (such as @property), a stubbed class's __init__ as the code declares
   it (stubtest compares it even when you leave it out), types the stub cannot import
   from another stub as `Any`, and a docstring that states the behaviour the
-  brief or the existing contract asks for, never how the code achieves it. Every function
+  brief or the existing contract asks for, never how the code achieves it (no private
+  names, helpers, internal steps or data structures). Every function
   body is only a docstring and `...`; no other code, no lambda, no comprehension, no `if`.
   Collaborators the seam calls (activities, repositories, clients) appear as signatures
   only, so a test author can fake them. Those it reaches by a name, such as the child
@@ -64,9 +65,11 @@ docstrings of the symbols you add).
   statement cannot be edited, stub any collaborators a published seam symbol reaches in
   their own modules or as re-exports (new top-level statements, such as
   `from app.config import GENERATED_CODE_DIR as GENERATED_CODE_DIR` or
-  `make_stub.py <module> _workspace`), and name any pure helper that runs as it is—along
-  with any implicit directory, environment, or state preconditions—in the route's
-  `reason`.
+  `make_stub.py <module> _workspace`). Name any pure helper that runs as it is—along
+  with any implicit directory, environment, or state preconditions—in the `reason` of
+  the route whose behaviour reaches it, for a new symbol as for a published one, and
+  never in a docstring: a docstring states behaviour, and the names of the code's
+  helpers are how the code does it.
 - Check the contract before you finish, from /workspace/routing:
   pip install --user {mypy} and the requirements files, then
   PYTHONPATH=repository/<source_root> MYPYPATH=components python -m mypy.stubtest
@@ -77,9 +80,9 @@ docstrings of the symbols you add).
   restore the published statements it names, and stub each collaborator it names that
   the requirement's behaviour reaches (python {tools}/make_stub.py <module> <name>, in
   the module that uses it, also for a name that module imports, such as a directory
-  constant or a function a test replaces), or name it in the docstring of the symbol
-  that reaches it (or the route's `reason` for a published symbol), saying it runs as
-  it is."""
+  constant or a function a test replaces), or name it in the `reason` of the route
+  whose behaviour reaches it, saying it runs as it is. It also rejects a docstring you
+  wrote that names such a collaborator: move the name to the route's `reason`."""
 
 
 def _module(path: Path) -> str:

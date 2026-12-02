@@ -154,7 +154,7 @@ Before finishing, verify every `component` route from the test author's point of
   preconditions, and failure behavior stated in the docstring (or `reason` for a
   published symbol).
 - Every external or side-effecting collaborator is stubbed for faking or named as running
-  as it is.
+  as it is in the route's `reason`, never in a docstring.
 
 {parts}{instructions}
 
