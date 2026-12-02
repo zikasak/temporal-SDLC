@@ -42,6 +42,17 @@ UNSURE = re.compile(
 USER_NAMES = re.compile(
     r"user (says|said|names|named|tells|told|states|stated|asks|asked|chooses|chose|picks|"
     r"picked|selects|selected|sets|set|wants|changes|changed)|selector", re.IGNORECASE)
+# Words of the interviewer's own reply to the user (never the user's own statements or answers).
+INTERVIEWER_REPLY = re.compile(
+    r"(?<!user )(?<!user's )(?<!users )\b(reply|replies|respond|responds|response|answer)\b"
+    r"|tell(s)? the user|let(s)? the user know|inform(s)? the user|mention(s)? to the user"
+    r"|say(s)? to the user|notif(y|ies) the user", re.IGNORECASE)
+# Words of the interviewer recording the kind itself.
+RECORDING = re.compile(r"set_task_kind|\brecord(s|ed|ing)?\b", re.IGNORECASE)
+# The statement that the user can change the kind in the chat or with the panel's selector.
+CHANGE_BY_HAND = re.compile(
+    r"(?=.*\bchang)(?=.*(chat|conversation|message))(?=.*selector)(?=.*panel)",
+    re.IGNORECASE | re.DOTALL)
 
 
 def _system_text(kind: TaskKind | None) -> str:
@@ -96,17 +107,20 @@ class TestKindNotRecordedYet:
         assert guidance in system, "the instructions do not contain kind_guidance(None)"
 
         for text in (guidance, system):
-            told = _find(text, r"reply|respon|answer|tell|say|mention|inform|let the user know",
-                         r"kind")
-            assert told, ("the instructions do not tell the interviewer to say in its reply "
+            windows = _windows(text)
+            # Windows telling the interviewer to report, in its own reply, a kind it recorded.
+            told = [index for index, window in enumerate(windows)
+                    if INTERVIEWER_REPLY.search(window) and RECORDING.search(window)
+                    and re.search(r"\bkinds?\b", window, re.IGNORECASE)]
+            assert told, ("the instructions do not tell the interviewer to say in its own reply "
                           "which kind it recorded:\n" + guidance)
-            change = _find(text, "selector", r"panel")
-            assert change, ("the instructions do not tell the interviewer to say the kind can "
-                            "be changed with the selector in the session panel:\n" + guidance)
-            assert any(re.search(r"chat|conversation|message", window, re.IGNORECASE)
-                       and re.search(r"change", window, re.IGNORECASE) for window in change), (
-                "the instructions do not tell the interviewer to say the user can change the "
-                "kind in the chat as well as with the panel's selector:\n" + guidance)
+            # In that window or the next: the user can change it in the chat or the selector.
+            nearby = {neighbour for index in told for neighbour in (index, index + 1)
+                      if neighbour < len(windows)}
+            assert any(CHANGE_BY_HAND.search(windows[index]) for index in nearby), (
+                "the instructions do not tell the interviewer to say, with the kind it "
+                "recorded, that the user can change it in the chat or with the selector in the "
+                "session panel:\n" + guidance)
 
     def test_a_kind_the_user_names_is_recorded_in_the_same_turn(self) -> None:
         # requirement: FR-272
