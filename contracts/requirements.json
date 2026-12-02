@@ -1022,7 +1022,7 @@
   },
   {
     "category": "functional",
-    "description": "Today, in a flow's panel (modal window) on the Flows page, hovering the mouse pointer over a marked requirement ID in the questions or their options in the left column opens its popup, but the interview history on the right side of the panel covers the popup, so the requirement's text cannot be read.",
+    "description": "Previously, in a flow's panel (modal window) on the Flows page, hovering the mouse pointer over a marked requirement ID in the questions or their options in the left column opened its popup, but the interview history on the right side of the panel covered the popup, so the requirement's text could not be read.",
     "id": "FR-171",
     "priority": "must",
     "rationale": "User report: the ID is in the questions or options in the left column. Code: the popup (.requirement-popup) is positioned absolutely inside its column, and the left column (.request-panel) and the interview history (.response-content) both scroll (overflow-y: auto), so a popup can't extend past its own column.",
@@ -1142,66 +1142,66 @@
   },
   {
     "category": "functional",
-    "description": "In every flow panel that shows delivery progress (requirements sessions such as a bugfix, API design sessions and onboardings), the coding agents' open questions (agent_questions of the delivery progress) are shown as a question form in the left column, in the place where the interviewer's open questions are shown, with the same form for picking an option or writing an own answer.",
+    "description": "In every flow panel that shows delivery progress (requirements sessions such as a bugfix, API design sessions and onboardings), the coding agents' open questions (agent_questions of the delivery progress) are shown in the question form above the message input, together with the interviewer's open questions, with the same form for picking an option or writing an own answer.",
     "id": "FR-185",
     "priority": "must",
-    "rationale": "User: implementation and test workers' questions should be shown the same way as the main agent's questions; chose the left column, in every panel with delivery progress.",
-    "title": "Open agent questions in the left column"
+    "rationale": "User: implementation and test workers' questions should be shown the same way as the main agent's questions; chose the left column, in every panel with delivery progress. Updated: the answer area moved from the left column to the bottom of the panel (FR-266).",
+    "title": "Open agent questions with the interviewer's"
   },
   {
     "category": "functional",
-    "description": "The delivery progress section no longer shows the \"Questions for you\" block; the coding agents' open questions are shown only in the panel's left column.",
+    "description": "The delivery progress section does not show a \"Questions for you\" block; the coding agents' open questions are shown only in the question form above the message input.",
     "id": "FR-186",
     "priority": "must",
-    "rationale": "User chose: show them only in the left column.",
+    "rationale": "User chose: show them only in the left column. Updated: the answer area moved from the left column to the bottom of the panel (FR-266).",
     "title": "No agent questions block in the delivery progress"
   },
   {
     "category": "functional",
-    "description": "When a coding agent considers that a failing contract test during onboarding reveals a bug in the existing code, it asks the user, like other agent questions, in the left column of the onboarding's panel, and changes the code only after the user confirms; until answered, it waits.",
+    "description": "When a coding agent considers that a failing contract test during onboarding reveals a bug in the existing code, it asks the user, like other agent questions, in the question form above the onboarding's message input, and changes the code only after the user confirms; until answered, it waits.",
     "id": "FR-187",
     "priority": "must",
-    "rationale": "Replaces FR-63: agent questions are now shown in the panel's left column.",
+    "rationale": "Replaces FR-63: agent questions are now shown in the panel's left column. Updated: the answer area moved from the left column to the bottom of the panel (FR-266).",
     "title": "Agent asks the user to confirm a bug in the existing code"
   },
   {
     "category": "functional",
-    "description": "Requirement IDs are shown with their text in the requirements, architecture, API design and onboarding conversations and in the coding agents' questions shown in the panel's left column.",
+    "description": "Requirement IDs are shown with their text in the requirements, architecture, API design and onboarding conversations and in the coding agents' questions shown above the message input.",
     "id": "FR-188",
     "priority": "must",
-    "rationale": "Replaces FR-118: agent questions moved from the delivery progress to the left column.",
+    "rationale": "Replaces FR-118: agent questions moved from the delivery progress to the left column. Updated: the answer area moved from the left column to the bottom of the panel (FR-266).",
     "title": "Conversations where requirement IDs are explained"
   },
   {
     "category": "functional",
-    "description": "Hovering over or tapping any marked requirement ID in a flow's panel shows the whole popup, neither covered by another part of the panel nor cut off, in requirements, architecture, API design and onboarding sessions and in the coding agents' questions shown in the panel's left column.",
+    "description": "Hovering over or tapping any marked requirement ID in a flow's panel shows the whole popup, neither covered by another part of the panel nor cut off, in requirements, architecture, API design and onboarding sessions and in the coding agents' questions shown above the message input, whichever question tab it is on.",
     "id": "FR-189",
     "priority": "must",
-    "rationale": "Replaces FR-173: agent questions moved from the delivery progress to the left column.",
+    "rationale": "Replaces FR-173: agent questions moved from the delivery progress to the left column. Updated: the answer area moved from the left column to the bottom of the panel (FR-266).",
     "title": "Acceptance: whole popup visible in every session type"
   },
   {
     "category": "functional",
-    "description": "Above each coding agent's questions in the left column, a line names the agent that asked (for example \"The test agent\") and says it is paused until the user answers and that only it sees the answers.",
+    "description": "Each coding agent's question names the agent that asked (for example \"The test agent\") on its tab, and above the question a line says that agent is paused until the user answers and that only it sees the answers.",
     "id": "FR-190",
     "priority": "must",
-    "rationale": "User chose to keep that line above each agent's questions.",
+    "rationale": "User chose to keep that line above each agent's questions. Updated: questions are tabs (FR-268), so the agent is named on each of its tabs as well.",
     "title": "Which agent asked is shown above its questions"
   },
   {
     "category": "functional",
-    "description": "Requirement IDs mentioned in the coding agents' questions shown in the panel's left column are looked up in the requirements field of the requirements session or onboarding that the delivery belongs to.",
+    "description": "Requirement IDs mentioned in the coding agents' questions shown above the message input are looked up in the requirements field of the requirements session or onboarding that the delivery belongs to.",
     "id": "FR-191",
     "priority": "must",
-    "rationale": "Replaces FR-123: agent questions moved from the delivery progress to the left column.",
+    "rationale": "Replaces FR-123: agent questions moved from the delivery progress to the left column. Updated: the answer area moved from the left column to the bottom of the panel (FR-266).",
     "title": "Agent questions use their session's lookup requirements"
   },
   {
     "category": "non_functional",
-    "description": "In a desktop browser window used with a mouse and on a phone used by tap, the coding agents' question form, with every question, option and the send button, is inside the visible window when scrolled to, is not cut off, and is shown before the delivery progress section.",
+    "description": "In a desktop browser window used with a mouse and on a phone used by tap, the question form with the coding agents' questions, with the shown question, its options and the send button, is inside the visible window when scrolled to, is not cut off, and is shown above the message input.",
     "id": "NFR-9",
     "priority": "must",
-    "rationale": "User's acceptance criterion for desktop and phone.",
+    "rationale": "User's acceptance criterion for desktop and phone. Updated: the form is now above the message input at the bottom (FR-267), after the delivery progress, not before it.",
     "title": "Agent question form fits the window"
   },
   {
@@ -1884,5 +1884,45 @@
     "priority": "must",
     "rationale": "Replaces FR-120: user chose that the session responses' requirements lookup field gains a component field.",
     "title": "Lookup requirements in session responses, with component"
+  },
+  {
+    "category": "functional",
+    "description": "In requirements, architecture, API design and onboarding sessions, the conversation is shown on top and the answer area with the message input at the bottom, under it, instead of in a column beside it. The conversation scrolls on its own while the answer area stays at the bottom of the panel's window, and opening a session scrolls the panel to the conversation. Before a session is open, the start form is shown first.",
+    "id": "FR-266",
+    "priority": "must",
+    "rationale": "User: move the input field to the bottom instead of being on the side.",
+    "title": "Message input at the bottom of an interview"
+  },
+  {
+    "category": "functional",
+    "description": "Questions the interviewer asked, and the coding agents' open questions, are shown in a question form directly above the message input. While the interviewer's questions are open the message input is shown disabled, saying to answer the questions first, except while the requirements review's contradiction questions are open, which a message can replace.",
+    "id": "FR-267",
+    "priority": "must",
+    "rationale": "User: if an LLM asks a question, the question appears above the input field. Code: the API refuses a message while the interviewer's questions are open, except the review's.",
+    "title": "Questions shown above the message input"
+  },
+  {
+    "category": "functional",
+    "description": "When more than one question is open, each is a tab, like a browser's tabs, labelled with the start of its question and, when coding agents asked too, with who asked; one question is shown at a time and pressing a tab shows its question. The arrow keys move between the tabs. A chosen option or own answer is kept when switching, an answered question's tab is marked, and the form says how many of the questions are answered. A single question is shown without tabs.",
+    "id": "FR-268",
+    "priority": "must",
+    "rationale": "User: if there are multiple questions, the user should be able to switch between them like browser tabs.",
+    "title": "Several questions shown as tabs"
+  },
+  {
+    "category": "functional",
+    "description": "Generating the document or finalizing the stage, skipping the architecture stage, starting a new session and retrieving a session by its ID are offered under the conversation's heading; starting a new session and retrieving one by ID are folded under \"Other sessions\" while a session is open.",
+    "id": "FR-269",
+    "priority": "must",
+    "rationale": "Moved from the former left column so that the answer area at the bottom has room for the questions and the input; user confirmed the redone layout.",
+    "title": "Session actions under the conversation heading"
+  },
+  {
+    "category": "non_functional",
+    "description": "In a desktop browser window (1280×800, mouse), on a tablet (768×1024, touch) and on a phone (390×844, touch), when a session with open questions is opened, the message input and the send answers button are inside the visible window and not covered, without the user scrolling, and the answer area is below the conversation.",
+    "id": "NFR-15",
+    "priority": "must",
+    "rationale": "Acceptance criterion of the bottom answer area (FR-266) for every window size the browser tests cover.",
+    "title": "Answer area inside the window when an interview opens"
   }
 ]

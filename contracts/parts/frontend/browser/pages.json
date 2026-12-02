@@ -8,6 +8,8 @@
         {"role": "dialog", "name": "Requirements interview"},
         {"role": "region", "name": "Your answer"},
         {"role": "region", "name": "Interview"},
+        {"role": "tablist", "name": "Open questions"},
+        {"role": "textbox", "name": "Message"},
         {"role": "button", "name": "FR-117"},
         {"role": "button", "name": "FR-118"},
         {"role": "button", "name": "FR-120"},

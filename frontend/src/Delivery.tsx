@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { repositoryPublication, type BaseMerge, type RepositoryPublication, type RepositorySelection } from "./github";
-import { QuestionField, choiceAnswer, noChoice, questionList, type Choice, type Question } from "./Questions";
+import { QuestionField, QuestionTabs, choiceAnswer, noChoice, questionList, type Choice, type Question } from "./Questions";
 import { isObject } from "./api";
 import { flowStepsLink } from "./url";
 
@@ -540,8 +540,9 @@ export type OpenAnswers = { interviewer: string[] | null; agents: AgentAnswers[]
 
 const interviewerGroup = "interviewer";
 
-/** The open questions in the left column of a flow's panel, in one form: the interviewer's
- * questions and, below them, every coding agent's group headed by the agent that asked.
+/** The open questions above an interview's message input, in one form, each question a
+ * tab: the interviewer's questions, then every coding agent's, its panel headed by the agent
+ * that asked.
  * Each agent waits, paused, for its own answers. One submit sends every fully answered
  * group, each on its own. Requirement IDs are explained by the page's lookup requirements,
  * those of the session the delivery belongs to. */
@@ -597,43 +598,60 @@ export function OpenQuestionsForm({ questions, questionsKey, questionsDisabled, 
     });
   }
 
+  const setChoice = (group: (typeof groups)[number], index: number, choice: Choice) => setChoices((old) => ({
+    ...old,
+    [group.key]: (old[group.key]?.length === group.questions.length
+      ? old[group.key] : group.questions.map(() => noChoice))
+      .map((value, position) => (position === index ? choice : value)),
+  }));
+  const total = states.reduce((sum, state) => sum + state.answers.length, 0);
+  const answered = states.reduce((sum, state) => sum + state.answers.filter(Boolean).length, 0);
+
+  // Every question is a tab of its own; an agent's say which agent asked, and each of its
+  // panels repeats that the agent is paused until answered.
+  const tabs = states.flatMap(({ group, answers }) => {
+    const current = groupChoices(group.key, group.questions.length);
+    const owner = group.stage === null ? (agents.length > 0 ? "Interviewer" : undefined)
+      : (agentLabels[group.stage] ?? "An agent");
+    return group.questions.map((item, index) => ({
+      key: `${group.key}:${index}`,
+      label: item.question,
+      owner,
+      answered: Boolean(answers[index]),
+      content: (
+        <div className={group.stage === null ? "question-group" : "agent-question-group"}>
+          {group.stage !== null && (
+            <p className="agent-question-intro" role="status">
+              {agentLabels[group.stage] ?? "An agent"} is paused until you answer. Only it sees your answers.
+            </p>
+          )}
+          {group.stage === null && agents.length > 0 && (
+            <p className="agent-question-intro">The interviewer asks:</p>
+          )}
+          <QuestionField name={`${group.key}-question-${index}`} question={item}
+            disabled={group.disabled} value={current[index]}
+            onChange={(choice) => setChoice(group, index, choice)} />
+        </div>
+      ),
+    }));
+  });
+
   return (
     <form className="question-form agent-questions" onSubmit={submit}
       aria-label={agents.length > 0 ? "Open questions of the interviewer and the coding agents" : "Open questions"}>
-      {states.map(({ group }) => {
-        const current = groupChoices(group.key, group.questions.length);
-        return (
-          <div className={group.stage === null ? "question-group" : "agent-question-group"} key={group.key}>
-            {group.stage !== null && (
-              <p className="agent-question-intro" role="status">
-                {agentLabels[group.stage] ?? "An agent"} is paused until you answer. Only it sees your answers.
-              </p>
-            )}
-            {group.stage === null && agents.length > 0 && (
-              <p className="agent-question-intro">The interviewer asks:</p>
-            )}
-            {group.questions.map((item, index) => (
-              <QuestionField key={index} name={`${group.key}-question-${index}`} question={item}
-                disabled={group.disabled} value={current[index]}
-                onChange={(choice) => setChoices((old) => ({
-                  ...old,
-                  [group.key]: (old[group.key]?.length === group.questions.length
-                    ? old[group.key] : group.questions.map(() => noChoice))
-                    .map((value, position) => (position === index ? choice : value)),
-                }))} />
-            ))}
-          </div>
-        );
-      })}
-      {groups.length > 1 && (
-        <p className="field-hint">
-          Each group is sent on its own to whoever asked it; a group you leave unanswered stays open.
-        </p>
-      )}
-      <button className="run-button" type="submit" disabled={!ready}>
-        <span>{submitting ? "Sending" : "Send answers"}</span>
-        {submitting && <span className="spinner" aria-hidden="true" />}
-      </button>
+      <QuestionTabs label="Open questions" tabs={tabs} />
+      <div className="question-actions">
+        {total > 1 && <span className="question-progress">{answered} of {total} answered</span>}
+        {groups.length > 1 && (
+          <span className="field-hint">
+            Each group is sent on its own to whoever asked it; a group you leave unanswered stays open.
+          </span>
+        )}
+        <button className="run-button" type="submit" disabled={!ready}>
+          <span>{submitting ? "Sending" : "Send answers"}</span>
+          {submitting && <span className="spinner" aria-hidden="true" />}
+        </button>
+      </div>
     </form>
   );
 }
@@ -1253,7 +1271,7 @@ export function DeliveryResults({ progress, kind = null, documentation = false, 
   // Opens a fork of the interview with the message, when the session has an interview.
   onRephrase?: (message: string) => void;
 }) {
-  // The agents' open questions are shown in the panel's left column (OpenQuestionsForm).
+  // The agents' open questions are shown above the interview's input (OpenQuestionsForm).
   const questions = <ProviderWaitsPanel progress={progress} />;
   if (documentation) {
     return <>

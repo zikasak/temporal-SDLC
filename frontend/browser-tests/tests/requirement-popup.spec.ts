@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect, fixture, reveal, expectFullyVisible, expectInViewport, settle } from './support';
 
 const ENTRY = '/?mode=requirements&session_id=requirements-session-7d3e9a1c5b8f4e2a9d6c0b1f3e5a7c9d';
@@ -11,12 +11,27 @@ async function openInterview(page: Page): Promise<void> {
   await expect(page.getByRole('region', { name: 'Your answer', exact: true })).toBeVisible();
 }
 
+/** Press the way the window's input does: a mouse click, or a tap on a touch screen. */
+async function press(locator: Locator): Promise<void> {
+  if (test.info().project.use.hasTouch) {
+    await locator.tap();
+  } else {
+    await locator.click();
+  }
+}
+
 /**
- * Reveal the popup of the requirement ID `id` in the region `regionName` (the left column,
- * 'Your answer', by default) and check it whole.
+ * Reveal the popup of the requirement ID `id` in the region `regionName` (the answer area
+ * at the bottom, 'Your answer', by default) and check it whole. The open questions are
+ * tabs: `question`, from 1, is the tab to show first.
  */
-async function popupIsWhole(page: Page, id: string, regionName = 'Your answer'): Promise<void> {
+async function popupIsWhole(page: Page, id: string, regionName = 'Your answer', question?: number): Promise<void> {
   const region = page.getByRole('region', { name: regionName, exact: true });
+  if (question !== undefined) {
+    const tab = region.getByRole('tab').nth(question - 1);
+    await press(tab);
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+  }
   const button = region.getByRole('button', { name: id, exact: true }).first();
   await reveal(button);
   const popup = page.getByRole('tooltip');
@@ -27,7 +42,7 @@ async function popupIsWhole(page: Page, id: string, regionName = 'Your answer'):
   await expectInViewport(popup);
 }
 
-test.describe('requirement popup of a question in the left column', () => {
+test.describe('requirement popup of a question in the answer area', () => {
   test('hovering an ID in a question shows its whole popup above the history',
     { tag: ['@desktop'] }, async ({ page }) => {
       // requirement: FR-171
@@ -48,14 +63,14 @@ test.describe('requirement popup stays inside the window', () => {
     { tag: ['@desktop'] }, async ({ page }) => {
       // requirement: FR-172
       await openInterview(page);
-      await popupIsWhole(page, 'FR-121');
+      await popupIsWhole(page, 'FR-121', 'Your answer', 2);
     });
 
   test('a popup at the right edge of the phone window moves left',
     { tag: ['@phone'] }, async ({ page }) => {
       // requirement: FR-172
       await openInterview(page);
-      await popupIsWhole(page, 'FR-122');
+      await popupIsWhole(page, 'FR-122', 'Your answer', 3);
     });
 });
 
@@ -78,14 +93,14 @@ test.describe('whole popup in every window', () => {
     { tag: ['@desktop'] }, async ({ page }) => {
       // requirement: FR-173
       await openInterview(page);
-      await popupIsWhole(page, 'FR-121');
+      await popupIsWhole(page, 'FR-121', 'Your answer', 2);
     });
 
   test('hovering FR-122 on desktop shows the whole popup',
     { tag: ['@desktop'] }, async ({ page }) => {
       // requirement: FR-173
       await openInterview(page);
-      await popupIsWhole(page, 'FR-122');
+      await popupIsWhole(page, 'FR-122', 'Your answer', 3);
     });
 
   test('tapping FR-117 on tablet and phone shows the whole popup',
@@ -106,14 +121,14 @@ test.describe('whole popup in every window', () => {
     { tag: ['@tablet', '@phone'] }, async ({ page }) => {
       // requirement: FR-173
       await openInterview(page);
-      await popupIsWhole(page, 'FR-121');
+      await popupIsWhole(page, 'FR-121', 'Your answer', 2);
     });
 
   test('tapping FR-122 on tablet and phone shows the whole popup',
     { tag: ['@tablet', '@phone'] }, async ({ page }) => {
       // requirement: FR-173
       await openInterview(page);
-      await popupIsWhole(page, 'FR-122');
+      await popupIsWhole(page, 'FR-122', 'Your answer', 3);
     });
 });
 

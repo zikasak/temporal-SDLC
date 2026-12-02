@@ -3,6 +3,7 @@ import { failure, isObject, readJson } from "./api";
 import { ApiModelSection, type ApiModel } from "./ApiModel";
 import { ArchitectureSection, architectureStructure, type ArchitectureStructure } from "./Architecture";
 import ForkButton from "./ForkButton";
+import { Composer, ComposerActions, ComposerSection } from "./Composer";
 import { AskedQuestions, type Question } from "./Questions";
 import { RepositorySummary } from "./RepositoryPicker";
 import {
@@ -381,6 +382,35 @@ export default function ApiDesign() {
     ? `/api/api-design/sessions/${encodeURIComponent(session.session_id)}/document`
     : "";
 
+
+  // The answer area: at the bottom under the conversation, or leading the page with the
+  // start form while no session is open.
+  const composer = (
+    <ComposerSection labelledBy="design-title" session={session?.session_id ?? ""}>
+      <h2 id="design-title" className={session ? "visually-hidden" : "composer-title"}>
+        {session ? "Your answer" : "Open a session"}
+      </h2>
+
+      {(session && asked.length > 0) || (session?.agent_questions.length ?? 0) > 0 ? (
+        <OpenQuestionsForm questions={session && asked.length > 0 ? asked : []}
+          questionsKey={session?.messages.length ?? 0}
+          questionsDisabled={!(session && asked.length > 0) || !canCompose}
+          progress={session} submitting={submitting} onSubmit={sendOpenAnswers} />
+      ) : null}
+
+      {session ? (
+        <Composer id="design-message" message={message} onChange={setMessage}
+          disabled={!canCompose || asked.length > 0} submitting={submitting} onSubmit={sendMessage}
+          placeholder={asked.length > 0 ? "Answer the questions above first…" : "Answer or change the design…"} />
+      ) : (
+        <p className="request-note">
+          API designs start by themselves when the requirements of a new service or an API
+          change are generated. Open one from the Flows page or by its session ID.
+        </p>
+      )}
+    </ComposerSection>
+  );
+
   return (
     <RequirementLookupProvider requirements={session?.lookup_requirements ?? null}>
     <main className="page-shell">
@@ -393,95 +423,8 @@ export default function ApiDesign() {
         </p>
       </header>
 
-      <div className="workspace">
-        <section className="request-panel" aria-labelledby="design-title">
-          <div className="section-heading">
-            <h2 id="design-title">{session ? "Your answer" : "Open a session"}</h2>
-          </div>
-
-          {!(session && asked.length > 0) && (session?.agent_questions.length ?? 0) > 0 && (
-            <div className="message-form">
-              <OpenQuestionsForm questions={[]} questionsKey={session?.messages.length ?? 0}
-                questionsDisabled progress={session} submitting={submitting}
-                onSubmit={sendOpenAnswers} />
-            </div>
-          )}
-
-          {session && asked.length > 0 ? (
-            <div className="message-form">
-              <OpenQuestionsForm questions={asked} questionsKey={session.messages.length}
-                questionsDisabled={!canCompose} progress={session} submitting={submitting}
-                onSubmit={sendOpenAnswers} />
-              <button
-                className="generate-button"
-                type="button"
-                onClick={generateDocument}
-                disabled={!canFinalize}
-                title={session.problems.length ? "Resolve the open problems first" : undefined}
-              >
-                Generate OpenAPI
-              </button>
-            </div>
-          ) : session ? (
-            <form className="message-form" onSubmit={sendMessage}>
-              <label htmlFor="design-message">Message</label>
-              <textarea
-                id="design-message"
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-                maxLength={10000}
-                rows={6}
-                placeholder="Answer the questions or change the design…"
-                disabled={!canCompose}
-              />
-              <button
-                className="run-button"
-                type="submit"
-                disabled={!canCompose || !message.trim()}
-              >
-                <span>{submitting ? "Sending" : "Send answer"}</span>
-                {submitting ? (
-                  <span className="spinner" aria-hidden="true" />
-                ) : (
-                  <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-                    <path d="M4.5 10h10m-4-4 4 4-4 4" />
-                  </svg>
-                )}
-              </button>
-              <button
-                className="generate-button"
-                type="button"
-                onClick={generateDocument}
-                disabled={!canFinalize}
-                title={session.problems.length ? "Resolve the open problems first" : undefined}
-              >
-                Generate OpenAPI
-              </button>
-            </form>
-          ) : (
-            <p className="request-note">
-              API designs start by themselves when the requirements of a new service or an API
-              change are generated. Open one from the Flows page or by its session ID.
-            </p>
-          )}
-
-          <form className="lookup-form" onSubmit={retrieveSession}>
-            <label htmlFor="design-session-id">Retrieve by session ID</label>
-            <div className="lookup-controls">
-              <input
-                id="design-session-id"
-                value={lookupId}
-                onChange={(event) => setLookupId(event.target.value)}
-                placeholder="api-design-session-..."
-                disabled={submitting}
-              />
-              <button type="submit" disabled={submitting || !lookupId.trim()}>
-                Find
-              </button>
-            </div>
-          </form>
-        </section>
-
+      <div className={`workspace interview-workspace${session ? "" : " interview-start"}`}>
+        {!session && composer}
         <section className="response-panel" aria-labelledby="discussion-title">
           <div className="response-header">
             <div className="section-heading">
@@ -495,6 +438,36 @@ export default function ApiDesign() {
               {session && !error && statusLabels[session.status]}
             </span>
           </div>
+
+          <ComposerActions open={!session}
+            actions={session && (
+              <button
+                className="generate-button"
+                type="button"
+                onClick={generateDocument}
+                disabled={!canFinalize}
+                title={session.problems.length ? "Resolve the open problems first" : undefined}
+              >
+                Generate OpenAPI
+              </button>
+            )}
+            sessions={
+              <form className="lookup-form" onSubmit={retrieveSession}>
+                <label htmlFor="design-session-id">Retrieve by session ID</label>
+                <div className="lookup-controls">
+                  <input
+                    id="design-session-id"
+                    value={lookupId}
+                    onChange={(event) => setLookupId(event.target.value)}
+                    placeholder="api-design-session-..."
+                    disabled={submitting}
+                  />
+                  <button type="submit" disabled={submitting || !lookupId.trim()}>
+                    Find
+                  </button>
+                </div>
+              </form>
+            } />
 
           <RepositorySummary repository={session?.repository ?? null} checkout={session?.checkout} />
 
@@ -655,6 +628,7 @@ export default function ApiDesign() {
             )}
           </div>
         </section>
+        {session && composer}
       </div>
     </main>
     </RequirementLookupProvider>

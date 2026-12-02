@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { RequirementText } from "./RequirementLookup";
 
 /** A question the model asked with ask_user: the user picks an option or writes their own. */
@@ -45,7 +45,8 @@ export function QuestionForm({ questions, disabled, submitting, label = "Send an
 }) {
   const [choices, setChoices] = useState<Choice[]>(() => questions.map(() => noChoice));
   const answers = choices.map(choiceAnswer);
-  const complete = answers.length === questions.length && answers.every(Boolean);
+  const answered = answers.filter(Boolean).length;
+  const complete = answers.length === questions.length && answered === questions.length;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -55,16 +56,90 @@ export function QuestionForm({ questions, disabled, submitting, label = "Send an
 
   return (
     <form className="question-form" onSubmit={submit}>
-      {questions.map((item, index) => (
-        <QuestionField key={index} name={`question-${index}`} question={item} disabled={disabled}
-          value={choices[index]}
-          onChange={(choice) => setChoices(choices.map((old, position) => (position === index ? choice : old)))} />
-      ))}
-      <button className="run-button" type="submit" disabled={disabled || !complete}>
-        <span>{submitting ? "Sending" : label}</span>
-        {submitting && <span className="spinner" aria-hidden="true" />}
-      </button>
+      <QuestionTabs label="Questions" tabs={questions.map((item, index) => ({
+        key: String(index),
+        label: item.question,
+        answered: Boolean(answers[index]),
+        content: (
+          <QuestionField name={`question-${index}`} question={item} disabled={disabled}
+            value={choices[index]}
+            onChange={(choice) => setChoices(choices.map((old, position) => (position === index ? choice : old)))} />
+        ),
+      }))} />
+      <div className="question-actions">
+        {questions.length > 1 && (
+          <span className="question-progress">{answered} of {questions.length} answered</span>
+        )}
+        <button className="run-button" type="submit" disabled={disabled || !complete}>
+          <span>{submitting ? "Sending" : label}</span>
+          {submitting && <span className="spinner" aria-hidden="true" />}
+        </button>
+      </div>
     </form>
+  );
+}
+
+/** One question of a set shown as tabs; `label` is its plain-text title. */
+export type QuestionTab = {
+  key: string;
+  label: string;
+  /** Who asked, shown above the label, such as "The test agent". */
+  owner?: string;
+  answered: boolean;
+  content: ReactNode;
+};
+
+/** Several questions shown one at a time, switched like a browser's tabs; a single
+ * question is shown on its own. Every panel stays mounted, so a choice or an answer of
+ * one's own is kept while another question is shown. */
+export function QuestionTabs({ tabs, label }: { tabs: QuestionTab[]; label: string }) {
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const id = useId();
+  if (tabs.length === 0) return null;
+  if (tabs.length === 1) return <div className="question-panel">{tabs[0].content}</div>;
+  // A question that is gone, such as one answered by an agent's group, falls back to the first.
+  const active = Math.max(0, tabs.findIndex((tab) => tab.key === activeKey));
+
+  function select(index: number) {
+    setActiveKey(tabs[index].key);
+    tabRefs.current[index]?.focus();
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const moves: Record<string, number> = {
+      ArrowRight: active + 1, ArrowLeft: active - 1, Home: 0, End: tabs.length - 1,
+    };
+    if (!(event.key in moves)) return;
+    event.preventDefault();
+    select((moves[event.key] + tabs.length) % tabs.length);
+  }
+
+  return (
+    <div className="question-tabs">
+      <div className="question-tablist" role="tablist" aria-label={label} onKeyDown={onKeyDown}>
+        {tabs.map((tab, index) => (
+          <button key={tab.key} ref={(element) => { tabRefs.current[index] = element; }}
+            type="button" role="tab" id={`${id}-tab-${index}`} aria-controls={`${id}-panel-${index}`}
+            aria-selected={index === active} tabIndex={index === active ? 0 : -1}
+            className={`question-tab${tab.answered ? " question-tab-answered" : ""}`}
+            title={tab.label} onClick={() => setActiveKey(tab.key)}>
+            <span className="question-tab-number" aria-hidden="true">{tab.answered ? "\u2713" : index + 1}</span>
+            <span className="question-tab-text">
+              {tab.owner && <span className="question-tab-owner">{tab.owner}</span>}
+              <span className="question-tab-label">{tab.label}</span>
+            </span>
+            {tab.answered && <span className="visually-hidden"> (answered)</span>}
+          </button>
+        ))}
+      </div>
+      {tabs.map((tab, index) => (
+        <div key={tab.key} className="question-panel" role="tabpanel" id={`${id}-panel-${index}`}
+          aria-labelledby={`${id}-tab-${index}`} hidden={index !== active}>
+          {tab.content}
+        </div>
+      ))}
+    </div>
   );
 }
 

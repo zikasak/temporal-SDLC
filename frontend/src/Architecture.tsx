@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { failure, isObject, readJson } from "./api";
 import ForkButton from "./ForkButton";
+import { Composer, ComposerActions, ComposerSection } from "./Composer";
 import { AskedQuestions, QuestionForm, type Question } from "./Questions";
 import { RepositorySummary } from "./RepositoryPicker";
 import {
@@ -360,6 +361,51 @@ export default function Architecture() {
     ? `/api/architecture/sessions/${encodeURIComponent(session.session_id)}/document`
     : "";
 
+
+  // The answer area: at the bottom under the conversation, or leading the page with the
+  // start form while no session is open.
+  const composer = (
+    <ComposerSection labelledBy="architecture-title" session={session?.session_id ?? ""}>
+      <h2 id="architecture-title" className={session ? "visually-hidden" : "composer-title"}>
+        {session ? "Your answer" : "Open a session"}
+      </h2>
+
+      {session?.skip_proposal && (
+        <div className="skip-proposal" role="status">
+          <p><strong>The architect proposes skipping this stage.</strong></p>
+          <p>{session.skip_proposal.reason}</p>
+          <p>
+            Skipping keeps the repository's existing architecture. To decline, say below what
+            the architecture should cover.
+          </p>
+          <button type="button" className="generate-button" disabled={!canSkip}
+            onClick={() => void skip()}>
+            Confirm skipping
+          </button>
+        </div>
+      )}
+
+      {session && asked.length > 0 && (
+        <QuestionForm key={session.messages.length} questions={asked}
+          disabled={!canCompose} submitting={submitting} onSubmit={answerQuestions} />
+      )}
+
+      {session ? (
+        <Composer id="architecture-message" message={message} onChange={setMessage}
+          disabled={!canCompose || asked.length > 0} submitting={submitting} onSubmit={sendMessage}
+          sendLabel={session.skip_proposal ? "Decline and send" : "Send"}
+          placeholder={asked.length > 0 ? "Answer the questions above first…"
+            : session.skip_proposal ? "Decline the proposal: say what the architecture should cover…"
+            : "Answer or change the architecture…"} />
+      ) : (
+        <p className="request-note">
+          Architecture sessions start by themselves when the requirements of a new service or an
+          API change are generated. Open one from the Flows page or by its session ID.
+        </p>
+      )}
+    </ComposerSection>
+  );
+
   return (
     <RequirementLookupProvider requirements={session?.lookup_requirements ?? null}>
     <main className="page-shell">
@@ -372,85 +418,8 @@ export default function Architecture() {
         </p>
       </header>
 
-      <div className="workspace">
-        <section className="request-panel" aria-labelledby="architecture-title">
-          <div className="section-heading">
-            <h2 id="architecture-title">{session ? "Your answer" : "Open a session"}</h2>
-          </div>
-
-          {session?.skip_proposal && (
-            <div className="skip-proposal" role="status">
-              <p><strong>The architect proposes skipping this stage.</strong></p>
-              <p>{session.skip_proposal.reason}</p>
-              <p>
-                Skipping keeps the repository's existing architecture. To decline, say below what
-                the architecture should cover.
-              </p>
-              <button type="button" className="generate-button" disabled={!canSkip}
-                onClick={() => void skip()}>
-                Confirm skipping
-              </button>
-            </div>
-          )}
-
-          {session && asked.length > 0 ? (
-            <div className="message-form">
-              <QuestionForm key={session.messages.length} questions={asked}
-                disabled={!canCompose} submitting={submitting} onSubmit={answerQuestions} />
-              <button className="generate-button" type="button" onClick={() => void finalize()}
-                disabled={!canFinalize}
-                title={session.problems.length ? "Resolve the open problems first" : undefined}>
-                Finalize architecture
-              </button>
-            </div>
-          ) : session ? (
-            <form className="message-form" onSubmit={sendMessage}>
-              <label htmlFor="architecture-message">Message</label>
-              <textarea id="architecture-message" value={message}
-                onChange={(event) => setMessage(event.target.value)} maxLength={10000} rows={6}
-                placeholder={session.skip_proposal
-                  ? "Decline the proposal: say what the architecture should cover…"
-                  : "Answer the questions or change the architecture…"}
-                disabled={!canCompose} />
-              <button className="run-button" type="submit" disabled={!canCompose || !message.trim()}>
-                <span>{submitting ? "Sending" : session.skip_proposal ? "Decline and send" : "Send answer"}</span>
-                {submitting ? <span className="spinner" aria-hidden="true" /> : (
-                  <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-                    <path d="M4.5 10h10m-4-4 4 4-4 4" />
-                  </svg>
-                )}
-              </button>
-              <button className="generate-button" type="button" onClick={() => void finalize()}
-                disabled={!canFinalize}
-                title={session.problems.length ? "Resolve the open problems first" : undefined}>
-                Finalize architecture
-              </button>
-              {session.kind === "api_change" && !session.skip_proposal && (
-                <button className="generate-button" type="button" onClick={() => void skip()}
-                  disabled={!canSkip}
-                  title="Keep the repository's existing architecture and go on with the API design">
-                  Skip this stage
-                </button>
-              )}
-            </form>
-          ) : (
-            <p className="request-note">
-              Architecture sessions start by themselves when the requirements of a new service or an
-              API change are generated. Open one from the Flows page or by its session ID.
-            </p>
-          )}
-
-          <form className="lookup-form" onSubmit={retrieveSession}>
-            <label htmlFor="architecture-session-id">Retrieve by session ID</label>
-            <div className="lookup-controls">
-              <input id="architecture-session-id" value={lookupId}
-                onChange={(event) => setLookupId(event.target.value)}
-                placeholder="architecture-session-..." disabled={submitting} />
-              <button type="submit" disabled={submitting || !lookupId.trim()}>Find</button>
-            </div>
-          </form>
-        </section>
-
+      <div className={`workspace interview-workspace${session ? "" : " interview-start"}`}>
+        {!session && composer}
         <section className="response-panel" aria-labelledby="architecture-discussion-title">
           <div className="response-header">
             <div className="section-heading">
@@ -464,6 +433,33 @@ export default function Architecture() {
               {session && !error && statusLabels[session.status]}
             </span>
           </div>
+
+          <ComposerActions open={!session}
+            actions={session && <>
+              <button className="generate-button" type="button" onClick={() => void finalize()}
+                disabled={!canFinalize}
+                title={session.problems.length ? "Resolve the open problems first" : undefined}>
+                Finalize architecture
+              </button>
+              {session.kind === "api_change" && !session.skip_proposal && asked.length === 0 && (
+                <button className="generate-button" type="button" onClick={() => void skip()}
+                  disabled={!canSkip}
+                  title="Keep the repository's existing architecture and go on with the API design">
+                  Skip this stage
+                </button>
+              )}
+            </>}
+            sessions={
+              <form className="lookup-form" onSubmit={retrieveSession}>
+                <label htmlFor="architecture-session-id">Retrieve by session ID</label>
+                <div className="lookup-controls">
+                  <input id="architecture-session-id" value={lookupId}
+                    onChange={(event) => setLookupId(event.target.value)}
+                    placeholder="architecture-session-..." disabled={submitting} />
+                  <button type="submit" disabled={submitting || !lookupId.trim()}>Find</button>
+                </div>
+              </form>
+            } />
 
           <RepositorySummary repository={session?.repository ?? null} checkout={session?.checkout} />
 
@@ -588,6 +584,7 @@ export default function Architecture() {
             )}
           </div>
         </section>
+        {session && composer}
       </div>
     </main>
     </RequirementLookupProvider>

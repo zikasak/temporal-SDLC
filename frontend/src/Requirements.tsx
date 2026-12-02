@@ -4,6 +4,7 @@ import {
   DeliveryResults, OpenQuestionsForm, answeredProgress, decidedProgress, deliveryPending, deliveryProgress, retriedProgress,
   type DeliveryProgress, type GenerationStage, type OpenAnswers,
 } from "./Delivery";
+import { Composer, ComposerActions, ComposerSection } from "./Composer";
 import ForkButton from "./ForkButton";
 import { onboardingLink, startOnboarding } from "./Onboarding";
 import IntakeForm, { type Intake } from "./Intake";
@@ -17,7 +18,7 @@ import {
   baseSessionRecord, forkedFrom, lookupRequirements, sessionMessages, taskFlowId,
 } from "./session-record";
 import {
-  ForceDialog, MessageBox, ReviewPanel, messageWarning, requirementsReview, type RequirementsReview,
+  ForceDialog, ReviewPanel, messageWarning, requirementsReview, type RequirementsReview,
 } from "./RequirementsReview";
 import { flowStepsLink, rememberSessionId, urlParam } from "./url";
 import { SpoilerSection } from "./Spoiler";
@@ -498,9 +499,11 @@ export default function Requirements() {
 
   const unanswered = session?.messages.at(-1)?.role === "user" && session.status === "interviewing";
   const canCompose = session?.status === "interviewing" && !unanswered && !submitting;
-  // Questions of the last message are answered with the form, not with a message.
+  // Questions of the last message are answered with the form, not with a message; only the
+  // review's questions can be dropped by writing a message instead.
   const last = session?.messages.at(-1);
   const asked = last?.role === "assistant" ? last.questions : [];
+  const canMessage = canCompose && (asked.length === 0 || session.review.questions_open);
   const forkedFrom = session?.forked_from ?? null;
   const canFinalize = canCompose && session.kind !== null && session.requirements.length > 0;
   const reviewing = session?.review.status === "running";
@@ -513,6 +516,53 @@ export default function Requirements() {
   const documentUrl = session
     ? `/api/requirements/sessions/${encodeURIComponent(session.session_id)}/document`
     : "";
+
+
+  // The answer area: at the bottom under the conversation, or leading the page with the
+  // start form while no session is open.
+  const composer = (
+    <ComposerSection labelledBy="interview-title" session={session?.session_id ?? ""}>
+      <h2 id="interview-title" className={session ? "visually-hidden" : "composer-title"}>
+        {session ? "Your answer" : "New session"}
+      </h2>
+
+      {(session && asked.length > 0) || (session?.delivery?.agent_questions.length ?? 0) > 0 ? (
+        <OpenQuestionsForm questions={session && asked.length > 0 ? asked : []}
+          questionsKey={session?.messages.length ?? 0}
+          questionsDisabled={!(session && asked.length > 0) || !canCompose}
+          progress={session?.delivery} submitting={submitting} onSubmit={sendOpenAnswers} />
+      ) : null}
+
+      {session ? (
+        <>
+          {asked.length > 0 && session.review.questions_open && (
+            <p className="field-hint">
+              Or write a message instead of answering: it drops the questions, and the
+              next review round starts when you generate the document again.
+            </p>
+          )}
+          <Composer id="requirements-message" message={message} onChange={setMessage}
+            disabled={!canMessage} submitting={submitting} sendLabel="Send" onSubmit={sendMessage}
+            placeholder={asked.length > 0 && !session.review.questions_open
+              ? "Answer the questions above first…"
+              : asked.length > 0 ? "Change the requirements instead of answering…"
+              : "Answer or add details…"} />
+        </>
+      ) : (
+        !sessionId && (
+          <IntakeForm
+            repository={<RepositoryPicker value={repositoryChoice} onChange={setRepositoryChoice}
+              disabled={submitting || onboarding} required
+              onOnboard={(repository) => void onboard(repository)} onboarding={onboarding} />}
+            repositoryReady={Boolean(repositoryChoice?.branch)}
+            disabled={submitting}
+            submitting={submitting}
+            onSubmit={(intake) => void startSession(intake)}
+          />
+        )
+      )}
+    </ComposerSection>
+  );
 
   return (
     <RequirementLookupProvider requirements={session?.lookup_requirements ?? null}>
@@ -527,129 +577,8 @@ export default function Requirements() {
         </p>
       </header>
 
-      <div className="workspace">
-        <section className="request-panel" aria-labelledby="interview-title">
-          <div className="section-heading">
-            <h2 id="interview-title">{session ? "Your answer" : "New session"}</h2>
-          </div>
-
-          {!(session && asked.length > 0) && (session?.delivery?.agent_questions.length ?? 0) > 0 && (
-            <div className="message-form">
-              <OpenQuestionsForm questions={[]} questionsKey={session?.messages.length ?? 0}
-                questionsDisabled progress={session?.delivery} submitting={submitting}
-                onSubmit={sendOpenAnswers} />
-            </div>
-          )}
-
-          {session && asked.length > 0 ? (
-            <div className="message-form">
-              <OpenQuestionsForm questions={asked} questionsKey={session.messages.length}
-                questionsDisabled={!canCompose} progress={session.delivery} submitting={submitting}
-                onSubmit={sendOpenAnswers} />
-              {session.review.questions_open && (
-                <p className="field-hint">
-                  Or write a message below the questions instead: it drops them, and the
-                  next review round starts when you generate the document again.
-                </p>
-              )}
-              {session.review.questions_open && (
-                <MessageBox message={message} onChange={setMessage} disabled={!canCompose}
-                  submitting={submitting} onSend={() => void sendText()} />
-              )}
-              <button
-                className="generate-button"
-                type="button"
-                onClick={() => void generateDocument()}
-                disabled={session.review.questions_open ? !canForce : !canFinalize}
-              >
-                {session.review.questions_open ? "Generate document anyway…" : "Generate document"}
-              </button>
-            </div>
-          ) : session ? (
-            <form className="message-form" onSubmit={sendMessage}>
-              <label htmlFor="requirements-message">Message</label>
-              <textarea
-                id="requirements-message"
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-                maxLength={10000}
-                rows={6}
-                placeholder="Answer the questions or add details…"
-                disabled={!canCompose}
-              />
-              <button
-                className="run-button"
-                type="submit"
-                disabled={!canCompose || !message.trim()}
-              >
-                <span>{submitting ? "Sending" : "Send answer"}</span>
-                {submitting ? (
-                  <span className="spinner" aria-hidden="true" />
-                ) : (
-                  <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-                    <path d="M4.5 10h10m-4-4 4 4-4 4" />
-                  </svg>
-                )}
-              </button>
-              <button
-                className="generate-button"
-                type="button"
-                onClick={() => void generateDocument()}
-                disabled={!canFinalize}
-              >
-                {session.review.status === "contradictions_found" || session.review.status === "failed"
-                  ? "Generate document (review again)" : "Generate document"}
-              </button>
-            </form>
-          ) : (
-            !sessionId && (
-              <IntakeForm
-                repository={<RepositoryPicker value={repositoryChoice} onChange={setRepositoryChoice}
-                  disabled={submitting || onboarding} required
-                  onOnboard={(repository) => void onboard(repository)} onboarding={onboarding} />}
-                repositoryReady={Boolean(repositoryChoice?.branch)}
-                disabled={submitting}
-                submitting={submitting}
-                onSubmit={(intake) => void startSession(intake)}
-              />
-            )
-          )}
-
-          {session && (
-            <button
-              className="new-conversation"
-              type="button"
-              onClick={() => {
-                setSession(null);
-                setRepositoryChoice(null);
-                setSessionId("");
-                setLookupId("");
-                setMessage("");
-                setError("");
-                rememberSessionId("requirements", "");
-              }}
-            >
-              Start a new session
-            </button>
-          )}
-
-          <form className="lookup-form" onSubmit={retrieveSession}>
-            <label htmlFor="session-id">Retrieve by session ID</label>
-            <div className="lookup-controls">
-              <input
-                id="session-id"
-                value={lookupId}
-                onChange={(event) => setLookupId(event.target.value)}
-                placeholder="requirements-session-..."
-                disabled={submitting}
-              />
-              <button type="submit" disabled={submitting || !lookupId.trim()}>
-                Find
-              </button>
-            </div>
-          </form>
-        </section>
-
+      <div className={`workspace interview-workspace${session ? "" : " interview-start"}`}>
+        {!session && composer}
         <section className="response-panel" aria-labelledby="session-title">
           <div className="response-header">
             <div className="section-heading">
@@ -663,6 +592,54 @@ export default function Requirements() {
               {session && !error && (reviewing ? "Reviewing requirements" : statusLabels[session.status])}
             </span>
           </div>
+
+          <ComposerActions open={!session}
+            actions={session && (
+              <button
+                className="generate-button"
+                type="button"
+                onClick={() => void generateDocument()}
+                disabled={asked.length > 0 && session.review.questions_open ? !canForce : !canFinalize}
+              >
+                {asked.length > 0 && session.review.questions_open ? "Generate document anyway…"
+                  : session.review.status === "contradictions_found" || session.review.status === "failed"
+                    ? "Generate document (review again)" : "Generate document"}
+              </button>
+            )}
+            sessions={<>
+              {session && (
+                <button
+                  className="new-conversation"
+                  type="button"
+                  onClick={() => {
+                    setSession(null);
+                    setRepositoryChoice(null);
+                    setSessionId("");
+                    setLookupId("");
+                    setMessage("");
+                    setError("");
+                    rememberSessionId("requirements", "");
+                  }}
+                >
+                  Start a new session
+                </button>
+              )}
+              <form className="lookup-form" onSubmit={retrieveSession}>
+                <label htmlFor="session-id">Retrieve by session ID</label>
+                <div className="lookup-controls">
+                  <input
+                    id="session-id"
+                    value={lookupId}
+                    onChange={(event) => setLookupId(event.target.value)}
+                    placeholder="requirements-session-..."
+                    disabled={submitting}
+                  />
+                  <button type="submit" disabled={submitting || !lookupId.trim()}>
+                    Find
+                  </button>
+                </div>
+              </form>
+            </>} />
 
           <RepositorySummary repository={session?.repository ?? (submitting && !session ? repositoryChoice : null)}
             checkout={session?.checkout} onUpdate={canUpdateCheckout ? updateCheckout : undefined} />
@@ -875,6 +852,7 @@ export default function Requirements() {
             )}
           </div>
         </section>
+        {session && composer}
       </div>
       {session && (
         <ForceDialog open={confirmingForce} review={session.review} busy={submitting}
