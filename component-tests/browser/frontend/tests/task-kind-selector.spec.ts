@@ -6,10 +6,12 @@ const MESSAGES = /\/api\/requirements\/sessions\/[^/]+\/messages$/;
 
 // The four kinds of task, as the selector offers them.
 const KINDS: Record<string, RegExp> = {
-  new_service: /new service/i,
-  api_change: /api change/i,
-  bugfix: /bug\s*-?\s*fix/i,
-  docs: /doc/i,
+  // Anchored at the start of the label, so that a bugfix label such as
+  // "Bugfix (no API change)" never matches the API-change pattern.
+  new_service: /^\W*new\s+service/i,
+  api_change: /^\W*api\s*change/i,
+  bugfix: /^\W*bug\s*-?\s*fix/i,
+  docs: /^\W*doc/i,
 };
 
 /** Open the requirements session with the session fixture `name` (the default without one). */
