@@ -678,9 +678,14 @@ flowchart LR
    computed at import from the environment or the repository's code (such as a
    `GENERATED_CODE_DIR`). A name the module imports counts as declared only in that
    module's stub, where a test replaces it; `make_stub.py <module> <name>` stubs it there
-   as a re-export. `--check` fails until each one is stubbed or named in the docstring
-   of the symbol that reaches it as left to run, so the author no longer finds out from
-   a test it cannot write.
+   as a re-export. `--check` fails until each one is stubbed or named as left to run in
+   the `reason` of a route in `routes.json`, so the author no longer finds out from a
+   test it cannot write. The acknowledgement goes in the route, never in a docstring: a
+   docstring states behaviour, and naming the code's helpers there leaks how the code
+   works into the contract. `--check`, and the host with it, therefore also rejects a
+   docstring the routing wrote that names such an undeclared collaborator (a name with
+   an underscore or inner capital, or one in backticks or called, so a plain word of the
+   prose is not taken for one). A published docstring is left alone, as it cannot change.
    In Java (`app/languages/java/components.py`) a stub is the source of one stubbed type at
    its path (`com/example/flows/FlowWorkflow.java`), whose fully qualified name is the
    seam's `module`, and its symbols are named from the type's simple name
