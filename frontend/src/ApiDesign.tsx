@@ -6,6 +6,7 @@ import ForkButton from "./ForkButton";
 import { Composer, ComposerActions, ComposerSection } from "./Composer";
 import { AskedQuestions, type Question } from "./Questions";
 import { RepositorySummary } from "./RepositoryPicker";
+import { SessionDetails } from "./SessionDetails";
 import {
   DeliveryResults, OpenQuestionsForm, answeredProgress, decidedProgress, deliveryPending, deliveryProgress, retriedProgress, taskKind,
   type DeliveryProgress, type GenerationStage, type OpenAnswers, type TaskKind,
@@ -374,7 +375,8 @@ export default function ApiDesign() {
   const canCompose = session?.status === "interviewing" && session.messages.length > 0 && !unanswered && !submitting;
   // Questions of the last message are answered with the form, not with a message.
   const last = session?.messages.at(-1);
-  const asked = last?.role === "assistant" ? last.questions : [];
+  // Once the discussion is over, its last questions are stale.
+  const asked = session?.status === "interviewing" && last?.role === "assistant" ? last.questions : [];
   const forkedFrom = session?.forked_from ?? null;
   const canFinalize = canCompose && session.problems.length === 0;
   const status = error ? "error" : session ? session.status : sessionId ? "loading" : "idle";
@@ -414,15 +416,6 @@ export default function ApiDesign() {
   return (
     <RequirementLookupProvider requirements={session?.lookup_requirements ?? null}>
     <main className="page-shell">
-      <header className="page-heading">
-        <h1>API design</h1>
-        <p className="page-intro">
-          Each finished requirements session starts its own. The LLM drafts the API, discusses
-          resources, endpoints and data models with you, and writes them up as an OpenAPI
-          schema.
-        </p>
-      </header>
-
       <div className={`workspace interview-workspace${session ? "" : " interview-start"}`}>
         {!session && composer}
         <section className="response-panel" aria-labelledby="discussion-title">
@@ -469,6 +462,7 @@ export default function ApiDesign() {
               </form>
             } />
 
+          <SessionDetails show={Boolean(session || sessionId)}>
           <RepositorySummary repository={session?.repository ?? null} checkout={session?.checkout} />
 
           {sessionId && (
@@ -507,6 +501,7 @@ export default function ApiDesign() {
               </a>
             </p>
           )}
+          </SessionDetails>
 
           <div
             ref={conversation}

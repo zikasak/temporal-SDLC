@@ -9,6 +9,7 @@ import GitHubSettings from "./GitHubSettings";
 import Login, { userRecord, type User } from "./Login";
 import Users from "./Users";
 import Settings from "./Settings";
+import { PanelTools } from "./SessionDetails";
 import { errorMessage, failure, readBody } from "./api";
 import { APP_RETURN_PATH } from "./github";
 import { broadcast, installSessionRenewal, onSessionMessage, refreshSession } from "./session";
@@ -62,6 +63,8 @@ function Shell() {
   const [listSearch, setListSearch] = useState(() => listSearchOf(window.location.search));
   // Changes whenever a flow view is opened, so that it reads its URL afresh.
   const [panelKey, setPanelKey] = useState(0);
+  // The bar's right end, held in state so that a panel can portal into it once it exists.
+  const [panelTools, setPanelTools] = useState<HTMLDivElement | null>(null);
   const [listRefresh, setListRefresh] = useState(0);
   // undefined while the saved session is being checked, null when signed out.
   const [user, setUser] = useState<User | null>();
@@ -205,7 +208,8 @@ function Shell() {
   useEffect(() => {
     if (!panel) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closePanel();
+      // Escape in a dialog over the panel, such as its details, closes only that dialog.
+      if (event.key === "Escape" && !document.querySelector(".flow-panel dialog[open]")) closePanel();
     };
     document.addEventListener("keydown", onKey);
     document.body.classList.add("flow-panel-open");
@@ -248,7 +252,9 @@ function Shell() {
             aria-label={panels.find(([item]) => item === panel)?.[1]}>
             <div className="flow-panel-bar">
               <button type="button" onClick={closePanel}>← All flows</button>
+              <div className="flow-panel-tools" ref={setPanelTools} />
             </div>
+            <PanelTools.Provider value={panelTools}>
             <div key={panelKey}>
               {panel === "chat" && <App />}
               {panel === "requirements" && <Requirements />}
@@ -256,6 +262,7 @@ function Shell() {
               {panel === "api-design" && <ApiDesign />}
               {panel === "onboarding" && <Onboarding />}
             </div>
+            </PanelTools.Provider>
           </section>
         </div>
       )}

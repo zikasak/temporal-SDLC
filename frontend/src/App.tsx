@@ -4,6 +4,7 @@ import { readJson, requestId as nextRequestId } from "./api";
 import { Composer, ComposerActions, ComposerSection } from "./Composer";
 import ForkButton from "./ForkButton";
 import RepositoryPicker, { RepositorySummary } from "./RepositoryPicker";
+import { SessionDetails } from "./SessionDetails";
 import { repositorySelection, selectionInput, type RepositorySelection } from "./github";
 import { markdownComponents, remarkPlugins } from "./markdown";
 
@@ -485,13 +486,6 @@ export default function App() {
 
   return (
     <main className="page-shell">
-      <header className="page-heading">
-        <h1>LLM conversations</h1>
-        <p className="page-intro">
-          Ask a question, reply to the answer, and return to the conversation with its latest request ID.
-        </p>
-      </header>
-
       <div className={`workspace interview-workspace${messages.length === 0 ? " chat-new" : ""}`}>
         <section className="response-panel" aria-labelledby="response-title">
           <div className="response-header">
@@ -537,6 +531,7 @@ export default function App() {
               </form>
             </>} />
 
+          <SessionDetails show={messages.length > 0 || view.kind !== "idle"}>
           <RepositorySummary repository={view.kind === "submitting" ? view.repository :
             record?.repository ?? (view.kind === "error" ? view.submission?.repository ?? null : null)} />
 
@@ -545,6 +540,7 @@ export default function App() {
               Latest request ID <code>{displayedRequestId}</code>
             </p>
           )}
+          </SessionDetails>
 
           <div
             ref={conversation}

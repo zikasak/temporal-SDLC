@@ -4,6 +4,7 @@ import ForkButton from "./ForkButton";
 import { Composer, ComposerActions, ComposerSection } from "./Composer";
 import { AskedQuestions, QuestionForm, type Question } from "./Questions";
 import { RepositorySummary } from "./RepositoryPicker";
+import { SessionDetails } from "./SessionDetails";
 import {
   repositoryCheckout, repositorySelection, type RepositoryCheckout, type RepositorySelection,
 } from "./github";
@@ -351,7 +352,9 @@ export default function Architecture() {
     !session.skip_proposal && !session.messages.some((item) => item.role === "assistant");
   const canCompose = session?.status === "interviewing" && !unanswered && !submitting;
   const last = session?.messages.at(-1);
-  const asked = last?.role === "assistant" && !session?.skip_proposal ? last.questions : [];
+  // Once the discussion is over, its last questions are stale.
+  const asked = session?.status === "interviewing" && last?.role === "assistant" && !session.skip_proposal
+    ? last.questions : [];
   const canFinalize = canCompose && session.problems.length === 0 && !session.skip_proposal;
   const canSkip = session?.kind === "api_change" && session.status === "interviewing" && !submitting;
   // Adding the API design once it started would fork the task twice.
@@ -409,15 +412,6 @@ export default function Architecture() {
   return (
     <RequirementLookupProvider requirements={session?.lookup_requirements ?? null}>
     <main className="page-shell">
-      <header className="page-heading">
-        <h1>Architecture</h1>
-        <p className="page-intro">
-          Each finished requirements session of a new service or an API change starts its own.
-          The LLM drafts the components, the data flow between them and the key technology
-          choices; review and correct them, then finalize to start the API design.
-        </p>
-      </header>
-
       <div className={`workspace interview-workspace${session ? "" : " interview-start"}`}>
         {!session && composer}
         <section className="response-panel" aria-labelledby="architecture-discussion-title">
@@ -461,6 +455,7 @@ export default function Architecture() {
               </form>
             } />
 
+          <SessionDetails show={Boolean(session || sessionId)}>
           <RepositorySummary repository={session?.repository ?? null} checkout={session?.checkout} />
 
           {sessionId && <p className="request-id">Session ID <code>{sessionId}</code></p>}
@@ -493,6 +488,7 @@ export default function Architecture() {
               </button>
             </p>
           )}
+          </SessionDetails>
 
           <div ref={conversation} className="response-content" aria-live="polite"
             aria-busy={session ? pendingStatuses.includes(session.status) : Boolean(sessionId)}>
