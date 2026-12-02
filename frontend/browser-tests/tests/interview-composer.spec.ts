@@ -25,6 +25,7 @@ async function press(locator: Locator): Promise<void> {
 test.describe('the answer area at the bottom of an interview', () => {
   test('is under the interview and its input is in the window when the interview opens',
     { tag: ['@desktop', '@tablet', '@phone'] }, async ({ page }) => {
+      // requirement: FR-266, NFR-15
       const answer = await openInterview(page);
       const interview = page.getByRole('region', { name: 'Interview', exact: true });
       const input = answer.getByRole('textbox', { name: 'Message', exact: true });
@@ -38,6 +39,7 @@ test.describe('the answer area at the bottom of an interview', () => {
 
   test('shows the questions above the input, which waits until they are answered',
     { tag: ['@desktop', '@phone'] }, async ({ page }) => {
+      // requirement: FR-267
       const answer = await openInterview(page);
       const questions = answer.getByRole('tablist', { name: 'Open questions', exact: true });
       const input = answer.getByRole('textbox', { name: 'Message', exact: true });
@@ -49,6 +51,7 @@ test.describe('the answer area at the bottom of an interview', () => {
 test.describe('several questions are tabs', () => {
   test('one question is shown at a time and pressing a tab shows its question',
     { tag: ['@desktop', '@tablet', '@phone'] }, async ({ page }) => {
+      // requirement: FR-268
       const answer = await openInterview(page);
       const tabs = answer.getByRole('tab');
       await expect(tabs).toHaveCount(3);
@@ -66,6 +69,7 @@ test.describe('several questions are tabs', () => {
 
   test('a chosen answer is kept when switching and its tab is marked answered',
     { tag: ['@desktop', '@phone'] }, async ({ page }) => {
+      // requirement: FR-268
       const answer = await openInterview(page);
       const tabs = answer.getByRole('tab');
       const first = answer.getByRole('radio', { name: 'The interview history covers the popup', exact: true });
@@ -82,6 +86,7 @@ test.describe('several questions are tabs', () => {
 
   test('the arrow keys move between the tabs',
     { tag: ['@desktop'] }, async ({ page }) => {
+      // requirement: FR-268
       const answer = await openInterview(page);
       const tabs = answer.getByRole('tab');
       await tabs.nth(0).focus();
