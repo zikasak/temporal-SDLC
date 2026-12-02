@@ -505,6 +505,9 @@ export default function Requirements() {
   // over, such as when the document is written or the delivery runs, they are stale.
   const last = session?.messages.at(-1);
   const asked = session?.status === "interviewing" && last?.role === "assistant" ? last.questions : [];
+  // A session that is over takes no more messages, so its answer area shows only the coding
+  // agents' open questions, if any.
+  const finished = session?.status === "completed" || session?.status === "failed";
   const canMessage = canCompose && (asked.length === 0 || session.review.questions_open);
   const forkedFrom = session?.forked_from ?? null;
   const canFinalize = canCompose && session.kind !== null && session.requirements.length > 0;
@@ -535,7 +538,7 @@ export default function Requirements() {
           progress={session?.delivery} submitting={submitting} onSubmit={sendOpenAnswers} />
       ) : null}
 
-      {session ? (
+      {session ? (!finished && (
         <>
           {asked.length > 0 && session.review.questions_open && (
             <p className="field-hint">
@@ -550,7 +553,7 @@ export default function Requirements() {
               : asked.length > 0 ? "Change the requirements instead of answering…"
               : "Answer or add details…"} />
         </>
-      ) : (
+      )) : (
         !sessionId && (
           <IntakeForm
             repository={<RepositoryPicker value={repositoryChoice} onChange={setRepositoryChoice}
@@ -846,7 +849,7 @@ export default function Requirements() {
             )}
           </div>
         </section>
-        {session && composer}
+        {session && (!finished || (session.delivery?.agent_questions.length ?? 0) > 0) && composer}
       </div>
       {session && (
         <ForceDialog open={confirmingForce} review={session.review} busy={submitting}

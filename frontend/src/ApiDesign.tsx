@@ -377,6 +377,9 @@ export default function ApiDesign() {
   const last = session?.messages.at(-1);
   // Once the discussion is over, its last questions are stale.
   const asked = session?.status === "interviewing" && last?.role === "assistant" ? last.questions : [];
+  // A session that is over takes no more messages, so its answer area shows only the coding
+  // agents' open questions, if any.
+  const finished = session?.status === "completed" || session?.status === "failed";
   const forkedFrom = session?.forked_from ?? null;
   const canFinalize = canCompose && session.problems.length === 0;
   const status = error ? "error" : session ? session.status : sessionId ? "loading" : "idle";
@@ -400,11 +403,11 @@ export default function ApiDesign() {
           progress={session} submitting={submitting} onSubmit={sendOpenAnswers} />
       ) : null}
 
-      {session ? (
+      {session ? (!finished && (
         <Composer id="design-message" message={message} onChange={setMessage}
           disabled={!canCompose || asked.length > 0} submitting={submitting} onSubmit={sendMessage}
           placeholder={asked.length > 0 ? "Answer the questions above first…" : "Answer or change the design…"} />
-      ) : (
+      )) : (
         <p className="request-note">
           API designs start by themselves when the requirements of a new service or an API
           change are generated. Open one from the Flows page or by its session ID.
@@ -623,7 +626,7 @@ export default function ApiDesign() {
             )}
           </div>
         </section>
-        {session && composer}
+        {session && (!finished || session.agent_questions.length > 0) && composer}
       </div>
     </main>
     </RequirementLookupProvider>

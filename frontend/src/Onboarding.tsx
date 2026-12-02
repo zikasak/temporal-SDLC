@@ -492,6 +492,11 @@ export default function Onboarding() {
   );
 
 
+  // A session that is over takes no more messages, so its answer area shows only the coding
+  // agents' open questions, if any.
+  const finished = session?.status === "completed" || session?.status === "failed" ||
+    session?.status === "declined" || session?.status === "superseded";
+
   // The answer area: at the bottom under the conversation, or leading the page with the
   // start form while no session is open.
   const composer = (
@@ -535,7 +540,7 @@ export default function Onboarding() {
             </button>
           </div>
         </div>
-      ) : session ? (
+      ) : session ? (!finished && (
         <>
           {asked.length > 0 && session.review.questions_open && (
             <p className="field-hint">
@@ -550,7 +555,7 @@ export default function Onboarding() {
               : asked.length > 0 ? "Change the drafts instead of answering…"
               : "Correct the drafts or answer…"} />
         </>
-      ) : (
+      )) : (
         !sessionId && (
           <form className="message-form" onSubmit={(event) => void start(event)}>
             <RepositoryPicker value={repositoryChoice} onChange={setRepositoryChoice}
@@ -807,7 +812,7 @@ export default function Onboarding() {
             )}
           </div>
         </section>
-        {session && composer}
+        {session && (!finished || (session.delivery?.agent_questions.length ?? 0) > 0) && composer}
       </div>
       {session && (
         <ForceDialog open={confirmingForce} review={session.review} busy={submitting}

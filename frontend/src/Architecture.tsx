@@ -365,6 +365,10 @@ export default function Architecture() {
     : "";
 
 
+  // A session that is over takes no more messages, so it has no answer area.
+  const finished = session?.status === "completed" || session?.status === "skipped" ||
+    session?.status === "failed";
+
   // The answer area: at the bottom under the conversation, or leading the page with the
   // start form while no session is open.
   const composer = (
@@ -580,7 +584,7 @@ export default function Architecture() {
             )}
           </div>
         </section>
-        {session && composer}
+        {session && !finished && composer}
       </div>
     </main>
     </RequirementLookupProvider>

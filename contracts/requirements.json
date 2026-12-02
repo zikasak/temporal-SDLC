@@ -1919,11 +1919,11 @@
   },
   {
     "category": "functional",
-    "description": "Once a requirements, architecture, API design or onboarding session is no longer interviewing (for example the document is written or the delivery runs), the interviewer's last questions are no longer shown in the question form above the message input; they stay readable in the conversation, and the coding agents' open questions are still shown there.",
+    "description": "Once a requirements, architecture, API design or onboarding session is no longer interviewing (for example the document is written or the delivery runs), the interviewer's last questions are no longer shown in the question form and the message input is not shown, since it takes no more messages; the questions stay readable in the conversation, and the coding agents' open questions are still shown in the question form at the bottom.",
     "id": "FR-270",
     "priority": "must",
-    "rationale": "User: once execution started, remove the stale question; it made the phone view unreadable.",
-    "title": "Questions of a finished interview are not offered"
+    "rationale": "User: once execution started, remove the stale question; it made the phone view unreadable. User agreed to hide the disabled message input of a finished session too.",
+    "title": "No questions or message input once an interview is over"
   },
   {
     "category": "functional",
