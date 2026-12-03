@@ -615,3 +615,21 @@ def test_a_published_symbol_routed_as_a_seam_has_its_collaborators_checked(tmp_p
     ]}))
     ok = _make_stub(tmp_path, '--check')
     assert ok.returncode == 0, ok.stderr
+
+
+# -- A maintenance task's own tests ------------------------------------------------------
+
+def test_a_maintenance_review_reads_the_repository_tests_it_changed_without_a_suite(tmp_path):
+    session = tmp_path / 'session'
+    _write(session / CHECKOUT_DIR, {'app/main.py': 'X = 1\n',
+                                    'tests/test_main.py': 'def test_x():\n    pass\n'})
+    # The author strengthened the test; no contract tests of the delivery's own exist.
+    _write(session / 'implementation/service', {
+        'app/main.py': 'X = 1\n',
+        'tests/test_main.py': 'from app.main import X\n\ndef test_x():\n    assert X == 1\n'})
+    context = {'maintenance': True, 'contract_tests': False, 'requirements': []}
+    workspace = tmp_path / 'workspace'
+    workspace.mkdir()
+    prepared = review.plan_review(PYTHON, session, context, workspace)
+    assert list(prepared.changes) == ['service']
+    assert prepared.changes['service'] == ['service/tests/test_main.py']

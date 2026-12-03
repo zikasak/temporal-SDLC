@@ -99,6 +99,9 @@ class Stages(FlowBase):
         if self.spec.onboarding:
             # The contract was drafted from the repository's existing code.
             context['onboarding'] = True
+        if self.spec.kind == 'maintenance':
+            # The change keeps what the service does: its agents are told so.
+            context['maintenance'] = True
         if self.spec.architecture:
             # The task's top-level architecture, which the code follows; the agents never
             # change it.

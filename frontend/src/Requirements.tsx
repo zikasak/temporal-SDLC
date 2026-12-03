@@ -26,7 +26,7 @@ import { SpoilerSection } from "./Spoiler";
 
 type SessionStatus = "preparing" | "interviewing" | "turn_running" | "finalizing" | "completed" | "failed";
 type Category = "functional" | "non_functional" | "technical";
-type TaskKind = "new_service" | "api_change" | "bugfix" | "docs";
+type TaskKind = "new_service" | "api_change" | "bugfix" | "maintenance" | "docs";
 
 type Requirement = {
   id: string;
@@ -89,11 +89,12 @@ const categories: [Category, string][] = [
   ["technical", "Technical"],
 ];
 // Kinds that leave the API as it is: the session delivers them without an API design.
-const directKinds: TaskKind[] = ["bugfix", "docs"];
+const directKinds: TaskKind[] = ["bugfix", "maintenance", "docs"];
 const kindLabels: Record<TaskKind, string> = {
   new_service: "New service",
   api_change: "API change",
-  bugfix: "Bugfix or other non-API change",
+  bugfix: "Bugfix or other behaviour change without API change",
+  maintenance: "Maintenance: tests, refactoring, CI or dependencies",
   docs: "Documentation only",
 };
 const statusLabels: Record<SessionStatus, string> = {

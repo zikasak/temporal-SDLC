@@ -174,8 +174,8 @@ class TaskSpec:
     # leaves the API as it is generates none.
     document_id: str | None = None
     # What the user said the task is. A bugfix changes the repository's service for its
-    # brief and a documentation task its documentation; every other kind is built as a
-    # new service.
+    # brief, a maintenance task the repository without changing what its service does, and
+    # a documentation task its documentation; every other kind is built as a new service.
     kind: TaskKind | None = None
     brief: Brief | None = None
     # Missing when the session expired before a language was chosen.
@@ -835,7 +835,7 @@ def interrupted(state: DeliveryState) -> DeliveryState:
             progress.documentation_error = STOPPED
         elif state.spec.kind == 'bugfix':
             progress.tests_error = STOPPED
-        elif state.spec.onboarding:
+        elif state.spec.onboarding or state.spec.kind == 'maintenance':
             progress.implementation_error = STOPPED
         elif not progress.code:
             progress.code_error = STOPPED

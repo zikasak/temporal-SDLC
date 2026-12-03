@@ -28,7 +28,7 @@ STAGE_ORDER: tuple[Stage, ...] = ("onboarding", "requirements", "review", "archi
 # The kinds of task whose stages include the architecture and the API design.
 DESIGNED_KINDS = ("new_service", "api_change")
 # The kinds of task whose requirements are reviewed for contradictions.
-REVIEWED_KINDS = ("new_service", "api_change", "bugfix")
+REVIEWED_KINDS = ("new_service", "api_change", "bugfix", "maintenance")
 # How the task flow was started: a new interview, a fork of a session, or a fix round.
 Origin = Literal["new", "fork", "fix"]
 # What the task flow was started by, as GET /workflows lists it (origin): a requirements

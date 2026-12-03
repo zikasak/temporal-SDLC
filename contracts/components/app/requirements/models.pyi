@@ -6,7 +6,7 @@ from typing import Any
 class RequirementsState:
     """A requirements session. `messages` is the conversation, each {'role': 'user' or
     'assistant', 'content': str, optional 'questions'}; `kind` is 'new_service',
-    'api_change', 'bugfix' or 'docs'; `status` is 'preparing', 'interviewing',
+    'api_change', 'bugfix', 'maintenance' or 'docs'; `status` is 'preparing', 'interviewing',
     'turn_running', 'finalizing', 'completed' or 'failed'; `repository` is the
     repository selection ({'provider': 'github', 'repository_id', 'full_name',
     'html_url', 'private', 'branch'}) and `checkout` its checkout ({'commit': ...}): a
@@ -46,4 +46,4 @@ class Requirement(TypedDict):
 Category = Literal['functional', 'non_functional', 'technical']
 Priority = Literal['must', 'should', 'could']
 
-TaskKind = Literal['new_service', 'api_change', 'bugfix', 'docs']
+TaskKind = Literal['new_service', 'api_change', 'bugfix', 'maintenance', 'docs']

@@ -585,3 +585,27 @@ async def test_chat_reads_the_checked_out_repository(remote, monkeypatch, reposi
     model.replies = iter([AIMessage(content="No repository")])
     await environment.run(activities.send_llm_message, question, session)
     assert not model.tools & {"list_files", "search_files", "read_file"}
+
+
+async def test_maintenance_pushes_its_tests_and_keeps_the_contract_suite_it_never_wrote(
+        tmp_path, remote, repository_selection):
+    environment = ActivityEnvironment()
+    await environment.run(activities.checkout_repository, SESSION, repository_selection)
+    session = tmp_path / "generated" / SESSION
+    # Its one author changed the repository's unit tests; no author wrote a contract suite.
+    for name, text in {"implementation/service/src/main/Kept.java": "kept",
+                       "implementation/service/src/main/Old.java": "obsolete",
+                       "implementation/service/README.md": "project",
+                       "implementation/service/.gitignore": "build/\n",
+                       "implementation/service/src/test/UnitTest.java": "stronger unit test",
+                       "implementation/service/Dockerfile": "FROM scratch"}.items():
+        (session / name).parent.mkdir(parents=True, exist_ok=True)
+        (session / name).write_text(text)
+    assert not (session / "tests/suite").exists()
+    published = await environment.run(activities.publish_repository, SESSION,
+                                      repository_selection, CONTRACT, "maintenance")
+    branch = published["branch"]
+    show = lambda path: git("show", f"{branch}:{path}", cwd=remote)  # noqa: E731
+    assert show("src/test/UnitTest.java") == "stronger unit test"
+    # The repository's contract tests stay as they were.
+    assert show("contract-tests/src/test/java/StaleTest.java") == "stale"

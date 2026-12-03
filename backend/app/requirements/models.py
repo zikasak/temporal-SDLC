@@ -22,13 +22,17 @@ KIND_PROBLEM = ("The kind of task is not set yet; record it in the interview, or
                 "with the selector in the session panel, before finalizing.")
 
 # What the session's task is. Only the user can say which; it is never inferred.
-TaskKind = Literal["new_service", "api_change", "bugfix", "docs"]
+TaskKind = Literal["new_service", "api_change", "bugfix", "maintenance", "docs"]
 TASK_KINDS: dict[str, str] = {
     "new_service": "a new service built from nothing",
     "api_change": "a change to an existing service's API, such as a new endpoint or a "
                   "changed field",
-    "bugfix": "a bugfix or another change to an existing service that leaves its API as "
-              "it is",
+    "bugfix": "a bugfix or another change to an existing service's behaviour that leaves "
+              "its API as it is, proved by tests that fail before the change",
+    "maintenance": "a change to an existing repository that leaves the service's API and "
+                   "behaviour as they are, such as to its own tests, a refactoring, its CI "
+                   "or build, or a dependency upgrade: nothing a new test could see fail "
+                   "before the change",
     "docs": "a change to documentation only",
 }
 # Kinds that change the service a repository was published with: their requirements
@@ -36,9 +40,9 @@ TASK_KINDS: dict[str, str] = {
 CHANGE_KINDS = ("api_change", "bugfix")
 # Kinds that work on a repository this pipeline published, and so start from the
 # contract it holds.
-CONTRACT_KINDS = (*CHANGE_KINDS, "docs")
+CONTRACT_KINDS = (*CHANGE_KINDS, "maintenance", "docs")
 # Those of them that leave the API as it is and are delivered straight from the interview.
-DIRECT_KINDS = ("bugfix", "docs")
+DIRECT_KINDS = ("bugfix", "maintenance", "docs")
 
 
 class Requirement(TypedDict):

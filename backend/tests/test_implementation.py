@@ -9,6 +9,7 @@ from temporalio.testing import ActivityEnvironment
 
 from app import docker_agents
 from app.implementation import activities, agent
+from app.api_design.models import empty_api
 from app.languages import OTHER_PARTS_BUILD_DIRS, get_language
 from app.routing.models import SEAM_ERROR
 
@@ -603,3 +604,26 @@ async def test_a_seam_of_the_web_client_is_added_and_checked_against_that_parts_
         assert result == {'session_id': 'session', 'conformance_error': (
             'Part frontend: The component contract does not match the code: src/Flows: '
             'sessionAttention is not exported by the code')}
+
+
+async def test_a_maintenance_author_is_told_to_keep_behaviour_and_may_change_the_tests(tmp_path):
+    session = tmp_path / 'session'
+    for name, text in {'src/main/Api.java': 'code', 'Dockerfile': 'FROM scratch',
+                       'src/test/OrdersTest.java': 'project tests'}.items():
+        (session / 'repository' / name).parent.mkdir(parents=True, exist_ok=True)
+        (session / 'repository' / name).write_text(text)
+    api = empty_api()
+    context = {'requirements': [], 'requirements_document': 'Orders.', 'api_design': api,
+               'language': 'java', 'maintenance': True,
+               'brief': {'requirements': [], 'requirements_document': 'Audit the tests.'},
+               'repository': {'full_name': 'octocat/project', 'branch': 'main'}}
+    # The flag survives the contracts being supplied as files rather than embedded.
+    prepared = activities.prepare_inputs(get_language('java'), session, context, embed_chars=0)
+    assert 'contract_files' in prepared.context and prepared.context['maintenance'] is True
+    prompt = agent.base_prompt(prepared.context, '') + agent.unit_tests_prompt(prepared.context)
+    assert prompt.startswith('Maintain the repository')
+    assert agent.CHANGE_PROMPT.splitlines()[0] not in prompt
+    assert agent.MAINTENANCE_TESTS_PROMPT in prompt and agent.UNIT_TESTS_PROMPT not in prompt
+    workspace = tmp_path / 'workspace'
+    prepared.populate(workspace)
+    assert (workspace / 'service/src/test/OrdersTest.java').read_text() == 'project tests'

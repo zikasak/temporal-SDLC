@@ -28,6 +28,8 @@ SAFE_ERROR = 'PullRequestTextError'
 
 KIND_NAMES = {'new_service': 'a new service', 'api_change': 'a change of the API',
               'bugfix': 'a bug fix', 'docs': 'a documentation change',
+              'maintenance': ("maintenance that leaves the service's API and behaviour as "
+                              'they are, such as to its tests, CI, build or structure'),
               'onboarding': ('an onboarding of an existing service: its contract drafted '
                              'from the code, contract tests and a root Dockerfile'),
               'onboarding_architecture': ('an onboarding that adds only the architecture '

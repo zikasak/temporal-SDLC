@@ -237,6 +237,9 @@ class FakeStages:
         self.seam_conformance_error: str | None = None
         # The service image of each run of the repository's own contract tests.
         self.existing_services: list[str] = []
+        # Outcomes of successive runs of the repository's whole contract suite that track
+        # no test, as a maintenance task runs it: 'passed' or 'failed'; the last repeats.
+        self.repository_suite_results: list[str] = ['passed']
 
     @activity.defn(name="checkout_repository")
     async def checkout_repository(self, session_id: str, repository: dict[str, Any]) -> dict[str, Any]:
@@ -589,6 +592,17 @@ class FakeStages:
             assert tracked_tests is not None  # each of them is judged on its own
             self.existing_runs.append((suite_dir, tracked_tests))
             self.existing_services.append(service_image)
+            if not tracked_tests:
+                runs = sum(1 for _, tracked in self.existing_runs if not tracked)
+                outcome = self.repository_suite_results[
+                    min(runs, len(self.repository_suite_results)) - 1]
+                failed_run = outcome == 'failed'
+                return {**details, 'status': outcome, 'tests': 3,
+                        'passed': 3 - failed_run, 'failures': int(failed_run), 'errors': 0,
+                        'skipped': 0, 'error': None, 'missing_tests': [], 'tracked': {},
+                        'test_failures': [{'class_name': 'RoomsTest', 'name': 'lists',
+                                           'kind': 'failure', 'message': 'Expected 200, got 500'}]
+                        if failed_run else []}
             passing = self.still_passing + (
                 self.passing_after_correction if service_image == "sha256:" + "c" * 64 else [])
             failed = [case for case in tracked_tests

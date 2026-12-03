@@ -260,6 +260,18 @@ that such a test is missing or was removed. Ask for tests only of behaviour the 
 changes add or correct.
 """
 
+MAINTENANCE_PROMPT = """
+The task is maintenance: it changes the repository without changing the service's API or
+behaviour, such as its own unit and integration tests, the structure of its code, its CI or
+its build. One author made the whole change, those tests included, which are part of
+service/ and of the changes; there are no contract tests of the delivery's own, and tests/
+is absent. The repository's contract tests passed against the changed service as they did
+before it. Judge the changes by the brief: report what the brief asks for that is missing or
+wrong, a change of the service's behaviour or API, and an added or changed test that asserts
+nothing meaningful, is flaky, or was weakened or skipped to pass. Give every finding the
+target "implementation".
+"""
+
 PARTS_PROMPT = """
 The repository holds more than the service: the `repository_parts` entry of the input lists
 its projects by directory and toolchain, such as a web frontend beside the service, and
@@ -376,6 +388,7 @@ def prompt(inputs: dict, label: str) -> str:
             + (STATIC_PROMPT if inputs.get('static_findings') else '')
             + (CHANGE_PROMPT if inputs.get('brief') else '')
             + (BUGFIX_PROMPT if inputs.get('regression') else '')
+            + (MAINTENANCE_PROMPT if inputs.get('maintenance') else '')
             + (PARTS_PROMPT if inputs.get('repository_parts') else '')
             + (ONBOARDING_PROMPT if inputs.get('onboarding') else '')
             + (COMPONENT_PROMPT if inputs.get('component_routes') else '')

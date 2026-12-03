@@ -192,6 +192,11 @@ class ReviewRounds(FlowBase):
             return None
         self.progress.review_error = None
         findings: list[ReviewFinding] = list(result.get('findings') or [])
+        if self.spec.kind == 'maintenance':
+            # One author made the whole change, the repository's tests included: it
+            # corrects every finding.
+            findings = [cast(ReviewFinding, {**item, 'target': 'implementation'})
+                        for item in findings]
         round_: ReviewRound = {'round': number, 'findings': findings}
         if instructions and record and self._mention_ref is not None:
             # A comment's text, up to GitHub's 65536 characters per comment, stays in the
@@ -213,6 +218,10 @@ class ReviewRounds(FlowBase):
         if self.spec.kind == 'bugfix':
             # Every test a correction adds has to fail without the fix, as the others did.
             context['regression'] = True
+        if self.spec.kind == 'maintenance':
+            # No test author: the repository's contract tests are the suite, as it holds
+            # them, and its own tests are part of the change under review.
+            context['contract_tests'] = False
         if instructions:
             context['instructions'] = instructions
         if earlier:
@@ -298,7 +307,10 @@ class ReviewRounds(FlowBase):
         A correction of the review's own findings that did not pass is left for the user
         to retry; one from instructions leaves the open findings to decide about again."""
         self.progress.verification_status = 'repairing'
-        workers = [worker for worker in ('implementation', 'tests')
+        # A maintenance task has no test author: its one author changes the tests too.
+        authors = (('implementation',) if self.spec.kind == 'maintenance'
+                   else ('implementation', 'tests'))
+        workers = [worker for worker in authors
                    if instructions or for_worker(findings, worker)]
         self._correcting = [dict(item) for item in findings]
         try:

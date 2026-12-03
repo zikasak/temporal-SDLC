@@ -5127,6 +5127,7 @@ components:
           - new_service
           - api_change
           - bugfix
+          - maintenance
           - docs
           description: The kind of task currently recorded by the interviewer with
             set_task_kind after the user confirmed it or named another; null while
@@ -5263,6 +5264,7 @@ components:
           - new_service
           - api_change
           - bugfix
+          - maintenance
           - docs
         messages:
           type: array

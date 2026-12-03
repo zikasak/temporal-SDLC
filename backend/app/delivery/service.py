@@ -659,7 +659,11 @@ async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
     # A run that could not complete is returned as a result, not recorded as an error.
     unverified = progress.verification_error or (
         progress.verification and progress.verification['status'] == 'error')
-    failed = {'server': progress.code_error or progress.implementation_error,
+    # A maintenance task has one author, whose retry is also the way on from a
+    # verification that proved nothing.
+    maintenance = state.spec.kind == 'maintenance'
+    failed = {'server': (progress.code_error or progress.implementation_error
+                         or maintenance and unverified),
               # The tests of a change are retried with the baseline run that judges them,
               # and that retry is also the way on from a verification that proved nothing.
               # So is a routing that failed or found a criterion no suite can observe, and
@@ -675,6 +679,9 @@ async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
               # is one that fell back to the generic title and description.
               'repository': (progress.publication_error or progress.pull_request_error
                              or progress.pull_request_text_error)}[stage]
+    if maintenance and stage == 'tests':
+        raise SessionBusy('A maintenance task has no tests of its own to write; retry '
+                          'server generation.')
     if not failed:
         raise SessionBusy('Only failed generation can be retried.')
     # An onboarding generates no code: its tests are written for the existing code.

@@ -52,9 +52,12 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
     parallel service and test authors, verification with its repair loop, and the push.
     A bugfix generates no code and goes red to green instead: regression tests, proof
     that they fail against the repository's service, then the fix and the same
-    verification. The repository's tests are copied aside before any of this, and every
-    later comparison is with that copy. A documentation task has one author, limited to
-    documentation files, and no check yet: what it wrote is pushed marked as unverified.
+    verification. A maintenance task changes no behaviour, so it has nothing to prove red
+    first: its author changes the repository, and the repository's own contract tests and
+    checks have to stay green. The repository's tests are copied aside before any of this,
+    and every later comparison is with that copy. A documentation task has one author,
+    limited to documentation files, and no check yet: what it wrote is pushed marked as
+    unverified.
     A stage that fails records its own error instead of failing the run, so it can be
     retried on its own. A finished run stays open, as its session does, for the user's
     next decision: the restart update continues it as a new run, so every retry stays a
@@ -268,6 +271,8 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
                 await self._onboard()
             elif self.spec.kind == 'bugfix':
                 await self._change()
+            elif self.spec.kind == 'maintenance':
+                await self._maintain()
             elif self.spec.kind == 'docs':
                 await self._document()
             else:
@@ -330,6 +335,8 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
             # Reported on the stage whose retry starts the delivery over.
             if self.spec.kind == 'bugfix':
                 self.progress.tests_error = error
+            elif self.spec.kind == 'maintenance':
+                self.progress.implementation_error = error
             else:
                 self.progress.code_error = error
             return False
@@ -360,6 +367,18 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
         workflow.logger.info("Server code generated")
         # Each branch records its own failure, so one never cancels the other.
         await asyncio.gather(self._implement_service(), self._generate_tests())
+        await self._verify_built()
+
+    async def _maintain(self) -> None:
+        """Change the repository without changing what the service does: its author, then
+        the repository's own contract tests and checks, which have to stay green."""
+        self.progress.verification_status = 'waiting'
+        if not self.spec.language:
+            self.progress.implementation_error = (
+                'No implementation language was chosen for this session.')
+            self.progress.verification_status = 'skipped'
+            return
+        await self._implement_service()
         await self._verify_built()
 
     async def _onboard(self) -> None:
@@ -449,7 +468,7 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
                 await self._change()
                 return
         elif (self.state.retry_stage == 'server' and not self.progress.code
-              and not self.spec.onboarding):
+              and not self.spec.onboarding and self.spec.kind != 'maintenance'):
             # A failed codegen never started either authoring branch.
             await self._generate()
             return

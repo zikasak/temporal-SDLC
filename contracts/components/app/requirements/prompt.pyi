@@ -7,7 +7,7 @@ def interview_messages(messages: list[ConversationMessage], requirements: list[R
     interviewer's instructions first (the text of kind_guidance(kind) is part of it),
     then the conversation. The instructions, with no kind recorded (kind None), tell the
     interviewer: when what needs to be done fits only one of the four kinds (new_service,
-    api_change, bugfix, docs), record it at once with the set_task_kind tool without asking
+    api_change, bugfix, maintenance, docs), record it at once with the set_task_kind tool without asking
     the user, and say in its reply in that turn which kind it recorded and that the user
     can change it in the chat or with the selector in the session panel; when the task
     could reasonably be more than one kind (for example a new endpoint versus a pure fix),

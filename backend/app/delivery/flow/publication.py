@@ -55,6 +55,10 @@ class Publication(FlowBase):
         if components:
             # Both suites, the contract tests being none when the repository has none.
             skip = not self._components_passed(findings_open=True)
+        elif self.spec.kind == 'maintenance':
+            # The repository's contract tests, when it has any, and its checks stayed green.
+            skip = not (self._maintained_green(findings_open=True)
+                        and self._maintenance_proved())
         elif not skip and self.spec.kind in CHANGE_KINDS and (
                 self.progress.verification_error
                 or self.spec.kind == 'bugfix' and self.progress.baseline_status != 'reproduced'):
@@ -103,8 +107,9 @@ class Publication(FlowBase):
                 'architecture': self.spec.architecture,
                 'architecture_structure': self.spec.architecture_structure,
             })
-            if self.spec.brief:
-                # The repository's contract grows by what the change required of the service.
+            if self.spec.brief and self.spec.kind in CHANGE_KINDS:
+                # The repository's contract grows by what the change required of the service;
+                # a maintenance task requires nothing new of it.
                 contract = with_requirements(contract, self.spec.brief['requirements'],
                                              self.spec.brief['retired'])
             if self.spec.onboarding:

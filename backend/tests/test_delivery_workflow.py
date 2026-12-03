@@ -1631,6 +1631,108 @@ async def test_bugfix_ends_the_requirements_its_interview_retired(env, worker, r
     assert worker.contract["requirements_document"] == render_requirements_markdown(added, "A hotel.")
 
 
+async def maintained(env, worker, repository) -> tuple[Any, DeliveryProgress]:
+    """The outcome of delivering a finalized maintenance session."""
+    worker.kind = "maintenance"
+    return await fixed(env, repository)
+
+
+async def test_maintenance_keeps_the_repository_green_without_tests_of_its_own(
+        env, worker, repository_selection):
+    worker.checks_results = ['passed']
+    handle, state = await maintained(env, worker, repository_selection)
+    # Nothing new can fail before a change that keeps the service's behaviour: no routing,
+    # no tests of its own and no baseline, only its author.
+    assert FakeCodegenWorkflow.languages == [] and state.code is None
+    assert worker.stages == ['implementation']
+    assert state.routing_status == 'not_applicable' and state.routing is None
+    assert state.baseline_status == 'not_applicable' and state.tests is None
+    # The repository's own contract tests, as it holds them, run against the change,
+    # and then its checks.
+    assert worker.existing_runs == [(SNAPSHOT_DIR, [])]
+    assert worker.existing_services == [ORIGINAL[0]]
+    assert worker.checks_runs == ['passed']
+    assert state.verification['status'] == 'passed' and state.verification_error is None
+    # The author is told the task keeps the service's behaviour; so is the review, which
+    # has no contract tests of the delivery's own to read.
+    brief = {"requirements": (await handle.query(RequirementsWorkflow.get_state)).requirements,
+             "requirements_document": "# Brief", "retired": []}
+    assert state.implementation["context"] == {
+        "requirements": CONTRACT["requirements"], "api_design": API, "language": "java",
+        "requirements_document": CONTRACT["requirements_document"], "brief": brief,
+        "repository": repository_selection, "maintenance": True,
+    }
+    assert worker.reviewed[0]["maintenance"] is True
+    assert worker.reviewed[0]["contract_tests"] is False
+    # Its requirements are about the repository, not the service: they are neither
+    # numbered after the contract's nor added to it.
+    assert [item["id"] for item in brief["requirements"]] == ["FR-1"]
+    assert worker.contract["requirements"] == PUBLISHED
+    assert state.publication_status == 'completed' and worker.published_kind == "maintenance"
+    assert worker.published == [(handle.id, repository_selection["full_name"])]
+
+
+async def test_maintenance_that_breaks_the_repository_contract_tests_goes_back_to_its_author(
+        env, worker, repository_selection):
+    worker.repository_suite_results = ['failed', 'passed']
+    worker.checks_results = ['passed']
+    handle, state = await maintained(env, worker, repository_selection)
+    # They passed before the change, so the change is at fault: no diagnosis, and no
+    # test author to send them to.
+    assert [side for side, _ in worker.repairs] == ['implementation']
+    repair = worker.repairs[0][1]
+    assert "no author of this delivery may change" in repair['instructions']
+    assert repair['test_failures'][0]['name'] == 'lists'
+    assert [item['target'] for item in state.repairs] == ['implementation']
+    assert worker.existing_services == [ORIGINAL[0], REPAIRED[0]]
+    assert state.verification['status'] == 'passed'
+    assert state.publication_status == 'completed'
+
+
+async def test_maintenance_review_findings_go_to_its_one_author(env, worker, repository_selection):
+    worker.checks_results = ['passed']
+    worker.review_findings = [[{'summary': 'The added test asserts nothing.',
+                                'path': 'service/tests/test_rooms.py', 'target': 'tests',
+                                'reason': 'A weak test.'}], []]
+    handle, state = await maintained(env, worker, repository_selection)
+    assert [side for side, _ in worker.repairs] == ['implementation']
+    assert worker.repairs[0][1]['review']['findings'][0]['summary'] == (
+        'The added test asserts nothing.')
+    assert state.reviews[0]['findings'][0]['target'] == 'implementation'
+    assert 'tests' not in worker.stages
+    assert state.publication_status == 'completed'
+
+
+@pytest.mark.parametrize('repository_tests', [0, 3])
+async def test_maintenance_nothing_verified_is_not_pushed_and_its_author_is_retried(
+        env, worker, repository_tests, repository_selection):
+    # Checks that could not run: the contract tests, if any, cannot see a change to the
+    # repository's own tests, so nothing that could was seen green.
+    worker.repository_tests = repository_tests
+    worker.checks_results = ['error']
+    handle, state = await maintained(env, worker, repository_selection)
+    assert len(worker.existing_runs) == int(bool(repository_tests))
+    assert 'The change was not verified: its checks could not run' in state.verification_error
+    assert state.publication_status == 'skipped' and not worker.published
+
+    # There are no tests of its own to write again: its author makes the change again.
+    with pytest.raises(sessions.SessionBusy):
+        await requirements_service.retry_generation(handle.id, 'tests')
+    worker.checks_results = ['passed']
+    await requirements_service.retry_generation(handle.id, 'server')
+    state = await delivered(env, handle.id)
+    assert worker.stages == ['implementation', 'implementation']
+    assert state.verification_error is None and state.publication_status == 'completed'
+
+
+async def test_maintenance_of_a_repository_without_a_checks_script_rests_on_its_contract_tests(
+        env, worker, repository_selection):
+    worker.checks_results = ['missing']
+    handle, state = await maintained(env, worker, repository_selection)
+    assert state.verification['status'] == 'passed' and state.verification_error is None
+    assert state.publication_status == 'completed'
+
+
 @pytest.mark.parametrize("still_passing, not_run, refused", [
     ([], [], None),
     # A rewritten test that was not seen to fail as it was is not shown to be unsupported.

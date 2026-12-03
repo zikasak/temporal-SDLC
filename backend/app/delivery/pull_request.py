@@ -29,6 +29,9 @@ CHANGES = {
                    'contracts/ to the new design.'),
     'bugfix': ('Fixes the service and adds regression tests that fail against the service '
                'as the default branch holds it; the contract in contracts/ records the fix.'),
+    'maintenance': ("Maintains the repository without changing the service's API or "
+                    "behaviour; the repository's contract tests and checks still pass and "
+                    'the contract in contracts/ stays as it is.'),
     'docs': ('Changes the documentation only; the service, its tests and its contract stay '
              'as they are.'),
     'onboarding': ('Onboards the existing service: the contract in contracts/ drafted from '

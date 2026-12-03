@@ -84,7 +84,8 @@ from app.tools.document_write import summarize_tool_results
 COMMIT_SUBJECT = "Add generated service, contract tests and contract"
 # What the commit of a task that changes an existing service says instead.
 COMMIT_SUBJECTS = {"api_change": "Change the service's API, contract tests and contract",
-                   "bugfix": "Fix the service and add regression tests"}
+                   "bugfix": "Fix the service and add regression tests",
+                   "maintenance": "Maintain the repository without changing the service"}
 DOCUMENTATION_SUBJECT = "Change the documentation"
 ONBOARDING_SUBJECT = "Onboard the service: contract, contract tests and Dockerfile"
 ARCHITECTURE_SUBJECT = "Add the service's architecture to the contract"
@@ -539,7 +540,8 @@ async def publish_repository_from(
     read from the routing, replace `P/component-tests/` and `contracts/parts/P/components/`.
     Its contract tests replace the
     repository's only when an author of the change wrote them (`contract_tests`); otherwise
-    the repository's suite, which the change was verified to keep passing, stays.
+    the repository's suite, which the change was verified to keep passing, stays. So does
+    the suite of a maintenance task, which no author of it wrote.
 
     Reads the workspace's checkout, service, contract tests and, with `components`, its
     component tests; the contract written is `contract`."""
@@ -547,7 +549,8 @@ async def publish_repository_from(
     target, service, suite = workspace.checkout, workspace.service, workspace.suite
     # The unit tests too, when the service's author maintained them.
     service_files = await run_sync(published_files, registered, service)
-    contract_tests = components is None or bool(components.get('contract_tests'))
+    contract_tests = (bool(components.get('contract_tests')) if components is not None
+                      else kind != 'maintenance')
     sources = [target, service, *([suite] if contract_tests else [])]
     # Each part with routes: its component tests, where the suite has them and where the
     # repository keeps them, and its stubs, as the routing kept and the repository

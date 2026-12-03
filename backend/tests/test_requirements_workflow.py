@@ -17,13 +17,15 @@ from app.api_design.models import ApiDesignState
 from app.architecture.models import ArchitectureResult, ArchitectureState
 from app.conversations.models import ConversationMessage
 from app.requirements import service
-from app.requirements.models import RequirementsState
+from app.llm.questions import MAX_OPTIONS
+from app.requirements.models import CHANGE_KINDS, DIRECT_KINDS, RequirementsState
+from app.requirements.prompt import KIND_QUESTION, kind_selector_choice
 from app.temporal import sessions
 from app.temporal.sessions import InvalidForkPoint
 from app.temporal import workflows as session_workflows
 from app.temporal.workflows import RequirementsWorkflow
 from app.tasks import service as task_service
-from app.tasks.models import TaskFlowState
+from app.tasks.models import TaskFlowState, stages_for
 from app.temporal.execution_fields import FLOW_STATE_ATTRIBUTE
 from app.tasks.workflows import TaskWorkflow
 from tests.pipeline import abandoned
@@ -713,3 +715,12 @@ async def test_turns_continue_the_saved_provider_conversation(monkeypatch, conve
                for message in request)
     assert isinstance(request[-1], HumanMessage)
     assert request[-1].content.startswith("Meeting rooms")
+
+
+def test_maintenance_is_delivered_straight_after_its_review_without_joining_the_contract():
+    assert stages_for("maintenance") == ("requirements", "review", "delivery")
+    assert kind_selector_choice(
+        "Set the task kind to maintenance (Maintenance: tests, refactoring, CI or "
+        "dependencies).") == "maintenance"
+    assert "maintenance" in DIRECT_KINDS and "maintenance" not in CHANGE_KINDS
+    assert len(KIND_QUESTION["options"]) <= MAX_OPTIONS
