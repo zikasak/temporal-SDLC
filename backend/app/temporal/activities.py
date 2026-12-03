@@ -961,12 +961,18 @@ async def send_llm_message(
         activity.logger.warning("Could not load remembered passages", exc_info=True)
         remembered = []
     repository_files = await run_sync(_repository_tools, session_id) if repository else []
-    # Skills and AGENTS.md reach chats that work in a chosen repository.
-    skills = await _skills('chat', session_id) if repository else AgentSkills()
+    # The global skills selected for Chat reach every chat; local skills and AGENTS.md
+    # only those that work in a chosen repository.
+    if repository:
+        skills = await _skills('chat', session_id)
+    elif activity.in_activity():
+        skills = await agent_skills(None, 'chat')
+    else:
+        skills = AgentSkills()
     prompt, document_ids = model_messages(
         messages, generated_documents, inline_texts, remembered,
-        repository_tools.chat_guidance(repository, bool(repository_files)) + skills.guidance
-        if repository else "",
+        (repository_tools.chat_guidance(repository, bool(repository_files))
+         if repository else "") + skills.guidance,
     )
     activity.logger.info(
         "LLM request for session %s: %d messages, %d attachments (%d inline), "
