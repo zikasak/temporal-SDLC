@@ -32,12 +32,29 @@ from app.test_generation.components import runner_context  # noqa: E402
 TESTS_DIR = 'browser-tests'
 
 
+def untracked(suite: Path, viewports: dict) -> list[str]:
+    """Tests the runner would leave out without failing: one without a viewport tag, or
+    tagged only with viewports the page contract lacks, runs in no Playwright project."""
+    errors = [f'{item} (not run)' for item in BROWSER_SUITE.untracked_tests(suite)]
+    for case in sorted(BROWSER_SUITE.test_cases(suite)):
+        viewport = BROWSER_SUITE.viewport_of(case)
+        if viewport not in viewports:
+            errors.append(f'{case}: tagged with viewport {viewport}, which viewports.json '
+                          'does not have (not run)')
+    return errors
+
+
 async def run_tests(part: str, contract: Path, operations: list, work: Path) -> list[str]:
-    """Run the part's browser tests in their trusted runner: the failures, by test."""
+    """Run the part's browser tests in their trusted runner: the failures, by test, and
+    every test the runner left out of its report."""
     suite = work / 'suite'
     shutil.copytree(ROOT / part / TESTS_DIR, suite,
                     ignore=shutil.ignore_patterns('node_modules', 'reports', 'test-results',
                                                   *BROWSER_SUITE.runner))
+    viewports = json.loads((contract / 'viewports.json').read_text())
+    errors = untracked(suite, viewports)
+    expected = {case for case in BROWSER_SUITE.test_cases(suite)
+                if BROWSER_SUITE.viewport_of(case) in viewports}
     context = work / 'context'
     runner_context(BROWSER_SUITE, ROOT, suite, context)
     shutil.copytree(contract, context / 'contract')
@@ -59,8 +76,9 @@ async def run_tests(part: str, contract: Path, operations: list, work: Path) -> 
     finally:
         await docker_agents.docker('rm', '-f', name, timeout=60)
         await docker_agents.docker('image', 'rm', '-f', image, timeout=60)
-    failures, passed = [], 0
+    failures, passed, reported = errors, 0, set()
     for case in ElementTree.parse(report).getroot().iter('testcase'):
+        reported.add(BROWSER_SUITE.case_id(case.get('classname', ''), case.get('name', '')))
         failure = case.find('failure')
         if failure is None:
             passed += 1
@@ -68,7 +86,9 @@ async def run_tests(part: str, contract: Path, operations: list, work: Path) -> 
         message = (failure.get('message') or '').strip().splitlines()
         failures.append(f'{case.get("classname")} > {case.get("name")}: '
                         f'{message[0] if message else "failed"}')
-    print(f'{part}: {passed} browser tests passed, {len(failures)} failed')
+    failures += [f'{case}: missing from the report (not run)'
+                 for case in sorted(expected - reported)]
+    print(f'{part}: {passed} browser tests passed, {len(failures)} failed or not run')
     if status != 0 and not failures:
         failures.append(f'the browser test runner exited with {status}')
     return failures
