@@ -27,8 +27,9 @@ service that already has accounts, supply the first user's credentials as
 `CONTRACT_TESTS_ADMIN_LOGIN` and `CONTRACT_TESTS_ADMIN_PASSWORD`.
 
 The API allows 10 sign-in and registration attempts per client address per minute by
-default. The modules before `tests/test_zy_session_renewal.py` make about 10 (one is the
-non-administrator account of `tests/test_openai_endpoint.py`, one replaces the
+default. The modules before `tests/test_zy_session_renewal.py` make about 11 (one is the
+non-administrator account of `tests/test_openai_endpoint.py`, one the non-administrator
+account of `tests/test_skills.py`, one replaces the
 administrator's session after `test_logout_while_signed_in_clears_the_cookie` signs it
 out, one is the session of the grace period test, started before the first test).
 `tests/test_zy_session_renewal.py` starts about 9 sessions of its own. Sign-ins
@@ -362,3 +363,42 @@ status code.
   and similar) only inspect executions when Temporal answers; they are kept unchanged, because
   without Temporal they observe nothing but the documented 503. Only the part of the suite that
   asserted the removed `onboarding_id` filter's 422 was replaced.
+
+## Global skills and the AGENTS.md size limit (FR-281 to FR-294, NFR-16, NFR-17, TR-17, TR-18)
+
+`tests/test_skills.py` covers `GET/POST /skills` and `PUT/PATCH/DELETE /skills/{skill_id}`
+end to end, because they need only the service and its storage: upload as a single SKILL.md
+and as a .zip, the returned `GlobalSkill` and its listing, upload without stages (empty
+list), ordering by name, 409 for a duplicate name, 422 with a detail and nothing saved for
+each invalid upload (no SKILL.md, frontmatter without name or description, unreadable zip,
+`../` or absolute paths, unknown workflow type, no file), 413 over 5 MB, stage changes
+(including an empty list, unknown types and malformed bodies), replacement (same ID, old
+files removed, rename, 409 on another skill's name, 422/413 keep the skill), deletion,
+404 for unknown IDs, 401 without sign-in, and that a non-administrator sees the list but
+gets 403 on every change. Every skill a test creates has a unique name and is deleted
+afterwards. The tests create a non-administrator account (accounts can't be deleted).
+
+`tests/test_settings_agents_md.py` covers `agent.agents_md_chars` of `/settings`: present
+and non-negative, 422 (nothing saved) for negative or non-integer values, and, when a save
+answers 200, that a value persists, stays when omitted (inside `agent` or with no `agent`),
+and that 0 is accepted. The original value is restored afterwards. Like the other settings
+tests, a save answering the documented 503 leaves nothing to observe.
+
+Not testable over HTTP, so not tested: local skills in `.agents/skills` (FR-281, FR-289,
+FR-293), the skill tools and system message (FR-283, FR-284, FR-286, NFR-17 truncation),
+that scripts are never executed (FR-285), documentation (TR-18) and web client behaviour.
+
+Contract readings:
+
+- The upload operations declare `application/json` as request content type, but the
+  operation and the `GlobalSkillUpload` schema describe multipart form data (`file` part,
+  one `workflow_types` field per stage), and 415 is documented. The suite sends multipart.
+- A .zip "of the skill folder" is sent with SKILL.md and the other files at the archive
+  root; `files` is expected to hold those paths relative to the folder (`SKILL.md`,
+  `scripts/format.sh`).
+- An archive entry with an absolute path (`/etc/outside.md`) is read as a path outside the
+  skill folder (422), like `../outside.md`.
+- Unknown skill IDs are an arbitrary string (`skill-` and 32 zeros); the format of
+  `skill_id` is not specified.
+- The order of 403 and input validation for non-administrators is not stated, so their
+  requests are otherwise valid.
