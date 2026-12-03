@@ -1,6 +1,7 @@
 // Trusted conformance check of a page contract: opens each page of pages.json at each
-// viewport of viewports.json in headless Chromium, against the part's built web client,
-// with every API call answered from the contract's fixtures, and fails when a declared
+// viewport of viewports.json (or of the page's own `viewports`) in headless Chromium,
+// against the part's built web client, with every API call answered from the contract's
+// fixtures, and fails when a declared
 // element cannot be found once the page is idle, when an element the change is to add is
 // there already, or when the page calls an operation the contract does not declare or
 // cannot answer.
@@ -214,7 +215,11 @@ try {
       deviceScaleFactor: viewport.scale ?? 1, hasTouch: touch, isMobile: touch,
       reducedMotion: 'reduce', serviceWorkers: 'block', locale: 'en-US', timezoneId: 'UTC',
     });
-    for (const item of pages.pages || []) await check(context, base, item, name, touch);
+    for (const item of pages.pages || []) {
+      // A page with `viewports` is shown only at those, such as a narrow window's button.
+      if (Array.isArray(item.viewports) && !item.viewports.includes(name)) continue;
+      await check(context, base, item, name, touch);
+    }
     await context.close();
   }
 } finally {

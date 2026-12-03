@@ -205,6 +205,11 @@ def _pages(**changes) -> dict:
     (contract_files(pages=_pages(elements=[{'role': 'button', 'testid': 'x'}])),
      'neither'),
     (contract_files(pages={**PAGES, 'pages': PAGES['pages'] * 2}), 'declares page /rooms/1 twice'),
+    # The viewports a page is shown at.
+    (contract_files(pages=_pages(viewports=[])), 'are not a list of 1 to 8 distinct'),
+    (contract_files(pages=_pages(viewports=['narrow', 'narrow'])), 'distinct viewport names'),
+    (contract_files(pages=_pages(viewports=['tablet'])),
+     'Page /rooms/1 names viewports viewports.json does not have: tablet'),
     # Viewports.
     (contract_files(viewports={'Desktop': VIEWPORTS['desktop']}), 'is not lowercase words'),
     (contract_files(viewports={'tiny': {'width': 200, 'height': 800, 'input': 'mouse'}}),
@@ -225,6 +230,23 @@ def test_an_unusable_page_contract_is_refused(tmp_path, files, error):
         read_page_contract(tmp_path / 'browser', tmp_path / 'none', DOCUMENT)
 
 
+@pytest.mark.parametrize('viewports, error', [
+    (['narrow'], None),
+    (['narrow', 'desktop'], None),
+    (None, None),
+    (['desktop'], 'Page /rooms/1 lost published viewports'),
+])
+def test_a_published_page_is_shown_at_more_viewports_never_at_fewer(tmp_path, viewports,
+                                                                     error):
+    write(tmp_path / 'published', contract_files(pages=_pages(viewports=['narrow'])))
+    write(tmp_path / 'browser', contract_files(pages=_pages(viewports=viewports)))
+    if error is None:
+        read_page_contract(tmp_path / 'browser', tmp_path / 'published', DOCUMENT)
+    else:
+        with pytest.raises(PageContractError, match=re.escape(error)):
+            read_page_contract(tmp_path / 'browser', tmp_path / 'published', DOCUMENT)
+
+
 @pytest.mark.parametrize('files, error', [
     (contract_files(), None),
     # Extended: a new page, element, fixture and viewport.
@@ -237,6 +259,9 @@ def test_an_unusable_page_contract_is_refused(tmp_path, files, error):
         fixtures={**FIXTURES, 'getMe.admin.json': {'status': 200, 'body': {'login': 'root'}}}),
      None),
     (contract_files(pages=_pages(elements=[])), 'Page /rooms/1 lost published elements'),
+    # A page shown at every viewport may not be restricted to some.
+    (contract_files(pages=_pages(viewports=['desktop'])),
+     'Page /rooms/1 lost published viewports'),
     (contract_files(pages={**PAGES, 'pages': [{'entry': '/', 'operations': ['getMe']}]}),
      'The published page /rooms/1 was removed'),
     (contract_files(pages=_pages(actions=[])), 'The published action reveal'),
@@ -272,6 +297,24 @@ def test_each_browser_route_uses_what_its_page_contract_declares(tmp_path, page,
     write(tmp_path / 'browser', contract_files())
     contract = read_page_contract(tmp_path / 'browser', tmp_path / 'none', DOCUMENT)
     contract['published_viewports'] = published
+    routes = {'FR-171': {'route': 'browser', 'reason': 'r', 'page': page}}
+    if error is None:
+        check_page_routes(routes, contract)
+    else:
+        with pytest.raises(PageContractError, match=re.escape(error)):
+            check_page_routes(routes, contract)
+
+
+@pytest.mark.parametrize('page, error', [
+    ({**PAGE, 'viewports': ['narrow']}, None),
+    (PAGE, 'names viewports page /rooms/1 is not shown at: desktop'),
+])
+def test_a_route_runs_only_at_viewports_its_page_is_shown_at(tmp_path, page, error):
+    """A button only a narrow window has is declared on a page restricted to it, and no
+    route tests it at a wider one."""
+    write(tmp_path / 'browser', contract_files(pages=_pages(viewports=['narrow'])))
+    contract = read_page_contract(tmp_path / 'browser', tmp_path / 'none', DOCUMENT)
+    contract['published_viewports'] = ['desktop']
     routes = {'FR-171': {'route': 'browser', 'reason': 'r', 'page': page}}
     if error is None:
         check_page_routes(routes, contract)

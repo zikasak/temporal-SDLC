@@ -889,6 +889,12 @@ def test_the_router_is_told_while_it_runs_of_elements_its_page_contract_does_not
     (browser / 'pages.json').write_text(json.dumps({'pages': [{**page, 'entry': '/'}]}))
     with pytest.raises(RuntimeError, match='is not in parts/frontend/browser/pages.json'):
         agent.validate_completion(tmp_path)
+    # A page shown only at other viewports, such as a desktop window's.
+    (browser / 'pages.json').write_text(json.dumps({'pages': [{**page,
+                                                                'viewports': ['desktop']}]}))
+    with pytest.raises(RuntimeError, match='is not shown at: phone; the page lists only desktop'):
+        agent.validate_completion(tmp_path)
+    (browser / 'pages.json').write_text(json.dumps({'pages': [page]}))
 
     # A page the routes never open, declaring a toggle the change adds: the host would
     # look for it in today's client. Its published elements need no route.

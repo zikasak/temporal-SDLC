@@ -30,14 +30,21 @@ change or remove one that is published. The test author sees only this contract,
 the client's code, and tests the page as a user would, through the elements it declares.
 - pages.json: {"api_prefix": "/api", "pages": [{"entry": "/…", "operations": ["…"],
   "elements": [ELEMENT, …], "actions": [{"target": ELEMENT, "input": "reveal" | "hover" |
-  "tap" | "click" | "focus", "shows": [ELEMENT, …], "operations": ["…"]}]}]}.
+  "tap" | "click" | "focus", "shows": [ELEMENT, …], "operations": ["…"]}],
+  "viewports": ["…"]}]}.
   `api_prefix` is the path below which the client calls the API (as its dev server's
   proxy or its fetch calls show), "" when it calls the API's paths as they are. `entry` is
   the path within the client the page opens, starting with "/". `operations` are the
   `operationId`s of contracts/openapi.yaml the page calls when it loads, and an action's
   those it calls after it. `elements` are those present once the page is idle after
   loading; an action's `shows` those present after it (such as a popup shown on hover),
-  `reveal` meaning hover with a mouse and tap on a touch screen. An ELEMENT is
+  `reveal` meaning hover with a mouse and tap on a touch screen. A page is checked at
+  every viewport of viewports.json, unless it lists the only `viewports` it is shown at:
+  an element the client shows only at some window sizes (such as a button that only a
+  narrow window has, per a @media rule or a matchMedia query) goes in a page of its own
+  with those `viewports`, never in a page shown at every viewport. A published page
+  without `viewports` may not get them (declare a new page, with an entry of its own,
+  instead); one with them may gain names or drop the list, never lose a name. An ELEMENT is
   {"role": "<ARIA role>", "name": "<accessible name>"} (the name optional) or
   {"testid": "<data-testid>"}: how a test finds it.
 - fixtures/<operationId>.json, and fixtures/<operationId>.<case>.json for other cases of
@@ -55,6 +62,7 @@ the client's code, and tests the page as a user would, through the elements it d
   other side only as a guard when the fix could move the bug there. Common sizes are
   1280×800 with a mouse, 390×844 and 768×1024 with touch. Every viewport must be named by
   some route, and a published viewport may not change: a different size is a new name.
+- A route's `page.viewports` must be viewports its page is shown at.
 - A route's `page.roles` are elements of the page, from `elements` or an action's
   `shows`, that its test finds. An element the client lacks yet, such as a role or a
   data-testid on an element that already exists, goes in `page.added` as well: the change
