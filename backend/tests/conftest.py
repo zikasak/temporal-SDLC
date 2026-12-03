@@ -328,6 +328,24 @@ def requirements_store(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def global_skills(monkeypatch):
+    """The global skills, without PostgreSQL: none is uploaded, so agents get only the
+    local skills of their repository. A test of the skills replaces these itself."""
+    from app.skills import storage
+
+    async def nothing(*args, **kwargs):
+        return None
+
+    async def none_found(*args, **kwargs):
+        return []
+
+    monkeypatch.setattr(storage, "ensure_schema", nothing)
+    for name in ("skills_for", "list_skills"):
+        monkeypatch.setattr(storage, name, none_found)
+    return storage
+
+
+@pytest.fixture(autouse=True)
 def mention_history(monkeypatch):
     """Each delivery's mentions, oldest first, in memory instead of PostgreSQL: keyed by
     session, then by (comment type, comment id), holding (mention, recorded_by)."""

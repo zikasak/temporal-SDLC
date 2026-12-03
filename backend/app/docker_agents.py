@@ -939,6 +939,23 @@ async def write_requirements_snapshot(workspace: Path) -> bool:
     return True
 
 
+async def write_skills_snapshot(workspace: Path, role: str, session_id: str) -> None:
+    """Write the skills available to the stage (the session checkout's local skills and
+    the global skills of the stage's workflow type) and the size-limited root AGENTS.md
+    into the agent's workspace, for its skill tools and system message."""
+    from app.config import GENERATED_CODE_DIR
+    from app.github.checkout import CHECKOUT_DIR
+    from app.skills import service as skills
+    from app.skills.files import SNAPSHOT_DIR
+    try:
+        checkout = GENERATED_CODE_DIR / session_id / CHECKOUT_DIR
+        await skills.write_snapshot(workspace, checkout, role)
+    except Exception as exc:  # noqa: BLE001 - the agent then runs without skills
+        logger.warning('Skills unavailable to the %s agent (session=%s): %s',
+                       role, session_id, exc)
+        await run_sync(shutil.rmtree, workspace / SNAPSHOT_DIR, ignore_errors=True)
+
+
 async def run_agent(role: str, session_id: str, workspace: Path,
                     output: Path, output_name: str, log_path: Path, *,
                     image_build: AgentImageBuild, paused: Path) -> None:
@@ -953,6 +970,7 @@ async def run_agent(role: str, session_id: str, workspace: Path,
     # The snapshot travels as input alongside the workspace, never as host selector env vars.
     await run_sync((workspace / SETTINGS_FILENAME).write_text, settings.model_dump_json())
     await write_requirements_snapshot(workspace)
+    await write_skills_snapshot(workspace, role, session_id)
     try:
         openai = await openai_environment(settings)
         adapter_args = [*(await run_sync(pi_container_args, settings)),

@@ -33,6 +33,7 @@ from app.tools import api_design as api_design_tools
 from app.tools import architecture as architecture_tools
 from app.tools import questions as question_tools
 from app.tools import repository as repository_tools
+from app.skills.service import agent_skills
 from app.tools import requirements as requirements_tools
 from app.llm.limits import AGENT_RECURSION_LIMIT
 from app.tracing import langchain_config
@@ -114,8 +115,11 @@ async def onboarding_turn(state: OnboardingState) -> dict[str, Any]:
                   if await run_sync(root.is_dir) else [])
     if not repository:
         raise ApplicationError("The repository checkout is unavailable.")
+    # Onboarding drafts with the API design's model, and so with that stage's skills.
+    skills = await agent_skills(root, 'api_design')
     if state.architecture_only:
-        return await _architecture_turn(state, root, repository)
+        return await _architecture_turn(state, root, [*repository, *skills.tools],
+                                        skills.guidance)
     requirements = requirements_tools.RequirementsContext.from_list(state.requirements)
     api = api_design_tools.ApiDesignContext.from_model(state.api, None, state.language)
     # Endpoints link to the requirements as recorded so far in this same turn.
@@ -132,14 +136,14 @@ async def onboarding_turn(state: OnboardingState) -> dict[str, Any]:
                if item.name not in UNUSED_TOOLS),
              *api_design_tools.build(api), *architecture_tools.build(architecture),
              *question_tools.build(asked), *repository,
-             *requirements_read_tools.build(task_flow_id)]
+             *requirements_read_tools.build(task_flow_id), *skills.tools]
     started = time.perf_counter()
     try:
         model = await get_model('api_design')
         graph = get_message_graph(tools, until=lambda: bool(asked.questions), model=model)
         async with native_session(model, _conversation("onboarding")):
             reply = await interview(
-                graph, turn_messages(state, repository_tools.GUIDANCE),
+                graph, turn_messages(state, repository_tools.GUIDANCE + skills.guidance),
                 langchain_config(recursion_limit=AGENT_RECURSION_LIMIT,
                                  run_name='onboarding-with-tools'),
                 lambda: bool(asked.questions))
@@ -191,10 +195,12 @@ async def revise_onboarding_architecture(
         contract = {}
     current = normalize_structure(structure) if structure else None
     architecture = architecture_tools.ArchitectureContext(current)
+    skills = await agent_skills(root, 'api_design')
     tools = [*architecture_tools.build(architecture), *repository,
-             *requirements_read_tools.build(await requirements_store.activity_task_flow())]
+             *requirements_read_tools.build(await requirements_store.activity_task_flow()),
+             *skills.tools]
     guidance = (
-        f"{ARCHITECTURE_FIX_GUIDANCE}"
+        f"{ARCHITECTURE_FIX_GUIDANCE}{skills.guidance}"
         f"\n\nExisting requirements: "
         f"{json.dumps(contract.get('requirements', []), ensure_ascii=False)}"
         f"\nExisting API: {json.dumps(contract.get('api', {}), ensure_ascii=False)}"
@@ -235,7 +241,7 @@ async def revise_onboarding_architecture(
 
 
 async def _architecture_turn(state: OnboardingState, root: Path,
-                             repository: list) -> dict[str, Any]:
+                             repository: list, skills_guidance: str = "") -> dict[str, Any]:
     """Draft only the architecture from the code, checked against the existing contract,
     or answer the user's last message about it."""
     try:
@@ -255,7 +261,8 @@ async def _architecture_turn(state: OnboardingState, root: Path,
         graph = get_message_graph(tools, until=lambda: bool(asked.questions), model=model)
         async with native_session(model, _conversation("onboarding-architecture")):
             reply = await interview(
-                graph, turn_messages(state, repository_tools.GUIDANCE, contract=contract),
+                graph, turn_messages(state, repository_tools.GUIDANCE + skills_guidance,
+                                     contract=contract),
                 langchain_config(recursion_limit=AGENT_RECURSION_LIMIT,
                                  run_name='onboarding-architecture-with-tools'),
                 lambda: bool(asked.questions))

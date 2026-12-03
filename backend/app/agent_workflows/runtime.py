@@ -27,6 +27,11 @@ from app.asyncio_utils import async_context, run_sync
 from app.llm.factory import create_adapter
 from app.llm.limits import LIMIT_FILENAME, PROVIDER_LIMIT_EXIT, is_limit_error, limit_report
 from app.settings.models import ModelSettings, SETTINGS_FILENAME
+# The stage's skills and AGENTS.md, which the sandbox worker copies into the workspace.
+from app.skills.files import (
+    build_tools as build_skill_tools, guidance as skills_guidance,
+    read_snapshot as read_skills_snapshot,
+)
 from app.llm.questions import (
     ASK_USER, DESCRIPTION, AskUserInput, answers_result, asks_directly, normalize_questions,
 )
@@ -820,8 +825,10 @@ async def _run_native(profile: AgentProfile, provider, agent: str,
 
     # Kept across a pause or a stop, as the run's own state.
     working: list[str] = list(state.get('working', [])) if state else []
+    skills, agents_md = await run_sync(read_skills_snapshot, directory)
     tools = [*(await run_sync(workspace_tools, profile.root, profile.contracts, profile.build_dirs)),
              *(await run_sync(requirements_tools, directory)),
+             *build_skill_tools(skills),
              StructuredTool.from_function(ask_user, name=ASK_USER, description=DESCRIPTION,
                                           args_schema=AskUserInput),
              *([note_tool(working)] if profile.working_notes else [])]
@@ -834,7 +841,7 @@ async def _run_native(profile: AgentProfile, provider, agent: str,
     provider.cwd = profile.root
     provider.config_dir = directory / f'.{agent}-native'
     provider.resume = state['session_id'] if state else None
-    head = [SystemMessage(profile.prompt + ASK_GUIDANCE)]
+    head = [SystemMessage(profile.prompt + skills_guidance(skills, agents_md) + ASK_GUIDANCE)]
     if state and state.get('pending') is None:
         # Stopped by the provider's limits: the native session goes on where it stopped.
         await run_sync(state_file.unlink)
@@ -941,8 +948,10 @@ async def _run_with_provider(profile: AgentProfile, provider, compaction_tokens:
     custom adapter), compacting its history into a checkpoint once `compaction_tokens`
     are in use; 0 never compacts."""
     working: list[str] = []
+    skills, agents_md = await run_sync(read_skills_snapshot, profile.root.parent)
     tools = [*(await run_sync(workspace_tools, profile.root, profile.contracts, profile.build_dirs)),
              *(await run_sync(requirements_tools, profile.root.parent)),
+             *build_skill_tools(skills),
              ask_user_tool(), *([note_tool(working)] if profile.working_notes else [])]
     by_name = {item.name: item for item in tools}
     model = provider.bind_tools(tools)
@@ -961,7 +970,8 @@ async def _run_with_provider(profile: AgentProfile, provider, compaction_tokens:
         working += resumed.get('working', [])
         print('Resumed where the run stopped', flush=True)
     # The instructions and authoritative inputs are never compacted.
-    head = [SystemMessage(content=profile.prompt + ASK_GUIDANCE + TURN_BUDGET.format(turns=turns)),
+    head = [SystemMessage(content=profile.prompt + skills_guidance(skills, agents_md)
+                          + ASK_GUIDANCE + TURN_BUDGET.format(turns=turns)),
             *(HumanMessage(content=text) for text in profile.initial_messages)]
     schemas = len(json.dumps([convert_to_openai_tool(item) for item in tools])) // TOKEN_CHARS
     fixed = schemas + sum(_tokens(message) for message in head)

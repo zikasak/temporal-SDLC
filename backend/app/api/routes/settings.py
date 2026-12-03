@@ -146,6 +146,12 @@ async def update_settings(body: Any = Body(...), user: dict = Depends(require_us
             update = SettingsUpdate.model_validate(body)
         except ValidationError as exc:
             raise _validation_error(exc) from None
+        if (update.agent is not None and isinstance(body.get('agent'), dict)
+                and 'agents_md_chars' not in body['agent']):
+            # Omitted, the saved AGENTS.md size limit stays as it is.
+            saved_agent = await storage.get_agent_settings()
+            update.agent = update.agent.model_copy(
+                update={'agents_md_chars': saved_agent.agents_md_chars})
         settings = WorkflowSettings(workflows=update.workflows)
         stored = await endpoints.get_stored_endpoint()
         saved = (await storage.get_settings()).workflows

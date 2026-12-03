@@ -22,6 +22,9 @@
 !app/settings/
 !app/settings/__init__.py
 !app/settings/models.py
+!app/skills/
+!app/skills/__init__.py
+!app/skills/files.py
 !app/implementation/
 !app/implementation/agent.py
 !app/test_generation/
