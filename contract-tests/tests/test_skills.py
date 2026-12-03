@@ -251,7 +251,9 @@ def test_upload_larger_than_5_mb_is_rejected_and_nothing_is_saved(admin):
 
 
 def test_upload_needs_a_file(admin):
-    response = admin.post("/skills", data={"workflow_types": ["chat"]})
+    # A multipart/form-data body with only a non-file part: the `file` part is missing.
+    response = admin.post("/skills", files={"workflow_types": (None, "chat")})
+    assert response.request.headers["content-type"].startswith("multipart/form-data")
     assert response.status_code == 422, response.text
     assert_detail(response)
 
