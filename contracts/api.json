@@ -2132,7 +2132,7 @@
       "tag": "requirements"
     },
     {
-      "description": "The adapter, model, thinking level and compaction threshold of every LLM workflow type, including the requirements_review entry used by the requirements reviewer of tasks and onboardings, the agent settings, with labels and the selectable models of each provider and their context windows where reported, and the openai_endpoint section shaped by role: base URL, display name and whether an API key is set for the administrator, only the display name for anyone else. The openai adapter is offered in providers only while an endpoint base URL is saved. 503 when a saved key cannot be read without a valid SETTINGS_ENCRYPTION_KEY.",
+      "description": "The adapter, model, thinking level and compaction threshold of every LLM workflow type, including the requirements_review entry used by the requirements reviewer of tasks and onboardings, the agent settings (including the AGENTS.md size limit agents_md_chars), with labels and the selectable models of each provider and their context windows where reported, and the openai_endpoint section shaped by role: base URL, display name and whether an API key is set for the administrator, only the display name for anyone else. The openai adapter is offered in providers only while an endpoint base URL is saved. 503 when a saved key cannot be read without a valid SETTINGS_ENCRYPTION_KEY.",
       "error_statuses": [
         401,
         503
@@ -2149,7 +2149,8 @@
         "FR-179",
         "FR-183",
         "FR-184",
-        "NFR-8"
+        "NFR-8",
+        "FR-291"
       ],
       "response_array": false,
       "response_schema": "SettingsView",
@@ -2158,7 +2159,7 @@
       "tag": "settings"
     },
     {
-      "description": "Replaces the settings of every LLM workflow type; the body must include requirements_review too (422 otherwise). 422 when a selected model or thinking level is no longer offered, including openai while no endpoint is saved. 422 when a compaction_tokens of a workflow type that is not claude exceeds the context window its provider reports for the selected model. The optional agent section replaces the agent settings; without it they stay unchanged. The optional openai_endpoint section is administrator only: 403 for any other user whose body contains it (also when null), while a body without it saves their workflow settings and leaves the endpoint unchanged. openai_endpoint.base_url must be an http or https URL of at most 2048 characters and display_name at most 100 characters after trimming (422 otherwise). Saving the endpoint with a changed base URL or API key first sends GET {base URL}/models with the new key, or the stored one when api_key is omitted or null, waiting at most 10 seconds; when it does not answer successfully, 422 with a detail giving the HTTP status it answered or the connection error (never the key); 422 also when the base URL changed and no new key was given. A change of the display name alone saves without a check. An empty api_key saves the endpoint without a key. openai_endpoint null removes the endpoint; while any workflow type's saved adapter is openai it answers 409 with an OpenAIEndpointRemovalConflict body (a detail naming those workflow types plus their workflow_types list) and clears nothing; it succeeds without change when no endpoint is saved. The endpoint and the workflow settings are saved in one transaction: any error saves nothing. 503 when a provider's models cannot be listed or SETTINGS_ENCRYPTION_KEY is missing. The response has the same shape as GET /settings (SettingsView, with its openai_endpoint section shaped by the caller's role), never the API key; its workflows field holds the saved workflow settings as before.",
+      "description": "Replaces the settings of every LLM workflow type; the body must include requirements_review too (422 otherwise). 422 when a selected model or thinking level is no longer offered, including openai while no endpoint is saved. 422 when a compaction_tokens of a workflow type that is not claude exceeds the context window its provider reports for the selected model. The optional agent section replaces the agent settings; without it they stay unchanged. Within it, agents_md_chars (the AGENTS.md size limit, 0 for unlimited) is optional: omitted, the saved limit stays unchanged; a negative value answers 422 and saves nothing. The optional openai_endpoint section is administrator only: 403 for any other user whose body contains it (also when null), while a body without it saves their workflow settings and leaves the endpoint unchanged. openai_endpoint.base_url must be an http or https URL of at most 2048 characters and display_name at most 100 characters after trimming (422 otherwise). Saving the endpoint with a changed base URL or API key first sends GET {base URL}/models with the new key, or the stored one when api_key is omitted or null, waiting at most 10 seconds; when it does not answer successfully, 422 with a detail giving the HTTP status it answered or the connection error (never the key); 422 also when the base URL changed and no new key was given. A change of the display name alone saves without a check. An empty api_key saves the endpoint without a key. openai_endpoint null removes the endpoint; while any workflow type's saved adapter is openai it answers 409 with an OpenAIEndpointRemovalConflict body (a detail naming those workflow types plus their workflow_types list) and clears nothing; it succeeds without change when no endpoint is saved. The endpoint and the workflow settings are saved in one transaction: any error saves nothing. 503 when a provider's models cannot be listed or SETTINGS_ENCRYPTION_KEY is missing. The response has the same shape as GET /settings (SettingsView, with its openai_endpoint section shaped by the caller's role), never the API key; its workflows field holds the saved workflow settings as before.",
       "error_statuses": [
         401,
         403,
@@ -2180,13 +2181,140 @@
         "FR-183",
         "FR-184",
         "NFR-8",
-        "TR-7"
+        "TR-7",
+        "FR-291"
       ],
       "response_array": false,
       "response_schema": "SettingsView",
       "response_status": 200,
       "summary": "Save the model settings",
       "tag": "settings"
+    },
+    {
+      "description": "Every global skill with its selected stages, ordered by name, for every signed-in user (read-only for anyone but the administrator). Local skills in a repository's .agents/skills are not listed here.",
+      "error_statuses": [
+        401,
+        503
+      ],
+      "method": "GET",
+      "parameters": [],
+      "path": "/skills",
+      "request_schema": null,
+      "requirement_ids": [
+        "FR-282",
+        "FR-290",
+        "FR-294",
+        "TR-17"
+      ],
+      "response_array": true,
+      "response_schema": "GlobalSkill",
+      "response_status": 200,
+      "summary": "List global skills",
+      "tag": "skills"
+    },
+    {
+      "description": "Administrator only (403 otherwise). Multipart form data with a .zip of the skill folder or a single SKILL.md and the stages it applies to. 422 with a detail, saving nothing, when there is no SKILL.md, its frontmatter lacks a name or description, the file is not a readable .zip or SKILL.md, the archive holds paths outside the skill folder, or a workflow type is unknown. 413 when the upload is larger than 5 MB, saving nothing. 409 when a global skill with the same name already exists (replace it through PUT /skills/{skill_id}).",
+      "error_statuses": [
+        401,
+        403,
+        409,
+        413,
+        415,
+        422,
+        503
+      ],
+      "method": "POST",
+      "parameters": [],
+      "path": "/skills",
+      "request_schema": "GlobalSkillUpload",
+      "requirement_ids": [
+        "FR-282",
+        "FR-287",
+        "FR-288",
+        "FR-292",
+        "NFR-16",
+        "TR-17"
+      ],
+      "response_array": false,
+      "response_schema": "GlobalSkill",
+      "response_status": 201,
+      "summary": "Upload a global skill",
+      "tag": "skills"
+    },
+    {
+      "description": "Administrator only (403 otherwise). Replaces the chosen skill's files and stages with a new upload, with the same validation and 5 MB limit as POST /skills, in one transaction; the previous files are removed. When the upload's name differs, the skill takes the new name; 409, saving nothing, when another global skill already has it. 404 for an unknown skill.",
+      "error_statuses": [
+        401,
+        403,
+        404,
+        409,
+        413,
+        415,
+        422,
+        503
+      ],
+      "method": "PUT",
+      "parameters": [],
+      "path": "/skills/{skill_id}",
+      "request_schema": "GlobalSkillUpload",
+      "requirement_ids": [
+        "FR-288",
+        "FR-290",
+        "FR-292",
+        "NFR-16",
+        "TR-17"
+      ],
+      "response_array": false,
+      "response_schema": "GlobalSkill",
+      "response_status": 200,
+      "summary": "Replace a global skill",
+      "tag": "skills"
+    },
+    {
+      "description": "Administrator only (403 otherwise). Replaces the stages (workflow types) the skill applies to. 422 for an unknown workflow type; 404 for an unknown skill.",
+      "error_statuses": [
+        401,
+        403,
+        404,
+        422,
+        503
+      ],
+      "method": "PATCH",
+      "parameters": [],
+      "path": "/skills/{skill_id}",
+      "request_schema": "GlobalSkillStagesInput",
+      "requirement_ids": [
+        "FR-282",
+        "FR-288",
+        "FR-290"
+      ],
+      "response_array": false,
+      "response_schema": "GlobalSkill",
+      "response_status": 200,
+      "summary": "Change a global skill's stages",
+      "tag": "skills"
+    },
+    {
+      "description": "Administrator only (403 otherwise). Deletes the skill and its files; it is no longer listed to any agent from the next agent run or activity on. 404 for an unknown skill.",
+      "error_statuses": [
+        401,
+        403,
+        404,
+        503
+      ],
+      "method": "DELETE",
+      "parameters": [],
+      "path": "/skills/{skill_id}",
+      "request_schema": null,
+      "requirement_ids": [
+        "FR-288",
+        "FR-290"
+      ],
+      "response_array": false,
+      "response_schema": null,
+      "response_status": 204,
+      "summary": "Delete a global skill",
+      "tag": "skills"
     },
     {
       "description": "Newest first, 50 per page. type TaskWorkflow lists only task flows (the top-level flow of each task or onboarding), not RequirementsWorkflow or OnboardingWorkflow executions, which are reached by opening their task flow; type RequirementsWorkflow lists requirements sessions, OnboardingWorkflow onboarding interviews (workflow_id is the onboarding's session_id), RequirementsReviewWorkflow requirements reviews and ArchitectureWorkflow architecture sessions. Every execution also carries repository, branch, name, origin, linked, waiting_for_user and unresolved_findings, each null when it does not apply; the onboarding_id field and filter are removed. The existing fields keep their names and meaning, and status additionally takes the values pending and skipped for stages of a task flow. The optional repository, branch and origin filters combine with type and with each other (all must match); executions whose field is null never match a filter on it, so origin lists only task flows. The repository filter is compared case-insensitively, as on GitHub; the branch filter must match exactly. A malformed filter value (a repository that is not owner/name, an empty branch, or an origin other than requirements or onboarding) answers 422 with a detail, like an invalid type or page_token. Pass the same filters with page_token when continuing. top_level=true lists only executions without a parent: task flows, chats, and the requirements and onboarding flows started before onboardings ran under task flows; no stage of a task (requirements or onboarding interview, requirements review, architecture, API design or delivery, including a delivery started again on its own) is ever top-level. parent=<workflow_id> lists only the direct children of that execution: for a task flow, its requirements (or, for an onboarding's task flow, its onboarding interview), requirements review, architecture, API design and delivery children (including a delivery started again on its own) and, for a forked or fix-round task flow, the original task's earlier stages it links to, with linked true; a requirements task flow (new or forked from a requirements session) lists only its requirements child until the session is finalized, when its other children are created for the kind recorded then, and none after a session whose document was written because it was idle for a day. parent=<a stage's workflow_id> never lists another stage of the task (a requirements, onboarding interview, review or API design session lists none, a delivery its code generation and stage workflows). For a requirements or onboarding flow started before this change, parent lists its children as before. parent and top_level cannot be combined; an empty or malformed parent, or parent with top_level, answers 422.",
@@ -4636,6 +4764,13 @@
           "name": "contract_embed_chars",
           "required": true,
           "type": "integer"
+        },
+        {
+          "array": false,
+          "description": "The AGENTS.md size limit in characters: the root AGENTS.md of the session's repository is put into every stage's system message whole when it is at most this long, otherwise truncated to it and followed by a truncation notice. 0 means unlimited; default 32000; a negative value answers 422 and nothing of the request is saved. In PUT /settings, omitting it (or omitting agent) leaves the saved limit unchanged; always present in responses.",
+          "name": "agents_md_chars",
+          "required": false,
+          "type": "integer"
         }
       ]
     },
@@ -4913,6 +5048,96 @@
             "invalid"
           ],
           "name": "reason",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "description": "A global skill uploaded through the web client, following the Agent Skills standard, available to the agents of every user's sessions in its selected stages.",
+      "name": "GlobalSkill",
+      "properties": [
+        {
+          "array": false,
+          "description": "Server-assigned ID of the skill; kept when the skill is replaced.",
+          "name": "skill_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The name from the SKILL.md frontmatter; unique among global skills.",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The description from the SKILL.md frontmatter, as the agents' skill list shows it.",
+          "name": "description",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": true,
+          "description": "The stages (LLM workflow types, as the keys of GET /settings workflows) the skill applies to; empty when none is selected, and the skill then reaches no agent.",
+          "name": "workflow_types",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": true,
+          "description": "Paths of the skill's files relative to its folder, SKILL.md included.",
+          "name": "files",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "format": "date-time",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "When the skill was last replaced or its stages changed.",
+          "format": "date-time",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "description": "Multipart form data uploading a global skill: a .zip of the skill folder or a single SKILL.md, at most 5 MB, with the stages it applies to.",
+      "name": "GlobalSkillUpload",
+      "properties": [
+        {
+          "array": false,
+          "description": "A .zip of the skill folder or a single SKILL.md whose frontmatter has a name and description; the archive may hold no paths outside the skill folder.",
+          "format": "binary",
+          "name": "file",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": true,
+          "description": "The stages (LLM workflow types) the skill applies to, one form field per type; an unknown workflow type answers 422. Omitted saves the skill with no stages, so it reaches no agent until stages are selected.",
+          "name": "workflow_types",
+          "required": false,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "description": "The stages a global skill applies to.",
+      "name": "GlobalSkillStagesInput",
+      "properties": [
+        {
+          "array": true,
+          "description": "The LLM workflow types the skill applies to, replacing the current selection; an unknown workflow type answers 422. An empty list is allowed: the skill is kept but reaches no agent.",
+          "name": "workflow_types",
           "required": true,
           "type": "string"
         }

@@ -23,7 +23,9 @@ from app.architecture.prompt import draft_fallback, turn_messages
 from app.asyncio_utils import run_sync
 from app.llm.graph import get_message_graph, interview, native_session
 from app.llm.model import get_model
-from app.temporal.activities import _conversation, _repository_tools, _save_session_document
+from app.temporal.activities import (
+    _conversation, _repository_tools, _save_session_document, _skills,
+)
 from app.requirements import store as requirements_store
 from app.temporal.tracing import trace_activity
 from app.tools import architecture as architecture_tools
@@ -52,19 +54,21 @@ async def architecture_turn(state: ArchitectureState) -> dict[str, Any]:
         ctx.persist = partial(requirements_store.assign_components, task_flow_id)
     asked = question_tools.QuestionsContext()
     repository = await run_sync(_repository_tools)
+    # The architecture is drafted with the model of the API design it leads to, and with
+    # the skills of that stage.
+    skills = await _skills('api_design')
     started = time.perf_counter()
     try:
-        # The architecture is drafted with the model of the API design it leads to.
         model = await get_model('api_design')
         graph = get_message_graph(
             [*architecture_tools.build(ctx), *question_tools.build(asked), *repository,
-             *requirements_read_tools.build(task_flow_id)],
+             *requirements_read_tools.build(task_flow_id), *skills.tools],
             until=lambda: bool(asked.questions) or bool(ctx.skip_reason), model=model)
         async with native_session(model, _conversation("architecture")):
             reply = await interview(
                 graph, turn_messages(state, may_skip,
                                      (repository_tools.GUIDANCE if repository else "")
-                                     + ASSIGNMENT_GUIDANCE),
+                                     + ASSIGNMENT_GUIDANCE + skills.guidance),
                 langchain_config(recursion_limit=AGENT_RECURSION_LIMIT, run_name='draft-architecture-with-tools'),
                 lambda: bool(asked.questions) or bool(ctx.skip_reason))
     except GraphRecursionError:

@@ -61,6 +61,15 @@ Each task flow's requirements are kept in PostgreSQL (the requirements store): a
 | --- | --- | --- |
 | `REQUIREMENTS_RETENTION_DAYS` | 30 days | How long a task flow's own requirements are kept after the flow completed or was cancelled; branch baselines are kept. |
 
+### Skills and AGENTS.md
+
+Agents of every stage (and chats that work in a chosen repository) can use skills in the [Agent Skills](https://agentskills.io) format: a folder holding a `SKILL.md` whose YAML frontmatter gives the skill's `name` and `description`, plus optional files.
+
+- **Local skills:** each folder `.agents/skills/<name>/` at the root of the session's repository that holds a valid `SKILL.md` is offered to the agents of every stage working on that repository, and to no other repository. Folders without a `SKILL.md`, or whose frontmatter lacks a name or description, are skipped.
+- **Global skills:** the administrator uploads them on the Settings page (Global skills) as a `.zip` of the skill folder or a single `SKILL.md`, at most 5 MB, and selects the stages (workflow types) they apply to; every user's agents get them in those stages. The administrator can change a skill's stages, replace it with a new upload and delete it; other users see the list read-only. They are kept in the document storage (`DOCUMENT_STORAGE_DIR/skills` and PostgreSQL). A local skill takes the place of a global one with the same name.
+- **Skill tools:** skills are not put into the agent's context up front. Agents get `list_skills` (names and descriptions), `read_skill` (a skill's `SKILL.md` and the list of its files) and `read_skill_file` (a named text file of the skill, cut at 64 KB); their system message says when to use them. Skill files are only ever returned as text: the platform never runs a skill's scripts or programs. Claude's and Pi's own skill and context-file loading stays disabled.
+- **AGENTS.md:** the repository's root `AGENTS.md` (never one in a subfolder) is put into the system message of the agents of every stage. The AGENTS.md size limit on the Settings page (`agent.agents_md_chars` of `GET`/`PUT /settings`, default 32000 characters, 0 for no limit) cuts a longer file, followed by a notice that it was truncated.
+
 ### On Coolify
 
 Deploy `docker-compose.coolify.yml`, configure the provider keys (`OPENAI_API_KEY` or `ANTHROPIC_API_KEY`), `AUTH_JWT_SECRET` and the S3 storage (`S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`; `S3_ENDPOINT_URL` defaults to `https://s3.zikasak.uk`) in Coolify, and create the first account before exposing the deployment. For ChatGPT OAuth models see [Pi OAuth in Coolify](docs/pi-oauth.md). Agent containers cannot reach private addresses; if the OpenAI-compatible endpoint in Settings is on one (such as `http://192.168.1.191:1234/v1`), set `SANDBOX_ALLOWED_PRIVATE` to its `address:port` (comma-separated for several) and redeploy the `sandbox` service.

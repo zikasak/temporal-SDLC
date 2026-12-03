@@ -39,6 +39,7 @@ COPY app/agent_workflows/__init__.py app/agent_workflows/runtime.py /opt/app/age
 COPY app/llm/__init__.py app/llm/factory.py app/llm/native.py app/llm/native_sessions.py app/llm/saved_conversations.py app/llm/claude.py app/llm/mcp.py app/llm/claude_trace_hook.py app/llm/pi.py app/llm/pi_extension.ts app/llm/pi_trace.py app/llm/questions.py app/llm/limits.py /opt/app/llm/
 COPY app/llm/plugins/ /opt/app/llm/plugins/
 COPY app/settings/__init__.py app/settings/models.py /opt/app/settings/
+COPY app/skills/__init__.py app/skills/files.py /opt/app/skills/
 COPY app/${AGENT_ROLE}/agent.py /opt/agent.py
 RUN useradd --create-home --uid 10001 agent && mkdir -p /workspace/${WORKSPACE_NAME} && chown -R agent:agent /workspace
 USER agent

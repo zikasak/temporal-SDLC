@@ -23,6 +23,7 @@ DEFAULT_COMPACTION_TOKENS = 48000
 # Fewer tokens leave no room for the system prompt, the contracts and a recent batch.
 MIN_COMPACTION_TOKENS = 4000
 DEFAULT_CONTRACT_EMBED_CHARS = 32000
+DEFAULT_AGENTS_MD_CHARS = 32000
 
 
 class ModelSettings(BaseModel):
@@ -61,6 +62,10 @@ class AgentSettings(BaseModel):
     # read-only files they query, instead of whole in every model invocation.
     contract_embed_chars: int = Field(default=DEFAULT_CONTRACT_EMBED_CHARS, ge=1000,
                                       le=10_000_000)
+    # The AGENTS.md size limit in characters: the repository's root AGENTS.md is put into
+    # every stage's system message whole within it, truncated with a notice beyond it;
+    # 0 means unlimited.
+    agents_md_chars: int = Field(default=DEFAULT_AGENTS_MD_CHARS, ge=0)
 
 
 def default_model_settings(openai_ready: bool) -> ModelSettings:

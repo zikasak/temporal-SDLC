@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { errorMessage, failure, readBody } from "./api";
+import GlobalSkills from "./GlobalSkills";
 
 type Adapter = "pi" | "openai" | "claude";
 // compaction_tokens: tokens in use at which Pi compacts a conversation with the openai
@@ -9,8 +10,9 @@ type ModelSettings = { adapter: Adapter; model: string; thinking_level: string; 
 type Workflows = Record<string, ModelSettings>;
 // context_window is null when the provider does not report it.
 type ModelOption = { id: string; label: string; thinking_levels: string[]; context_window: number | null };
-// Shared by the agents of every workflow type.
-type AgentSettings = { contract_embed_chars: number };
+// Shared by the agents of every workflow type. agents_md_chars: the AGENTS.md size limit,
+// 0 for unlimited.
+type AgentSettings = { contract_embed_chars: number; agents_md_chars: number };
 type ProviderOptions = { label: string; models: ModelOption[]; error: string | null; hint: string | null };
 // The openai adapter is listed only while an OpenAI endpoint is set up.
 type Providers = Partial<Record<Adapter, ProviderOptions>>;
@@ -31,6 +33,7 @@ const MIN_COMPACTION_TOKENS = 4000;
 const DEFAULT_COMPACTION_TOKENS = 48000;
 const MIN_CONTRACT_EMBED_CHARS = 1000;
 const MAX_CONTRACT_EMBED_CHARS = 10_000_000;
+const DEFAULT_AGENTS_MD_CHARS = 32000;
 // Share of a newly chosen model's window to compact at when the current threshold exceeds it.
 const SUGGESTED_COMPACTION_SHARE = 0.75;
 const numbers = new Intl.NumberFormat();
@@ -82,6 +85,10 @@ function validEmbedChars(value: number) {
   return Number.isInteger(value) && value >= MIN_CONTRACT_EMBED_CHARS && value <= MAX_CONTRACT_EMBED_CHARS;
 }
 
+function validAgentsMdChars(value: number) {
+  return Number.isInteger(value) && value >= 0;
+}
+
 function endpointResponse(value: unknown): OpenAIEndpointView {
   const endpoint = value as OpenAIEndpointView | null;
   if (!endpoint || typeof endpoint !== "object" ||
@@ -101,6 +108,10 @@ function settingsResponse(value: unknown): SettingsResponse {
   if (!data.agent || !Number.isInteger(data.agent.contract_embed_chars)) {
     throw new Error("The backend returned invalid agent settings.");
   }
+  if (!Number.isInteger(data.agent.agents_md_chars)) {
+    // A backend from before the setting: its default.
+    data.agent = { ...data.agent, agents_md_chars: DEFAULT_AGENTS_MD_CHARS };
+  }
   if (!data.workflows || !data.workflow_labels ||
       Object.keys(data.workflows).length !== Object.keys(data.workflow_labels).length ||
       !Object.entries(data.workflows).length ||
@@ -118,7 +129,7 @@ function settingsResponse(value: unknown): SettingsResponse {
 export default function Settings() {
   const [data, setData] = useState<SettingsResponse | null>(null);
   const [draft, setDraft] = useState<Workflows>({});
-  const [agentDraft, setAgentDraft] = useState<AgentSettings>({ contract_embed_chars: 0 });
+  const [agentDraft, setAgentDraft] = useState<AgentSettings>({ contract_embed_chars: 0, agents_md_chars: 0 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -130,8 +141,10 @@ export default function Settings() {
   const [endpointBusy, setEndpointBusy] = useState(false);
   const locked = saving || refreshing || endpointBusy;
   const dirty = data !== null && (JSON.stringify(draft) !== JSON.stringify(data.workflows) ||
-    agentDraft.contract_embed_chars !== data.agent.contract_embed_chars);
+    agentDraft.contract_embed_chars !== data.agent.contract_embed_chars ||
+    agentDraft.agents_md_chars !== data.agent.agents_md_chars);
   const valid = data !== null && validEmbedChars(agentDraft.contract_embed_chars) &&
+    validAgentsMdChars(agentDraft.agents_md_chars) &&
     Object.values(draft).every((item) =>
       validSelection(data.providers, item) && !compactionProblem(data.providers, item));
 
@@ -347,11 +360,31 @@ export default function Settings() {
               value={Number.isNaN(agentDraft.contract_embed_chars) ? "" : agentDraft.contract_embed_chars}
               aria-invalid={!validEmbedChars(agentDraft.contract_embed_chars)}
               aria-describedby="contract-embed-chars-help"
-              onChange={(event) => { setAgentDraft({ contract_embed_chars: event.target.valueAsNumber }); setNotice(""); }} />
+              onChange={(event) => {
+                const value = event.target.valueAsNumber;
+                setAgentDraft((current) => ({ ...current, contract_embed_chars: value })); setNotice("");
+              }} />
             <p id="contract-embed-chars-help" className="field-hint">
               {validEmbedChars(agentDraft.contract_embed_chars)
                 ? "Longer contracts reach coding agents as an index and read-only files they search, instead of whole in every model call."
                 : `Enter a whole number from ${numbers.format(MIN_CONTRACT_EMBED_CHARS)} to ${numbers.format(MAX_CONTRACT_EMBED_CHARS)}.`}
+            </p>
+            <label htmlFor="agents-md-chars">AGENTS.md size limit (characters)</label>
+            <input id="agents-md-chars" type="number" inputMode="numeric" disabled={locked}
+              min={0} step={1}
+              value={Number.isNaN(agentDraft.agents_md_chars) ? "" : agentDraft.agents_md_chars}
+              aria-invalid={!validAgentsMdChars(agentDraft.agents_md_chars)}
+              aria-describedby="agents-md-chars-help"
+              onChange={(event) => {
+                const value = event.target.valueAsNumber;
+                setAgentDraft((current) => ({ ...current, agents_md_chars: value })); setNotice("");
+              }} />
+            <p id="agents-md-chars-help" className="field-hint">
+              {!validAgentsMdChars(agentDraft.agents_md_chars)
+                ? "Enter a whole number of characters, or 0 for no limit."
+                : agentDraft.agents_md_chars === 0
+                  ? "The repository's root AGENTS.md is put into every agent's system message whole, however long it is."
+                  : `The repository's root AGENTS.md is put into every agent's system message; beyond ${numbers.format(agentDraft.agents_md_chars)} characters it is cut with a notice. 0 means no limit.`}
             </p>
           </div>
           {Object.entries(data.providers).map(([adapter, provider]) => provider.hint &&
@@ -379,6 +412,10 @@ export default function Settings() {
             setData(saved);
             setNotice("");
           }} />
+      )}
+      {data && (
+        <GlobalSkills workflowLabels={data.workflow_labels}
+          admin={typeof data.openai_endpoint.api_key_set === "boolean"} />
       )}
     </main>
   );

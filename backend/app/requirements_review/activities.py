@@ -5,11 +5,13 @@ import json
 import re
 from typing import Any
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from app.asyncio_utils import run_sync
+from app.config import GENERATED_CODE_DIR
+from app.github.checkout import CheckoutError, checkout_path
 from app.llm.graph import final_reply, get_message_graph, native_session
 from app.llm.model import get_model
 from app.llm.questions import normalize_questions
@@ -18,6 +20,7 @@ from app.requirements_review.models import (
     CONTRADICTION_PREFIX, MAX_CONTRADICTIONS, Contradiction, ReviewRoundInput,
     ReviewRoundResult,
 )
+from app.skills.service import AgentSkills, agent_skills
 from app.temporal.tracing import trace_activity
 from app.llm.limits import AGENT_RECURSION_LIMIT
 from app.tracing import langchain_config
@@ -52,6 +55,21 @@ Answer with JSON alone, no Markdown fence and no other text, in this form:
 "options": ["...", "..."]}}}}]}}
 An empty list means the requirements are free of contradictions. Never reveal credentials
 or secrets."""
+
+
+SYSTEM_PROMPT = """You are the requirements reviewer of a software task: you check its
+requirements for contradictions and answer in the JSON form the user's message asks for."""
+
+
+async def _skills(session_id: str) -> AgentSkills:
+    """The skills and root AGENTS.md of the reviewed session's checkout, with the global
+    skills selected for the requirements review stage; only the global skills when the
+    session has no checkout."""
+    try:
+        root = checkout_path(GENERATED_CODE_DIR, session_id) if session_id else None
+    except CheckoutError:
+        root = None
+    return await agent_skills(root, "requirements_review")
 
 
 def _requirement_line(item: Any) -> str:
@@ -177,6 +195,7 @@ async def review_requirements(round_input: ReviewRoundInput) -> ReviewRoundResul
              if isinstance(item, dict)}
     known_ids = {item for item in known if item}
     prompt = review_prompt(round_input, existing)
+    skills = await _skills(round_input.session_id)
     try:
         model = await get_model("requirements_review")
     except ValueError as exc:
@@ -185,10 +204,11 @@ async def review_requirements(round_input: ReviewRoundInput) -> ReviewRoundResul
     problem = "The reviewer could not be reached."
     for attempt in range(ATTEMPTS):
         try:
-            graph = get_message_graph([], model=model)
+            graph = get_message_graph(skills.tools, model=model)
             async with native_session(model):
                 result = await graph.ainvoke(
-                    {"messages": [HumanMessage(content=prompt)]},
+                    {"messages": [SystemMessage(content=SYSTEM_PROMPT + skills.guidance),
+                                  HumanMessage(content=prompt)]},
                     config=langchain_config(recursion_limit=AGENT_RECURSION_LIMIT,
                                             run_name="review-requirements"),
                 )

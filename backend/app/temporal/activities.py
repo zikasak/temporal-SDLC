@@ -76,6 +76,7 @@ from app.tools import ToolContext, build_tools
 from app.tools import api_design as api_design_tools
 from app.tools import questions as question_tools
 from app.tools import repository as repository_tools
+from app.skills.service import AgentSkills, agent_skills
 from app.tools import requirements as requirements_tools
 from app.tools import requirements_read as requirements_read_tools
 from app.tools.document_write import summarize_tool_results
@@ -146,6 +147,16 @@ def _repository_tools(session_id: str | None = None) -> list[BaseTool]:
     root = repository_checkout.checkout_path(
         GENERATED_CODE_DIR, session_id or _workflow_id())
     return repository_tools.build(root) if root.is_dir() else []
+
+
+async def _skills(workflow_type: str, session_id: str | None = None) -> AgentSkills:
+    """The skills and root AGENTS.md of the session's checkout for an agent of
+    `workflow_type`, with the global skills selected for it."""
+    if not activity.in_activity():
+        return AgentSkills()
+    root = repository_checkout.checkout_path(
+        GENERATED_CODE_DIR, session_id or _workflow_id())
+    return await agent_skills(root, workflow_type)
 
 
 def _conversation(stage: str, session_id: str | None = None,
@@ -950,10 +961,18 @@ async def send_llm_message(
         activity.logger.warning("Could not load remembered passages", exc_info=True)
         remembered = []
     repository_files = await run_sync(_repository_tools, session_id) if repository else []
+    # The global skills selected for Chat reach every chat; local skills and AGENTS.md
+    # only those that work in a chosen repository.
+    if repository:
+        skills = await _skills('chat', session_id)
+    elif activity.in_activity():
+        skills = await agent_skills(None, 'chat')
+    else:
+        skills = AgentSkills()
     prompt, document_ids = model_messages(
         messages, generated_documents, inline_texts, remembered,
-        repository_tools.chat_guidance(repository, bool(repository_files))
-        if repository else "",
+        (repository_tools.chat_guidance(repository, bool(repository_files))
+         if repository else "") + skills.guidance,
     )
     activity.logger.info(
         "LLM request for session %s: %d messages, %d attachments (%d inline), "
@@ -966,7 +985,8 @@ async def send_llm_message(
     try:
         model = await get_model('chat')
         graph = get_message_graph(
-            [*build_tools(ToolContext(session_id, document_ids)), *repository_files],
+            [*build_tools(ToolContext(session_id, document_ids)), *repository_files,
+             *skills.tools],
             model=model, after_model_request=model_request_pacer())
         async with native_session(
                 model, _conversation("chat", session_id, parent_request_id or None)):
@@ -1006,19 +1026,20 @@ async def requirements_turn(
     if task_flow_id:
         ctx.persist = partial(_store_interview, task_flow_id)
     repository = await run_sync(_repository_tools)
+    skills = await _skills('requirements')
     asked = question_tools.QuestionsContext()
     started = time.perf_counter()
     try:
         model = await get_model('requirements')
         graph = get_message_graph(
             [*requirements_tools.build(ctx), *question_tools.build(asked), *repository,
-             *requirements_read_tools.build(task_flow_id)],
+             *requirements_read_tools.build(task_flow_id), *skills.tools],
             until=lambda: bool(asked.questions), model=model)
         async with native_session(model, _conversation("requirements")):
             reply = await interview(
                 graph, interview_messages(
                     conversation, gathered, task_kind,
-                    repository_tools.GUIDANCE if repository else "",
+                    (repository_tools.GUIDANCE if repository else "") + skills.guidance,
                     list(ctx.service_requirements()), ctx.retired_list(),
                     components=ctx.components),
                 langchain_config(recursion_limit=AGENT_RECURSION_LIMIT, run_name='interview-with-tools'),
@@ -1121,17 +1142,20 @@ async def api_design_turn(state: ApiDesignState) -> dict[str, Any]:
         language_fixed=bool(state.change_document),
     )
     repository = await run_sync(_repository_tools)
+    skills = await _skills('api_design')
     asked = question_tools.QuestionsContext()
     started = time.perf_counter()
     try:
         model = await get_model('api_design')
         graph = get_message_graph(
             [*api_design_tools.build(ctx), *question_tools.build(asked), *repository,
-             *requirements_read_tools.build(await requirements_store.activity_task_flow())],
+             *requirements_read_tools.build(await requirements_store.activity_task_flow()),
+             *skills.tools],
             until=lambda: bool(asked.questions), model=model)
         async with native_session(model, _conversation("api-design")):
             reply = await interview(
-                graph, api_turn_messages(state, repository_tools.GUIDANCE if repository else ""),
+                graph, api_turn_messages(
+                    state, (repository_tools.GUIDANCE if repository else "") + skills.guidance),
                 langchain_config(recursion_limit=AGENT_RECURSION_LIMIT, run_name='draft-api-with-tools'),
                 lambda: bool(asked.questions))
     except GraphRecursionError:
