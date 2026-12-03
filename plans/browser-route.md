@@ -105,7 +105,10 @@ seam.
 
 - `pages.json`: per page, its `entry`, the elements it declares (role, name, testid) and
   the API operations (by `operationId`) the page calls on load and on the declared
-  actions.
+  actions, and optionally the `viewports` it is shown at (every viewport without them).
+  An element only some window sizes have, such as the "Details" button that
+  `SessionDetails` shows only below 760 px, is declared on a page of its own restricted
+  to those viewports; a route's viewports must be among its page's.
 - `fixtures/<operationId>[.<case>].json`: `{status, body}` responses the tests may
   answer them with.
 - `viewports.json`: the named viewports the suite runs in, written by the routing
@@ -136,7 +139,7 @@ Host checks (`app/routing/browser.py`):
 
 **Conformance** (the counterpart of `check_conformance`): a trusted runner builds the
 part (`npm ci --ignore-scripts`, `vite build`), serves `dist/` and opens each page at
-each viewport with all API calls answered from the fixtures. It fails when:
+each viewport it is shown at with all API calls answered from the fixtures. It fails when:
 
 - a declared element that is not `added` cannot be found once the page is idle;
 - the page calls an operation that is neither declared nor answered by a fixture.

@@ -7,8 +7,10 @@ A page contract lives in `contracts/parts/P/browser/` and holds:
 - `pages.json`: `{"api_prefix": "/api", "pages": [PAGE, …]}`, each PAGE
   `{"entry": "/…", "operations": [operationId, …], "elements": [ELEMENT, …],
   "actions": [{"target": ELEMENT, "input": INPUT, "shows": [ELEMENT, …],
-  "operations": [operationId, …]}, …]}`, an ELEMENT `{"role": …, "name"?: …}` or
-  `{"testid": …}`;
+  "operations": [operationId, …]}, …], "viewports"?: [name, …]}`, an ELEMENT
+  `{"role": …, "name"?: …}` or `{"testid": …}`; a page with `viewports` is shown, and
+  checked, only at those viewports (such as a button a narrow window alone has), one
+  without at every viewport;
 - `fixtures/<operationId>[.<case>].json`: `{"status": …, "body": …}`, valid against the
   operation's response schema in the API's OpenAPI document;
 - `viewports.json`: `{name: {"width": …, "height": …, "input": "mouse" | "touch",
@@ -93,9 +95,9 @@ def _operations(value: Any, where: str, known: dict[str, Any]) -> list[str]:
 
 def _page(value: Any, known: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(value, dict) or not set(value) <= {'entry', 'operations', 'elements',
-                                                         'actions'}:
-        raise PageContractError('A page is not an object of entry, operations, elements and '
-                                'actions')
+                                                         'actions', 'viewports'}:
+        raise PageContractError('A page is not an object of entry, operations, elements, '
+                                'actions and viewports')
     entry = read_entry(value.get('entry'), 'A page')
     where = f'Page {entry}'
     page: dict[str, Any] = {
@@ -103,6 +105,7 @@ def _page(value: Any, known: dict[str, Any]) -> dict[str, Any]:
         'operations': _operations(value.get('operations'), where, known),
         'elements': _elements(value.get('elements'), f'the elements of page {entry}'),
         'actions': [],
+        'viewports': _page_viewports(value.get('viewports'), entry),
     }
     actions = value.get('actions') or []
     if not isinstance(actions, list) or len(actions) > MAX_ACTIONS:
@@ -126,6 +129,24 @@ def _page(value: Any, known: dict[str, Any]) -> dict[str, Any]:
     if len(set(targets)) != len(targets):
         raise PageContractError(f'Page {entry} declares an action twice')
     return page
+
+
+def _page_viewports(value: Any, entry: str) -> list[str] | None:
+    """The viewports a page is restricted to, or None for every viewport."""
+    if value is None:
+        return None
+    if (not isinstance(value, list) or not value or len(value) > MAX_VIEWPORTS
+            or not all(isinstance(name, str) and VIEWPORT.fullmatch(name) and len(name) <= 30
+                       for name in value)
+            or len(set(value)) != len(value)):
+        raise PageContractError(f'The viewports of page {entry} are not a list of 1 to '
+                                f'{MAX_VIEWPORTS} distinct viewport names')
+    return list(value)
+
+
+def page_viewports(page: dict[str, Any], viewports: dict[str, Any]) -> list[str]:
+    """The names of the viewports at which a page is shown and checked."""
+    return page['viewports'] if page.get('viewports') is not None else list(viewports)
 
 
 def page_elements(page: dict[str, Any]) -> dict[str, Element]:
@@ -385,6 +406,11 @@ def _read(files: dict[str, Path], document: dict[str, Any]) -> dict[str, Any]:
             raise PageContractError(f'Page {page["entry"]} calls operations without a default '
                                     f'fixture: {", ".join(f"fixtures/{item}.json" for item in missing)[:400]}')
     viewports = read_viewports(_json(files[VIEWPORTS_FILE], VIEWPORTS_FILE))
+    for page in pages.values():
+        unknown = [name for name in page['viewports'] or [] if name not in viewports]
+        if unknown:
+            raise PageContractError(f'Page {page["entry"]} names viewports {VIEWPORTS_FILE} '
+                                    f'does not have: {", ".join(unknown)[:200]}')
     return {'api_prefix': prefix, 'pages': pages, 'fixtures': fixtures, 'viewports': viewports}
 
 
@@ -396,6 +422,14 @@ def _kept(published: dict[str, Any], read: dict[str, Any]) -> None:
         kept = read['pages'].get(entry)
         if kept is None:
             raise PageContractError(f'The published page {entry} was removed')
+        # A page may be shown at more viewports, never at fewer: restricted now where it
+        # was shown at every one, or no longer at one it was restricted to.
+        if kept['viewports'] is not None and (
+                page['viewports'] is None
+                or any(name not in kept['viewports'] for name in page['viewports'])):
+            raise PageContractError(f'Page {entry} lost published viewports; declare what only '
+                                    'some viewports show on a new page, with an entry of '
+                                    'its own and those `viewports`')
         for key in ('operations', 'elements'):
             lost = [item for item in page[key] if item not in kept[key]]
             if lost:
@@ -460,6 +494,13 @@ def check_page_routes(routes: dict[str, dict[str, Any]], contract: dict[str, Any
         if unknown:
             raise PageContractError(f'The page of requirement {requirement} names viewports '
                                     f'{VIEWPORTS_FILE} does not have: {", ".join(unknown)}')
+        shown = page_viewports(declared, contract['viewports'])
+        outside = [name for name in page['viewports'] if name not in shown]
+        if outside:
+            raise PageContractError(f'The page of requirement {requirement} names viewports '
+                                    f'page {page["entry"]} is not shown at: '
+                                    f'{", ".join(outside)}; its `viewports` in {PAGES_FILE} '
+                                    'list only ' + ', '.join(shown))
         named.update(page['viewports'])
         elements = page_elements(declared)
         missing = [element_key(item) for item in page['roles']

@@ -497,6 +497,16 @@ def _check_page(root: Path, part: str, item: dict[str, Any]) -> None:
     if known and unknown:
         raise RuntimeError(f'The page of requirement {requirement} names viewports '
                            f'{browser}/viewports.json does not have: {", ".join(unknown)}')
+    shown = declared.get('viewports')
+    if isinstance(shown, list):
+        outside = [name for name in page.get('viewports') or []
+                   if isinstance(name, str) and name not in shown]
+        if outside:
+            raise RuntimeError(
+                f'The page of requirement {requirement} names viewports page '
+                f'{declared["entry"]} of {browser}/pages.json is not shown at: '
+                f'{", ".join(outside)}; the page lists only '
+                f'{", ".join(str(name) for name in shown)[:200]} in its `viewports`.')
     elements = _declared(declared)
     missing = [element_key(role) for role in page.get('roles') or []
                if isinstance(role, dict) and element_key(role) not in elements]

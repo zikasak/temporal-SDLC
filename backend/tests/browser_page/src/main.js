@@ -1,6 +1,7 @@
 // A page whose requirement popup is drawn as `?popup=` says: `inside` the scrolling panel,
 // where the panel cuts it off; `portaled` to the body, fully visible; `narrow-bug` inside
-// the panel below 600 px only. It lists the items of GET /api/items.
+// the panel below 600 px only. It lists the items of GET /api/items, and has a "Details"
+// button below 600 px only.
 const variant = new URLSearchParams(location.search).get('popup') || 'inside';
 const reference = document.getElementById('ref');
 let popup = null;
@@ -31,3 +32,10 @@ fetch('/api/items')
   .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
   .then((body) => { document.getElementById('items').textContent = body.items.join(', '); })
   .catch(() => { document.getElementById('items').textContent = 'unavailable'; });
+
+if (matchMedia('(max-width: 600px)').matches) {
+  const details = document.createElement('button');
+  details.type = 'button';
+  details.textContent = 'Details';
+  document.body.append(details);
+}

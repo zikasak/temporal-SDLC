@@ -228,6 +228,14 @@ test('a null body is JSON null', { tag: '@desktop' }, async ({ page }) => {
     # An operation the page calls that the contract does not declare.
     (lambda pages: pages['pages'][0].update(operations=[]), [],
      'calls listItems, which the page contract does not declare'),
+    # A button only a narrow window has: on a page shown only there, and nowhere else.
+    (lambda pages: pages['pages'].append({**pages['pages'][1], 'entry': '/?popup=portaled&b',
+                                          'viewports': ['narrow'], 'elements': [
+                                              {'role': 'button', 'name': 'Details'}]}),
+     [], None),
+    (lambda pages: pages['pages'].append({**pages['pages'][1], 'entry': '/?popup=portaled&b',
+                                          'elements': [{'role': 'button', 'name': 'Details'}]}),
+     [], 'at desktop: role=button\\[name="Details"\\] is not present'),
 ])
 async def test_the_page_contract_conforms_to_the_built_page_and_nothing_else(
         tmp_path, change, absent, error):

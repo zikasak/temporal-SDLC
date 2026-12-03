@@ -4,7 +4,8 @@ This standalone Playwright project tests behaviour of a part of the repository t
 its laid-out page shows: whether an element is cut off, covered or inside the window, at
 a window size, by mouse or by tap. The tests are written from the page contract in
 `contracts/parts/<part>/browser/` of the repository alone: `pages.json` (the pages, the
-elements they declare and the API operations they call), `fixtures/` (the responses the
+elements they declare, the API operations they call and, for a page some window sizes
+alone show, the viewports it is shown at), `fixtures/` (the responses the
 tests answer those operations with, checked against `contracts/openapi.yaml`) and
 `viewports.json` (the window sizes and inputs the tests run in).
 
