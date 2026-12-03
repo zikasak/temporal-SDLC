@@ -35,6 +35,21 @@ jobs:
           pip install mypy==1.18.2
           bash backend/tools/check_component_contract.sh
 
+  browser:
+    # The page contract and browser tests of each part with them, in the Docker runners
+    # routing uses: a client change that breaks either fails here, not in a delivery.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - name: Page contract and browser tests
+        run: python backend/tools/check_browser_contract.py
+
   frontend:
     runs-on: ubuntu-latest
     steps:
