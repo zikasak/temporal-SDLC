@@ -245,7 +245,7 @@ function Shell() {
       </nav>
       {shown === "flows" && <Flows search={listSearch} refreshKey={listRefresh} onNavigate={navigate} />}
       {shown === "flows" && panel && (
-        <div className="flow-panel-backdrop" onClick={(event) => {
+        <div className="flow-panel-backdrop" data-testid="flow-panel-backdrop" onClick={(event) => {
           if (event.target === event.currentTarget) closePanel();
         }}>
           <section className="flow-panel" role="dialog" aria-modal="true"
