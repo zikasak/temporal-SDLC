@@ -574,47 +574,72 @@ async def test_shell_runs_in_project_and_returns_short_output_whole(tmp_path, to
     assert tools['list_files'].invoke({'path': '.agent-output'}) == 'No files found'
 
 
+def _process_gone(pid: int) -> bool:
+    """Whether the process has exited: no longer listed, or a zombie awaiting its reaper."""
+    try:
+        stat = Path(f'/proc/{pid}/stat').read_text()
+    except FileNotFoundError:
+        return True
+    return stat.rsplit(')', 1)[1].split()[0] in ('Z', 'X')
+
+
+async def _wait_until_gone(pid: int) -> None:
+    """Wait until the process has exited; fail when it outlives the deadline, rather
+    than sleeping a fixed time and hoping it would have shown itself by then."""
+    async with asyncio.timeout(5):
+        while not _process_gone(pid):
+            await asyncio.sleep(0.02)
+
+
+async def _started_pid(pid_file: Path) -> int:
+    async with asyncio.timeout(5):
+        while not pid_file.exists() or not pid_file.read_text().strip():
+            await asyncio.sleep(0.01)
+    return int(pid_file.read_text())
+
+
 async def test_cancelled_shell_stops_its_descendants(tmp_path, tools):
     ready, leaked = tmp_path / 'ready', tmp_path / 'leaked'
-    script = ('from pathlib import Path; import time; '
-              f'Path({str(ready)!r}).touch(); time.sleep(0.4); '
+    script = ('from pathlib import Path; import os, time; '
+              f'Path({str(ready)!r}).write_text(str(os.getpid())); time.sleep(0.4); '
               f'Path({str(leaked)!r}).touch()')
     # Keep the shell alive while its child runs, so cancellation must kill the group.
     task = asyncio.create_task(tools['shell'].ainvoke({
         'command': f'{shlex.quote(sys.executable)} -c {shlex.quote(script)} & wait',
     }))
     try:
-        async with asyncio.timeout(5):
-            while not ready.exists():
-                await asyncio.sleep(0.01)
+        pid = await _started_pid(ready)
     finally:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-    await asyncio.sleep(0.5)
+    await _wait_until_gone(pid)
     assert not leaked.exists()
 
 
 async def test_shell_command_is_stopped_after_the_time_it_was_given(tmp_path, tools):
-    finished = tmp_path / 'finished'
-    script = f'import time; from pathlib import Path; time.sleep(2); Path({str(finished)!r}).touch()'
+    started, finished = tmp_path / 'started', tmp_path / 'finished'
+    script = (f'import os, time; from pathlib import Path; '
+              f'Path({str(started)!r}).write_text(str(os.getpid())); time.sleep(2); '
+              f'Path({str(finished)!r}).touch()')
     result = await tools['shell'].ainvoke({
         'command': f'{shlex.quote(sys.executable)} -c {shlex.quote(script)}',
         'timeout_seconds': 1,
     })
     assert result.startswith('Command timed out after 1 seconds')
-    await asyncio.sleep(1.5)
+    await _wait_until_gone(await _started_pid(started))
     assert not finished.exists()
 
 
 async def test_shell_command_ends_what_it_left_running_in_the_background(tmp_path, tools):
     leaked = tmp_path / 'leaked'
     script = f'import time; from pathlib import Path; time.sleep(0.4); Path({str(leaked)!r}).touch()'
+    # $! names the background process, whatever point of its start-up it was stopped at.
     result = await tools['shell'].ainvoke({
-        'command': f'{shlex.quote(sys.executable)} -c {shlex.quote(script)} >/dev/null &',
+        'command': f'{shlex.quote(sys.executable)} -c {shlex.quote(script)} >/dev/null & echo $!',
     })
-    assert result.startswith('Exit code: 0')
-    await asyncio.sleep(0.8)
+    assert result.startswith('Exit code: 0\n')
+    await _wait_until_gone(int(result.split('\n')[1]))
     assert not leaked.exists()
 
 

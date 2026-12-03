@@ -60,9 +60,21 @@ def _workspace(tmp_path: Path, seam: dict) -> Path:
     return tmp_path
 
 
+def _host_routes(root: Path) -> dict:
+    """The routes the agent wrote, keyed by requirement as the host checks them."""
+    return {item['requirement_id']: item
+            for item in json.loads((root / 'routes.json').read_text())['routes']}
+
+
 def test_agent_accepts_path_form_of_a_stub(tmp_path: Path) -> None:
-    validate_completion(_workspace(tmp_path, {'module': 'app/docker_agents.py',
-                                              'symbols': ['run_agent']}))
+    root = _workspace(tmp_path, {'module': 'app/docker_agents.py', 'symbols': ['run_agent']})
+    # Accepted while the agent runs and at the final check, without raising ...
+    validate_completion(root)
+    validate_final(root)
+    # ... and the host then records the seam under the stubbed module's dotted name.
+    routes = _host_routes(root)
+    check_seams(routes, MODULES)
+    assert routes['FR-1']['seam']['module'] == 'app.docker_agents'
 
 
 @pytest.mark.parametrize('seam', [
@@ -78,5 +90,13 @@ def test_agent_is_told_of_unmatched_modules(tmp_path: Path, seam: dict) -> None:
 
 
 def test_final_check_leaves_unmatched_modules_to_check_seams(tmp_path: Path) -> None:
-    # The host's check_seams then fails with its own message.
-    validate_final(_workspace(tmp_path, {'module': 'app/missing', 'symbols': ['x']}))
+    root = _workspace(tmp_path, {'module': 'app/missing', 'symbols': ['x']})
+    # The same routing the running agent is told about ...
+    with pytest.raises(RuntimeError):
+        validate_completion(root)
+    # ... passes the final check, so the host's check_seams fails with its own message.
+    validate_final(root)
+    with pytest.raises(RuntimeError) as error:
+        check_seams(_host_routes(root), MODULES)
+    assert str(error.value) == ('The seam of requirement FR-1 names a module the component '
+                                'contract has no stub of: app/missing')

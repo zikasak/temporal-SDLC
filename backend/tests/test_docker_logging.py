@@ -124,8 +124,14 @@ async def test_container_output_reaches_the_worker_log_at_its_own_level(tmp_path
 
 async def test_unavailable_container_logs_never_fail_the_observed_run(tmp_path, monkeypatch):
     monkeypatch.setenv('PATH', str(tmp_path))  # no docker executable at all
+    observed = []
     async with docker_agents.forward_logs('agent-1', 'agent'):
-        pass
+        observed.append('ran')
+    assert observed == ['ran']
+    # The observed run's own failure still reaches its caller unchanged.
+    with pytest.raises(ValueError, match='run failed'):
+        async with docker_agents.forward_logs('agent-1', 'agent'):
+            raise ValueError('run failed')
 
 
 async def test_stage_turn_budgets_reach_the_agent_container(tmp_path, monkeypatch):
