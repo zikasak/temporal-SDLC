@@ -609,3 +609,24 @@ async def test_maintenance_pushes_its_tests_and_keeps_the_contract_suite_it_neve
     assert show("src/test/UnitTest.java") == "stronger unit test"
     # The repository's contract tests stay as they were.
     assert show("contract-tests/src/test/java/StaleTest.java") == "stale"
+
+
+async def test_maintenance_that_removes_every_unit_test_removes_them_from_the_branch(
+        tmp_path, remote, repository_selection):
+    environment = ActivityEnvironment()
+    await environment.run(activities.checkout_repository, SESSION, repository_selection)
+    session = tmp_path / "generated" / SESSION
+    # The brief asked for the unit tests to go: the author's tree has none left.
+    for name, text in {"implementation/service/src/main/Kept.java": "kept",
+                       "implementation/service/src/main/Old.java": "obsolete",
+                       "implementation/service/README.md": "project",
+                       "implementation/service/.gitignore": "build/\n",
+                       "implementation/service/Dockerfile": "FROM scratch"}.items():
+        (session / name).parent.mkdir(parents=True, exist_ok=True)
+        (session / name).write_text(text)
+    published = await environment.run(activities.publish_repository, SESSION,
+                                      repository_selection, CONTRACT, "maintenance")
+    files = set(git("ls-tree", "-r", "--name-only", published["branch"], cwd=remote).splitlines())
+    assert "src/test/UnitTest.java" not in files
+    assert "src/main/Kept.java" in files
+    assert "contract-tests/src/test/java/StaleTest.java" in files

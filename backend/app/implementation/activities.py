@@ -163,9 +163,11 @@ def prepare_inputs(language: Language, session_dir: Path, context: dict[str, Any
         else:
             copy_service(language, source, project, unit_tests=unit_tests)
             if (unit_tests and checkout and source != checkout
+                    and not context.get('maintenance')
                     and not has_unit_tests(language, source)):
                 # A tree published before its authors maintained the unit tests: they
-                # are the repository's, as the checkout holds them.
+                # are the repository's, as the checkout holds them. A maintenance task's
+                # author always maintained them, and may have removed them all.
                 copy_regular_files(checkout, project, include=partial(
                     is_unit_test_file, language))
         write_language(workspace, language,
