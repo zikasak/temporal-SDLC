@@ -7,11 +7,6 @@
     "messages": [
       {
         "role": "user",
-        "content": "Add a field to an endpoint."
-      },
-      {
-        "role": "assistant",
-        "content": "What should the field hold?"
         "content": "The popup of a requirement ID in the interview is hidden by the interview history."
       },
       {
