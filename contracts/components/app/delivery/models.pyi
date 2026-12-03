@@ -24,7 +24,7 @@ class TaskSpec:
     pushed branch and pull request are that session's); `repository` is the repository
     selection, a dict with at least 'full_name' ('owner/name') and 'branch'; `checkout` is
     the session's checkout ({'commit': ...}); without one nothing is pushed. `kind` is
-    'new_service', 'api_change', 'bugfix' or 'docs'. `onboarding` marks an onboarding's
+    'new_service', 'api_change', 'bugfix', 'maintenance' or 'docs'. `onboarding` marks an onboarding's
     delivery, and `architecture_only` one of an onboarding that adds only the
     architecture (`architecture`, `architecture_structure`), pushed without tests,
     verification or code review."""

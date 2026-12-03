@@ -88,18 +88,19 @@ class PreparedReview:
     checked_by: str = ''
 
 
-def record_baseline(language: Language, session_dir: Path) -> Path:
-    """The service sources the delivery started from: the repository's, or none. Taken
-    once, so a later review compares with the same sources whatever was pushed since."""
+def record_baseline(language: Language, session_dir: Path, unit_tests: bool = False) -> Path:
+    """The service sources the delivery started from: the repository's, or none, with its
+    own unit tests only with `unit_tests`. Taken once, so a later review compares with the
+    same sources whatever was pushed since."""
     baseline = session_dir / BASELINE_DIR
-    target = baseline / 'service'
+    target = baseline / ('service-with-tests' if unit_tests else 'service')
     if not target.is_dir():
         baseline.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=baseline) as temporary:
             clean = Path(temporary) / 'service'
             checkout = session_dir / CHECKOUT_DIR
             if checkout.is_dir():
-                copy_service(language, checkout, clean)
+                copy_service(language, checkout, clean, unit_tests=unit_tests)
             else:
                 clean.mkdir()
             os.replace(clean, target)
@@ -219,14 +220,17 @@ def _delivery_changes(language: Language, session_dir: Path, context: dict[str, 
     """The verified delivery: the service and its tests after it. A change with criteria
     routed to seams (`component_routes` in the context) also has its component tests
     reviewed, and the stubs of its component contract, which no author of the delivery
-    may change; it has contract tests of its own only when `contract_tests` says so."""
+    may change; it has contract tests of its own only when `contract_tests` says so. A
+    maintenance task has none, and its change to the repository's own tests is reviewed
+    with the rest of it."""
     component = bool(context.get('component_routes'))
-    contract = not component or bool(context.get('contract_tests'))
+    contract = bool(context.get('contract_tests', not component))
+    unit_tests = bool(context.get('maintenance'))
     service = SessionWorkspace(session_dir).service
     if not service.is_dir():
         raise _unavailable()
-    service_before = record_baseline(language, session_dir)
-    copy_service(language, service, review / 'service')
+    service_before = record_baseline(language, session_dir, unit_tests=unit_tests)
+    copy_service(language, service, review / 'service', unit_tests=unit_tests)
     diffs = changed_files(service_before, review / 'service', 'service')
     sides = ['service']
     if contract:
@@ -241,7 +245,7 @@ def _delivery_changes(language: Language, session_dir: Path, context: dict[str, 
             diffs.update(changed_files(session_dir / CHECKOUT_DIR / published,
                                        review / published, published.as_posix()))
             sides.append(published.as_posix())
-    return diffs, sides, ({'contract_tests': contract} if component else {})
+    return diffs, sides, ({'contract_tests': contract} if component or not contract else {})
 
 
 def _seam_changes(language: Language, session_dir: Path,

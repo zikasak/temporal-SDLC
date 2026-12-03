@@ -67,6 +67,26 @@ class Verification(FlowBase):
         """Verification needs both images; a failed build leaves nothing to verify."""
         # The first review round, of a run told no findings, may start beside the checks.
         self._review_next = (None, [])
+        if self.spec.kind == 'maintenance':
+            if self.progress.implementation and not self.progress.implementation_error:
+                await self._verify_and_repair()
+                if (self._maintained_green() and not self._checks_failed()
+                        and not self._maintenance_proved()):
+                    checks = self.progress.checks or {}
+                    why = ("its checks could not run: "
+                           f"{checks.get('error') or 'see their log'}"
+                           if checks.get('status') == 'error'
+                           else 'the repository has neither contract tests nor a checks script')
+                    self.progress.verification_error = (
+                        f'The change was not verified: {why}. Retry server generation to '
+                        'try again.')
+                if self._passed():
+                    await self._review_rounds()
+                else:
+                    await self._drop_review_ahead()
+            else:
+                self.progress.verification_status = 'skipped'
+            return
         if self.progress.component_tests:
             workflow.deprecate_patch(COMPONENT_REPAIRS_PATCH)
             await self._verify_components_and_repair()
@@ -92,6 +112,9 @@ class Verification(FlowBase):
     def _passed(self) -> bool:
         """Whether verification showed the implementation and the tests passing against
         each other, with everything a change needs proved."""
+        if self.spec.kind == 'maintenance':
+            return (self._maintained_green() and not self._checks_failed()
+                    and self._maintenance_proved())
         if self.progress.component_tests:
             return self._components_passed()
         return bool(self.progress.verification_status == 'completed'
@@ -236,6 +259,10 @@ class Verification(FlowBase):
 
     async def _verify_and_repair(self) -> None:
         """Verify; while tests fail, repair the side at fault and verify again."""
+        if self.spec.kind == 'maintenance':
+            await self._judged_rounds(self._verify_maintained, self._tests_failed,
+                                      self._maintained_green)
+            return
         if self.progress.component_tests:
             await self._verify_components_and_repair()
             return
@@ -263,6 +290,94 @@ class Verification(FlowBase):
                     and verification['status'] == 'passed'
                     and not self.progress.implementation_error
                     and not self.progress.tests_error)
+
+    async def _verify_maintained(self, repair: int = 0) -> None:
+        """Verify a maintenance task: the repository's own contract tests, as it holds
+        them, run against the changed service, which they passed before the change. A
+        repository without any is held to its checks alone."""
+        implementation = self.progress.implementation
+        if not implementation or self.progress.implementation_error:
+            self.progress.verification_status = 'skipped'
+            return
+        self.progress.verification_status = 'running'
+        self.progress.verification = None
+        self.progress.verification_error = None
+        try:
+            suite = await self._contract_suite()
+            if suite:
+                test_image, suite_dir, _, _ = suite
+                for attempt in range(1, VERIFICATION_ATTEMPTS + 1):
+                    verification = await self._child(
+                        'VerificationWorkflow', VERIFICATION_TASK_QUEUE,
+                        self._child_id('verification', repair), implementation['image_id'],
+                        test_image, self.spec.language, [], suite_dir)
+                    self.progress.verification = verification
+                    if verification['status'] != 'error':
+                        break
+                    workflow.logger.warning('Verification run %d could not complete: %s',
+                                            attempt, verification['error'])
+        except (ActivityError, ChildWorkflowError) as exc:
+            workflow.logger.warning('Verification of the maintenance failed: %s',
+                                    exc.cause or exc)
+            self.progress.verification_error = with_cause(
+                "The repository's contract tests could not be run against the changed "
+                'service.', exc)
+            self.progress.verification_status = 'error'
+            return
+        self.progress.verification_status = 'completed'
+        verification = self.progress.verification
+        if verification and verification['status'] == 'error':
+            self.progress.verification_error = (
+                "The repository's contract tests could not be run against the changed "
+                f"service: {verification.get('error') or 'the run did not complete'}.")
+
+    def _maintained_green(self, findings_open: bool = False) -> bool:
+        """Whether the repository's contract tests, if it has any, passed against the
+        service a maintenance task changed: its checks run then. With `findings_open`,
+        also when code review findings remained after it."""
+        statuses = ('completed', 'findings_open') if findings_open else ('completed',)
+        verification = self.progress.verification
+        return bool(self.progress.verification_status in statuses
+                    and (verification is None or verification['status'] == 'passed')
+                    and not self.progress.verification_error
+                    and not self.progress.implementation_error)
+
+    def _maintenance_proved(self) -> bool:
+        """Whether the checks that can see a maintenance task were seen green: the
+        repository's checks script, which runs its own tests, whenever it has one, and
+        otherwise its contract tests. The contract tests alone say nothing about a change
+        to the repository's own tests, so checks that could not run prove nothing."""
+        verification, checks = self.progress.verification, self.progress.checks
+        status = checks.get('status') if checks else None
+        if status == 'passed':
+            return True
+        return bool(status in (None, 'missing')
+                    and verification and verification['status'] == 'passed')
+
+    async def _repair_maintained(self, attempt: int) -> bool:
+        """Have the author of a maintenance task restore what the repository's contract
+        tests assert: they passed before the change, so the change broke them."""
+        verification = self.progress.verification
+        assert verification is not None  # only failed tests are repaired
+        failed = verification['failures'] + verification['errors']
+        summary = (f"{failed} of the repository's contract tests fail against the changed "
+                   'service; they passed before the change.')
+        workflow.logger.info('Repair round %d: the maintenance broke contract tests', attempt)
+        self.progress.repairs.append(RepairRound(
+            attempt=attempt, target='implementation', tests=[], summary=summary))
+        self.progress.verification_status = 'repairing'
+        await self._implement_service(repair_request({
+            'target': 'implementation',
+            'instructions': (
+                "These are the repository's own contract tests, which no author of this "
+                'delivery may change. Each passed against the service before your change, '
+                'so your change altered behaviour this task has to keep as it was. Restore '
+                'the behaviour they assert while keeping the rest of the change.')},
+            verification, attempt))
+        if self.progress.implementation_error:
+            self.progress.verification_status = 'completed'
+            return False
+        return True
 
     def _components_green(self) -> bool:
         contract, component = self.progress.verification, self.progress.component_verification
@@ -566,6 +681,10 @@ class Verification(FlowBase):
 
     async def _repair(self, attempt: int) -> bool:
         """Decide which side the failed tests condemn and have its own stage correct it."""
+        if self.spec.kind == 'maintenance':
+            # The repository's own tests, which passed before the change: only the change
+            # can be at fault.
+            return await self._repair_maintained(attempt)
         self.progress.verification_status = 'diagnosing'
         context = {**self._coding_context(), 'verification': self.progress.verification}
         if self.progress.component_tests:

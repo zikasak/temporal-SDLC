@@ -21,7 +21,7 @@ REVIEW_FLOW_TYPE = "RequirementsReviewWorkflow"
 ReviewStatus = Literal["not_started", "running", "passed", "contradictions_found", "failed",
                        "continued_anyway", "skipped"]
 # The kinds of task whose requirements are reviewed; a documentation change is not.
-REVIEWED_KINDS = ("new_service", "api_change", "bugfix")
+REVIEWED_KINDS = ("new_service", "api_change", "bugfix", "maintenance")
 # Every contradiction is asked as a question, and one message asks at most this many.
 MAX_CONTRADICTIONS = MAX_QUESTIONS
 CONTRADICTION_PREFIX = "C-"

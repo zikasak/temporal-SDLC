@@ -195,8 +195,10 @@ def build(ctx: RequirementsContext) -> list[BaseTool]:
         one kind, ask the user with ask_user to confirm a proposed kind and call
         this after they confirm it or name another kind.
 
-        kind: new_service, api_change, bugfix (also any other change that leaves
-            the API as it is), or docs.
+        kind: new_service, api_change, bugfix (also any other change to behaviour that
+            leaves the API as it is), maintenance (a change that leaves the API and the
+            behaviour as they are: the repository's own tests, refactoring, CI, build or
+            dependencies), or docs.
         """
         try:
             renumbered = ctx.set_kind(kind)

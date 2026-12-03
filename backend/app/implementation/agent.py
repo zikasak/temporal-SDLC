@@ -71,6 +71,49 @@ Every file you change is pushed to a new branch of the repository once the servi
 verification. Only finish once the change and a successful build are complete.
 """
 
+MAINTENANCE_PROMPT = """Maintain the repository checked out in /workspace/service, the
+project's Git repository named by the `repository` entry of the input. The `brief` entry of
+the input is the task: what in the repository should change, how it should be afterwards
+and how to tell the change is complete. It may concern any of the repository's own files:
+its unit and integration tests, the structure of its code, its CI configuration, its build
+or its dependencies, in any of its parts. The supplied requirements and OpenAPI design are
+the contract the service was built from, and they stay in force: the service's API and
+behaviour stay exactly as they are. The repository's contract tests (contract-tests/), its
+published contracts (contracts/) and any component or browser tests are not yours to read
+or change; verification runs the contract tests against the service you leave, and they
+passed before your change.
+{instructions}
+Locate code with list_files and search_files and read only the relevant line ranges with
+read_file. Make the change with targeted edits using edit_file; create a file with
+write_file only when the change needs a new one. Do not regenerate, restructure or rewrite
+anything the brief does not concern. When the brief asks for a report or another file in
+the repository, write it where the brief says. When the brief forbids changing some code,
+such as the service's production code, leave it exactly as it is, and report in the file or
+notes the brief asks for anything you could only fix by changing it. Use shell for builds
+and anything else.
+Keep the Dockerfile at the project root building the service and serving it on 8080 as a
+non-root user. Do not put secrets in files.
+You have no Docker daemon; the outer worker will build the Dockerfile.
+Every file you change is pushed to a new branch of the repository once the service passes
+verification. Only finish once the change is complete and the service still builds.
+"""
+
+MAINTENANCE_TESTS_PROMPT = """
+The repository's own unit and integration tests in the checkout (its test files and test
+directories) are part of the code you maintain, and they are pushed with it; the brief may
+be about them. Never delete, skip or weaken a test only to make it pass: a test you add or
+change has to assert what the code rightly does. When a test you would add fails because the
+code is wrong, and the brief forbids changing that code, do not add it; report it as the
+brief asks.
+The repository's checks script, {script}, builds every part of the repository and runs
+all of these tests; verification runs it after you finish and sends its failures back to
+you. A whole run takes many minutes, so do not run the whole script yourself. Before you
+finish, run the tests you added or changed and those of the code you changed, with the
+part's own tool and as the script runs them (read it for the commands, environment and
+number of parallel workers, and use no more workers than it does), and fix what fails;
+build each part you changed.
+""".format(script=CHECKS_SCRIPT)
+
 PARTS_PROMPT = """
 The repository holds more than the service: the `repository_parts` entry of the input lists
 its projects by directory and toolchain, and the task covers all of them. Besides the service
@@ -321,7 +364,7 @@ def unit_tests_prompt(inputs: dict) -> str:
     an onboarding's author leaves the existing code, its tests included, as it is."""
     if not inputs.get('repository') or inputs.get('onboarding'):
         return ''
-    return UNIT_TESTS_PROMPT
+    return MAINTENANCE_TESTS_PROMPT if inputs.get('maintenance') else UNIT_TESTS_PROMPT
 
 
 def repair_prompt(inputs: dict) -> str:
@@ -344,6 +387,8 @@ def base_prompt(inputs: dict, instructions: str) -> str:
         return ONBOARDING_PROMPT.format(instructions=instructions) + ONBOARDING_CHECKS_PROMPT
     # A change to an existing service is told about its checkout by its own prompt.
     if inputs.get('brief'):
+        if inputs.get('maintenance'):
+            return MAINTENANCE_PROMPT.format(instructions=instructions)
         if inputs.get('seam'):
             # Only the seam is added: nothing of the brief is fixed, no other part changes.
             return SEAM_PROMPT.format(instructions=instructions)

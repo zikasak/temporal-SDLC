@@ -22,7 +22,9 @@ TASK_OPENING_MESSAGE = ("Hi! I'll help you work out what needs to be done. Tell 
 KIND_OPTIONS: dict[TaskKind, str] = {
     "new_service": "A new service",
     "api_change": "A change to an existing service's API",
-    "bugfix": "A bugfix or another change that leaves the API as it is",
+    "bugfix": "A bugfix or another change to behaviour that leaves the API as it is",
+    "maintenance": ("Maintenance that changes no behaviour: tests, refactoring, CI, build "
+                    "or dependencies"),
     "docs": "A change to documentation only",
 }
 # The user may still write another kind in the interview.
@@ -31,9 +33,10 @@ KIND_QUESTION: Question = {"question": "What kind of task is this?",
 
 
 # The message the session panel's kind selector sends, such as "Set the task kind to
-# bugfix (Bugfix or other non-API change)."; the web client writes it the same way.
+# bugfix (Bugfix or other behaviour change without API change)."; the web client writes
+# it the same way.
 KIND_SELECTOR_MESSAGE = re.compile(
-    r"Set the task kind to (new_service|api_change|bugfix|docs)\b[^\n]*")
+    r"Set the task kind to (new_service|api_change|bugfix|maintenance|docs)\b[^\n]*")
 
 
 def kind_selector_choice(message: str) -> TaskKind | None:
@@ -139,6 +142,17 @@ KIND_INTERVIEWS: dict[str, str] = {
         "and do not gather anything about the rest of the system. Each turn, ask one "
         "to three focused questions about the missing parts. Once all three are "
         "recorded, tell the user they can press \"Generate document\"." + LAYOUT_CRITERIA
+    ),
+    "maintenance": (
+        " Keep the interview to a short brief: what in the repository should change (such "
+        "as its own tests, the structure of the code, its CI or build, or a dependency), "
+        "what it should be like afterwards, and how to tell the change is complete. The "
+        "service's API and behaviour stay exactly as they are, so record no requirement "
+        "about new behaviour; when the user wants behaviour to change, say that the task "
+        "is a bugfix or an API change instead. Record the brief as technical "
+        "requirements. Each turn, ask one to three focused questions about the missing "
+        "parts. Once the brief is clear, tell the user they can press "
+        "\"Generate document\"."
     ),
     "docs": (
         " Keep the interview to a short brief: which documentation should change, what "

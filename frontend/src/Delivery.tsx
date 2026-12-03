@@ -85,8 +85,8 @@ type VerificationResult = {
 // `review` runs a failed code review again, or goes on from a failed correction of its findings.
 export type GenerationStage = "server" | "tests" | "documentation" | "repository" | "review";
 // The kind of task a session delivers, as the requirements session recorded it.
-export type TaskKind = "new_service" | "api_change" | "bugfix" | "docs";
-const taskKinds: TaskKind[] = ["new_service", "api_change", "bugfix", "docs"];
+export type TaskKind = "new_service" | "api_change" | "bugfix" | "maintenance" | "docs";
+const taskKinds: TaskKind[] = ["new_service", "api_change", "bugfix", "maintenance", "docs"];
 
 /** The task kind a session record carries, or null when it has none. */
 export function taskKind(value: unknown): TaskKind | null {
@@ -1285,11 +1285,14 @@ export function DeliveryResults({ progress, kind = null, documentation = false, 
   const repairing = progress.repairs[progress.repairs.length - 1];
   // A bugfix generates no code and has a baseline instead.
   const change = kind === "bugfix" || progress.baseline_status !== "not_applicable";
+  // Maintenance generates no code and writes no tests: the repository's own contract
+  // tests and checks have to stay green, and its one author is retried.
+  const maintenance = kind === "maintenance";
   // A change, a bugfix or an API change, is published only with a verification that
   // proved all of it. When it proved nothing, the change goes on by retrying its tests,
   // unless a failed stage above already offers that; an API change needs its code first.
   const proved = change || kind === "api_change";
-  const unverified = proved && !progress.tests_error && !progress.baseline_error &&
+  const unverified = !maintenance && proved && !progress.tests_error && !progress.baseline_error &&
     (change || Boolean(progress.code)) &&
     (Boolean(progress.verification_error) || result?.status === "error");
   const service = progress.implementation ? "built" : progress.implementation_error ? "build failed" : "building";
@@ -1316,6 +1319,7 @@ export function DeliveryResults({ progress, kind = null, documentation = false, 
           <p>{stage === "running" ? (progress.component_tests
               ? "Running the contract and component tests against the change…"
               : "Running contract tests against the service…") :
+            maintenance ? `Changing the repository: ${service}…` :
             onboarding ? `Building the existing code with the new Dockerfile: ${service} · Tests: ${progress.tests ? "compiled" : progress.tests_error ? "generation or build failed" : "generating and compiling"}…` :
             change ? (progress.baseline_status === "reproduced" ? `Changing the service: ${service}…` : "Waiting for the baseline…") :
             !progress.code ? "Waiting for server code…" : "Waiting for service and test builds…"}</p>
@@ -1363,6 +1367,13 @@ export function DeliveryResults({ progress, kind = null, documentation = false, 
         </button>
       </div>}
       {progress.verification_error && <p role="alert">{progress.verification_error}</p>}
+      {maintenance && progress.verification_error && !progress.implementation_error &&
+        <div className="generation-failure">
+          <button type="button" className="generate-button" disabled={disabled}
+            onClick={() => onRetry("server")}>
+            {retrying === "server" ? "Making the change again…" : "Make the change again"}
+          </button>
+        </div>}
       {unverified && <div className="generation-failure">
         <button type="button" className="generate-button" disabled={disabled}
           onClick={() => onRetry("tests")}>
