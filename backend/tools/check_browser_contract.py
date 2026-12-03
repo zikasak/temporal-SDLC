@@ -79,7 +79,13 @@ async def run_tests(part: str, contract: Path, operations: list, work: Path) -> 
     failures, passed, reported = errors, 0, set()
     for case in ElementTree.parse(report).getroot().iter('testcase'):
         reported.add(BROWSER_SUITE.case_id(case.get('classname', ''), case.get('name', '')))
+        if case.find('skipped') is not None:
+            # test.skip or test.fixme, conditional or not: reported, but never run.
+            failures.append(f'{case.get("classname")} > {case.get("name")}: skipped (not run)')
+            continue
         failure = case.find('failure')
+        if failure is None:
+            failure = case.find('error')
         if failure is None:
             passed += 1
             continue
