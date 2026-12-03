@@ -577,6 +577,39 @@ template layout. This repository is one such: its `contracts/` describes the bac
 API in Python, its root `Dockerfile` builds the API with its own PostgreSQL, and
 `contract-tests/` is a pytest suite.
 
+### Skills and AGENTS.md
+
+Agents get the skills (Agent Skills format: a folder with a `SKILL.md` whose YAML
+frontmatter gives `name` and `description`, plus optional files) and the root `AGENTS.md`
+of the session's checkout, resolved by `app.skills` at each agent run or activity:
+
+- **Local skills** are the folders `.agents/skills/<name>/` of the checkout holding a
+  valid `SKILL.md`; they apply in every stage. Invalid folders are skipped silently.
+- **Global skills** are uploaded by the administrator on the Settings page
+  (`POST /skills`, a `.zip` of the skill folder or a single `SKILL.md`, at most 5 MB) with
+  the stages (workflow types, as the keys of `GET /settings`) they apply to; `PATCH`
+  changes the stages, `PUT` replaces the upload and `DELETE` removes it, all
+  administrator-only (403 otherwise), while `GET /skills` lists them to everyone. They are
+  kept in the document storage: files under `DOCUMENT_STORAGE_DIR/skills/<storage name>/`,
+  metadata in `app.global_skills` (`app/skills/storage.py`); uploads are validated in
+  `app/skills/uploads.py` (no paths outside the skill folder, no links).
+- A local skill hides a global skill of the same name.
+- **Skill tools** (`app/skills/files.py`): `list_skills`, `read_skill` (the `SKILL.md`,
+  with the list of the skill's other files) and `read_skill_file`. Files come back as text
+  only, cut at 64 KB with a notice; a binary file is refused. Nothing a skill holds is ever
+  executed. The system message of an agent with skills describes the tools.
+- **AGENTS.md**: only the root file, put into the system message of every stage's agents,
+  whole within the AGENTS.md size limit of Settings (`agent.agents_md_chars`, default
+  32000, 0 for unlimited) and cut to it with a truncation notice beyond it.
+
+Agents in the workers (interviewer, architecture, API design, onboarding and chats in a
+repository) read them through `app.skills.service.agent_skills` with their model's
+workflow type. Coding agents in containers have no database access: the sandbox worker
+writes the stage's skills and the size-limited `AGENTS.md` into the workspace as
+`skills-snapshot/` (beside the project, never published) at each run
+(`docker_agents.write_skills_snapshot`), and `app/agent_workflows/runtime.py` builds the
+tools and system message section from that snapshot.
+
 `DeliveryWorkflow.get_state().progress` reports `publication_status` (`waiting`, `running`,
 `completed`, `skipped` when verification did not pass, `error`), `publication` and
 `publication_error`. `publication.verified` is true for everything but a

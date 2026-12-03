@@ -1601,6 +1601,31 @@ h2 {
   margin-top: 28px;
 }
 
+.global-skills { margin-top: 28px; }
+.skill-list { margin: 16px 0 0; padding: 0; list-style: none; }
+.skill-item {
+  display: grid;
+  gap: 12px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.skill-summary { min-width: 0; }
+.skill-summary p { margin: 6px 0 0; overflow-wrap: anywhere; font-size: 0.85rem; }
+.skill-actions { flex-wrap: wrap; }
+.skill-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 8px 0;
+  padding: 0;
+  border: 0;
+}
+.skill-stages legend { margin-bottom: 6px; font-size: 0.85rem; font-weight: 650; }
+.skill-stages .checkbox-label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; }
+.skill-stages input { width: auto; min-height: 0; }
+.skill-upload { margin-top: 20px; }
+.skill-upload h3 { margin: 0 0 8px; font-size: 1rem; }
+
 .login-form input:disabled,
 .github-token-form input:disabled,
 .repository-picker select:disabled {

@@ -138,7 +138,7 @@
   },
   {
     "category": "technical",
-    "component": null,
+    "component": "HTTP API",
     "description": "The backend is a Python 3.12 FastAPI application with Temporal workflows and PostgreSQL storage, in backend/. The web client is a React application in frontend/.",
     "id": "TR-1",
     "priority": "must",
@@ -154,7 +154,7 @@
   },
   {
     "category": "technical",
-    "component": null,
+    "component": "HTTP API",
     "description": "The Dockerfile at the repository root builds the API as a self-contained service with its own PostgreSQL database, served on port 8080 by a non-root user, so that contract tests can run against it alone.",
     "id": "TR-3",
     "priority": "must",
@@ -2156,30 +2156,30 @@
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "Once a requirements, architecture, API design or onboarding session is no longer interviewing (for example the document is written or the delivery runs), the interviewer's last questions are no longer shown in the question form and the message input is not shown, since it takes no more messages; the questions stay readable in the conversation, and the coding agents' open questions are still shown in the question form at the bottom.",
     "id": "FR-274",
     "priority": "must",
     "rationale": "User: once execution started, remove the stale question; it made the phone view unreadable. User agreed to hide the disabled message input of a finished session too.",
-    "title": "No questions or message input once an interview is over",
-    "component": "Web client"
+    "title": "No questions or message input once an interview is over"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "The chat, requirements, architecture, API design and onboarding panels opened over the list of flows show no page title or introduction; the panel starts with its conversation heading.",
     "id": "FR-275",
     "priority": "must",
     "rationale": "User: remove the \"Requirements interview\" title and description to make the panel compact.",
-    "title": "No page title or introduction in a flow panel",
-    "component": "Web client"
+    "title": "No page title or introduction in a flow panel"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "In a window up to 760 px wide, a panel's technical details (repository, branch and checked-out commit, session or request ID, task kind, task flow link, and where it was forked or started from) are not shown in the panel; a \"Details\" button in the panel's bar, opposite \"All flows\", opens them in a dialog, which Escape or its close button closes without closing the panel. In a wider window they are shown under the conversation heading as before.",
     "id": "FR-276",
     "priority": "must",
     "rationale": "User: move technical details into a popup opened from the header row, on the other side of \"All flows\", when there is no room.",
-    "title": "Session details behind a button in a narrow window",
-    "component": "Web client"
+    "title": "Session details behind a button in a narrow window"
   },
   {
     "category": "non_functional",
@@ -2258,5 +2258,167 @@
     "id": "FR-280",
     "priority": "must",
     "title": "Backdrop-close rules apply to all pointer input"
+  },
+  {
+    "category": "functional",
+    "component": "Skills",
+    "description": "Each folder .agents/skills/<name>/ at the root of the session's repository that contains a SKILL.md is a local skill available to the agents of every stage working on that repository, and to no other repository.",
+    "id": "FR-281",
+    "priority": "must",
+    "rationale": "User: local skills from .agents in the repository root; chose the Agent Skills folder layout and that local skills apply to every stage.",
+    "title": "Repository-local skills from .agents"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "The administrator can upload a global skill in the web client, as a .zip of the skill folder or as a single SKILL.md, and select the stages (workflow types) it applies to; a global skill is available to the agents of every user's sessions, but only in the stages selected for it.",
+    "id": "FR-282",
+    "priority": "must",
+    "rationale": "User: global skills loaded through the UI and applied to selected stages; chose administrator-only management, applying to everyone, uploaded as .zip or single SKILL.md.",
+    "title": "Global skills uploaded in the UI for selected stages"
+  },
+  {
+    "category": "functional",
+    "component": "LLM adapters",
+    "description": "Skill contents are not put into the agent's context up front: the agent gets a tool that lists the available skills (name and description), a tool that returns a named skill's SKILL.md, and a tool that returns a named text file of a skill's folder; a skill's content enters the context only when the LLM asks for it.",
+    "id": "FR-283",
+    "priority": "must",
+    "rationale": "User: only a tool to list skills and return them if the LLM asks; chose that extra files of a skill can be read by name.",
+    "title": "Skills loaded on demand through tools"
+  },
+  {
+    "category": "functional",
+    "component": "LLM adapters",
+    "description": "The system message of every agent that has skills available describes the skill tool(s) and when to use them.",
+    "id": "FR-284",
+    "priority": "must",
+    "rationale": "User: information about the tool should be present in the system message.",
+    "title": "Skill tool described in the system message"
+  },
+  {
+    "category": "functional",
+    "component": "Skills",
+    "description": "No skill (local or global) can cause the platform to execute scripts, binaries or other third-party code bundled with or referenced by the skill; a skill's script files are only ever returned to the agent as text.",
+    "id": "FR-285",
+    "priority": "must",
+    "rationale": "User: don't add support for skills executing something third-party; chose that scripts are returned as text only, never run.",
+    "title": "Skills never execute third-party code"
+  },
+  {
+    "category": "functional",
+    "component": "LLM adapters",
+    "description": "When the session's repository has an AGENTS.md file at its root, its complete content is included in the system message of the agents of every stage as long as it is within the AGENTS.md size limit (an oversized file is handled as NFR-17 states); AGENTS.md files in subfolders are not read.",
+    "id": "FR-286",
+    "priority": "must",
+    "rationale": "User: AGENTS.md read completely into the system message; chose only the root file, in every stage. Resolving C-1, the user chose that 'complete content' applies only within the size limit.",
+    "title": "AGENTS.md read into the system message"
+  },
+  {
+    "category": "functional",
+    "component": "Skills",
+    "description": "A skill, local or global, follows the Agent Skills standard: a folder holding a SKILL.md whose frontmatter gives its name and description, plus optional extra files; the name and description are what the skill list shows.",
+    "id": "FR-287",
+    "priority": "must",
+    "rationale": "User chose the Agent Skills standard format.",
+    "title": "Agent Skills format"
+  },
+  {
+    "category": "functional",
+    "component": "HTTP API",
+    "description": "Only the administrator can add, change or remove global skills; the same requests from any other signed-in user answer 403.",
+    "id": "FR-288",
+    "priority": "must",
+    "rationale": "User chose: only the administrator; follows the existing administrator rule for the OpenAI endpoint.",
+    "title": "Only the administrator manages global skills"
+  },
+  {
+    "category": "functional",
+    "component": "Skills",
+    "description": "When a local skill and a global skill available in the same stage have the same name, only the local skill is listed and returned to the agent.",
+    "id": "FR-289",
+    "priority": "must",
+    "rationale": "User chose: the local (repository) skill overrides the global one.",
+    "title": "Local skill overrides a global one with the same name"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "The administrator can list the global skills in the web client, change the stages a skill applies to, replace a skill by uploading it again, and delete it; a deleted skill is no longer listed to any agent.",
+    "id": "FR-290",
+    "priority": "must",
+    "rationale": "User chose: list, change its stages, replace (re-upload) and delete.",
+    "title": "Manage uploaded global skills"
+  },
+  {
+    "category": "functional",
+    "component": "Model settings",
+    "description": "GET /settings returns, and PUT /settings optionally sets, an agent setting for the AGENTS.md size limit in characters, shared by every workflow type and set on the Settings page (default 32000; 0 means unlimited); a PUT without it leaves it unchanged.",
+    "id": "FR-291",
+    "priority": "must",
+    "rationale": "User chose: configurable in Settings, default 32,000; resolving C-1, 0 means unlimited.",
+    "title": "AGENTS.md size limit configurable in Settings"
+  },
+  {
+    "category": "functional",
+    "component": "Skills",
+    "description": "A global skill upload without a SKILL.md, whose SKILL.md frontmatter lacks a name or description, that is not a readable .zip or SKILL.md, or whose archive holds paths outside the skill folder is answered with 422 and a detail, and nothing is saved.",
+    "id": "FR-292",
+    "priority": "must",
+    "rationale": "User chose: reject with 422 and a detail; nothing saved.",
+    "title": "Invalid global skill upload rejected"
+  },
+  {
+    "category": "functional",
+    "component": "Skills",
+    "description": "A folder in .agents/skills without a SKILL.md, or whose SKILL.md frontmatter lacks a name or description, is silently left out of the skill list, and the valid local skills are still listed.",
+    "id": "FR-293",
+    "priority": "must",
+    "rationale": "User chose: skip it silently and list the valid ones.",
+    "title": "Invalid local skills skipped"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "A signed-in user who is not the administrator sees the list of global skills with their selected stages in the web client, but no controls to upload, change or delete them.",
+    "id": "FR-294",
+    "priority": "must",
+    "rationale": "User chose: yes, read-only.",
+    "title": "Global skills visible read-only to non-administrators"
+  },
+  {
+    "category": "non_functional",
+    "component": "HTTP API",
+    "description": "A global skill upload larger than 5 MB is rejected with an error and nothing is saved.",
+    "id": "NFR-16",
+    "priority": "must",
+    "rationale": "User chose to limit the upload size, e.g. 5 MB zip.",
+    "title": "Global skill upload size limit"
+  },
+  {
+    "category": "non_functional",
+    "component": "Skills",
+    "description": "When the AGENTS.md size limit is greater than 0, an AGENTS.md longer than that limit is included in the system message truncated to the limit, followed by a notice that it was truncated; when the limit is 0, AGENTS.md is always included whole.",
+    "id": "NFR-17",
+    "priority": "must",
+    "rationale": "User chose to truncate an oversized AGENTS.md with a notice; resolving C-1, the user added that 0 means unlimited.",
+    "title": "Oversized AGENTS.md truncated with a notice"
+  },
+  {
+    "category": "technical",
+    "component": "Document storage",
+    "description": "Uploaded global skills (their files and selected stages) are stored in the existing document storage.",
+    "id": "TR-17",
+    "priority": "must",
+    "rationale": "User chose the existing document storage.",
+    "title": "Global skills kept in document storage"
+  },
+  {
+    "category": "technical",
+    "component": "LLM adapters",
+    "description": "README.md and docs/service-implementation.md describe local skills in .agents/skills, global skills uploaded through the UI and their stages, the skill tools, AGENTS.md support and its size limit setting.",
+    "id": "TR-18",
+    "priority": "should",
+    "rationale": "User chose: update README.md and docs/service-implementation.md.",
+    "title": "Document skills and AGENTS.md support"
   }
 ]

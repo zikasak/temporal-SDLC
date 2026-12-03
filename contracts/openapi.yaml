@@ -4086,13 +4086,13 @@ paths:
       summary: Get the model settings
       description: 'The adapter, model, thinking level and compaction threshold of
         every LLM workflow type, including the requirements_review entry used by the
-        requirements reviewer of tasks and onboardings, the agent settings, with labels
-        and the selectable models of each provider and their context windows where
-        reported, and the openai_endpoint section shaped by role: base URL, display
-        name and whether an API key is set for the administrator, only the display
-        name for anyone else. The openai adapter is offered in providers only while
-        an endpoint base URL is saved. 503 when a saved key cannot be read without
-        a valid SETTINGS_ENCRYPTION_KEY.'
+        requirements reviewer of tasks and onboardings, the agent settings (including
+        the AGENTS.md size limit agents_md_chars), with labels and the selectable
+        models of each provider and their context windows where reported, and the
+        openai_endpoint section shaped by role: base URL, display name and whether
+        an API key is set for the administrator, only the display name for anyone
+        else. The openai adapter is offered in providers only while an endpoint base
+        URL is saved. 503 when a saved key cannot be read without a valid SETTINGS_ENCRYPTION_KEY.'
       tags:
       - settings
       responses:
@@ -4123,6 +4123,7 @@ paths:
       - FR-183
       - FR-184
       - NFR-8
+      - FR-291
     put:
       operationId: putSettings
       summary: Save the model settings
@@ -4132,19 +4133,21 @@ paths:
         is saved. 422 when a compaction_tokens of a workflow type that is not claude
         exceeds the context window its provider reports for the selected model. The
         optional agent section replaces the agent settings; without it they stay unchanged.
-        The optional openai_endpoint section is administrator only: 403 for any other
-        user whose body contains it (also when null), while a body without it saves
-        their workflow settings and leaves the endpoint unchanged. openai_endpoint.base_url
-        must be an http or https URL of at most 2048 characters and display_name at
-        most 100 characters after trimming (422 otherwise). Saving the endpoint with
-        a changed base URL or API key first sends GET {base URL}/models with the new
-        key, or the stored one when api_key is omitted or null, waiting at most 10
-        seconds; when it does not answer successfully, 422 with a detail giving the
-        HTTP status it answered or the connection error (never the key); 422 also
-        when the base URL changed and no new key was given. A change of the display
-        name alone saves without a check. An empty api_key saves the endpoint without
-        a key. openai_endpoint null removes the endpoint; while any workflow type''s
-        saved adapter is openai it answers 409 with an OpenAIEndpointRemovalConflict
+        Within it, agents_md_chars (the AGENTS.md size limit, 0 for unlimited) is
+        optional: omitted, the saved limit stays unchanged; a negative value answers
+        422 and saves nothing. The optional openai_endpoint section is administrator
+        only: 403 for any other user whose body contains it (also when null), while
+        a body without it saves their workflow settings and leaves the endpoint unchanged.
+        openai_endpoint.base_url must be an http or https URL of at most 2048 characters
+        and display_name at most 100 characters after trimming (422 otherwise). Saving
+        the endpoint with a changed base URL or API key first sends GET {base URL}/models
+        with the new key, or the stored one when api_key is omitted or null, waiting
+        at most 10 seconds; when it does not answer successfully, 422 with a detail
+        giving the HTTP status it answered or the connection error (never the key);
+        422 also when the base URL changed and no new key was given. A change of the
+        display name alone saves without a check. An empty api_key saves the endpoint
+        without a key. openai_endpoint null removes the endpoint; while any workflow
+        type''s saved adapter is openai it answers 409 with an OpenAIEndpointRemovalConflict
         body (a detail naming those workflow types plus their workflow_types list)
         and clears nothing; it succeeds without change when no endpoint is saved.
         The endpoint and the workflow settings are saved in one transaction: any error
@@ -4208,6 +4211,305 @@ paths:
       - FR-184
       - NFR-8
       - TR-7
+      - FR-291
+  /skills:
+    get:
+      operationId: getSkills
+      summary: List global skills
+      description: Every global skill with its selected stages, ordered by name, for
+        every signed-in user (read-only for anyone but the administrator). Local skills
+        in a repository's .agents/skills are not listed here.
+      tags:
+      - skills
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GlobalSkill'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-requirements:
+      - FR-282
+      - FR-290
+      - FR-294
+      - TR-17
+    post:
+      operationId: postSkills
+      summary: Upload a global skill
+      description: Administrator only (403 otherwise). Multipart form data with a
+        .zip of the skill folder or a single SKILL.md and the stages it applies to.
+        422 with a detail, saving nothing, when there is no SKILL.md, its frontmatter
+        lacks a name or description, the file is not a readable .zip or SKILL.md,
+        the archive holds paths outside the skill folder, or a workflow type is unknown.
+        413 when the upload is larger than 5 MB, saving nothing. 409 when a global
+        skill with the same name already exists (replace it through PUT /skills/{skill_id}).
+      tags:
+      - skills
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GlobalSkillUpload'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GlobalSkill'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request Entity Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Unsupported Media Type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-requirements:
+      - FR-282
+      - FR-287
+      - FR-288
+      - FR-292
+      - NFR-16
+      - TR-17
+  /skills/{skill_id}:
+    put:
+      operationId: putSkillsBySkillId
+      summary: Replace a global skill
+      description: Administrator only (403 otherwise). Replaces the chosen skill's
+        files and stages with a new upload, with the same validation and 5 MB limit
+        as POST /skills, in one transaction; the previous files are removed. When
+        the upload's name differs, the skill takes the new name; 409, saving nothing,
+        when another global skill already has it. 404 for an unknown skill.
+      tags:
+      - skills
+      parameters:
+      - name: skill_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GlobalSkillUpload'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GlobalSkill'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request Entity Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Unsupported Media Type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-requirements:
+      - FR-288
+      - FR-290
+      - FR-292
+      - NFR-16
+      - TR-17
+    patch:
+      operationId: patchSkillsBySkillId
+      summary: Change a global skill's stages
+      description: Administrator only (403 otherwise). Replaces the stages (workflow
+        types) the skill applies to. 422 for an unknown workflow type; 404 for an
+        unknown skill.
+      tags:
+      - skills
+      parameters:
+      - name: skill_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GlobalSkillStagesInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GlobalSkill'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-requirements:
+      - FR-282
+      - FR-288
+      - FR-290
+    delete:
+      operationId: deleteSkillsBySkillId
+      summary: Delete a global skill
+      description: Administrator only (403 otherwise). Deletes the skill and its files;
+        it is no longer listed to any agent from the next agent run or activity on.
+        404 for an unknown skill.
+      tags:
+      - skills
+      parameters:
+      - name: skill_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-requirements:
+      - FR-288
+      - FR-290
   /workflows:
     get:
       operationId: getWorkflows
@@ -6141,6 +6443,15 @@ components:
           description: 1000 to 10000000 (422 otherwise); default 32000. Contracts
             whose embedded form is longer reach coding agents as an index plus read-only
             files instead of whole.
+        agents_md_chars:
+          type: integer
+          description: 'The AGENTS.md size limit in characters: the root AGENTS.md
+            of the session''s repository is put into every stage''s system message
+            whole when it is at most this long, otherwise truncated to it and followed
+            by a truncation notice. 0 means unlimited; default 32000; a negative value
+            answers 422 and nothing of the request is saved. In PUT /settings, omitting
+            it (or omitting agent) leaves the saved limit unchanged; always present
+            in responses.'
       required:
       - contract_embed_chars
     SettingsView:
@@ -6385,6 +6696,84 @@ components:
       required:
       - detail
       - reason
+    GlobalSkill:
+      type: object
+      description: A global skill uploaded through the web client, following the Agent
+        Skills standard, available to the agents of every user's sessions in its selected
+        stages.
+      properties:
+        skill_id:
+          type: string
+          description: Server-assigned ID of the skill; kept when the skill is replaced.
+        name:
+          type: string
+          description: The name from the SKILL.md frontmatter; unique among global
+            skills.
+        description:
+          type: string
+          description: The description from the SKILL.md frontmatter, as the agents'
+            skill list shows it.
+        workflow_types:
+          type: array
+          items:
+            type: string
+          description: The stages (LLM workflow types, as the keys of GET /settings
+            workflows) the skill applies to; empty when none is selected, and the
+            skill then reaches no agent.
+        files:
+          type: array
+          items:
+            type: string
+          description: Paths of the skill's files relative to its folder, SKILL.md
+            included.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+          description: When the skill was last replaced or its stages changed.
+      required:
+      - skill_id
+      - name
+      - description
+      - workflow_types
+      - files
+      - created_at
+      - updated_at
+    GlobalSkillUpload:
+      type: object
+      description: 'Multipart form data uploading a global skill: a .zip of the skill
+        folder or a single SKILL.md, at most 5 MB, with the stages it applies to.'
+      properties:
+        file:
+          type: string
+          format: binary
+          description: A .zip of the skill folder or a single SKILL.md whose frontmatter
+            has a name and description; the archive may hold no paths outside the
+            skill folder.
+        workflow_types:
+          type: array
+          items:
+            type: string
+          description: The stages (LLM workflow types) the skill applies to, one form
+            field per type; an unknown workflow type answers 422. Omitted saves the
+            skill with no stages, so it reaches no agent until stages are selected.
+      required:
+      - file
+    GlobalSkillStagesInput:
+      type: object
+      description: The stages a global skill applies to.
+      properties:
+        workflow_types:
+          type: array
+          items:
+            type: string
+          description: 'The LLM workflow types the skill applies to, replacing the
+            current selection; an unknown workflow type answers 422. An empty list
+            is allowed: the skill is kept but reaches no agent.'
+      required:
+      - workflow_types
     Error:
       type: object
       properties:

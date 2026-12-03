@@ -198,7 +198,7 @@ async def test_compaction_starts_within_the_model_window_and_agent_settings_are_
     assert initial['workflows']['review']['compaction_tokens'] == 48000
     assert initial['providers']['pi']['models'][0]['context_window'] == 200000
     assert initial['workflows']['chat']['compaction_tokens'] == 48000
-    assert initial['agent'] == {'contract_embed_chars': 32000}
+    assert initial['agent'] == {'contract_embed_chars': 32000, 'agents_md_chars': 32000}
     workflows = copy.deepcopy(initial['workflows'])
     workflows['chat'] = {'adapter': 'pi', 'model': 'openai/saved-pi-model',
                          'thinking_level': 'default', 'compaction_tokens': 200001}
@@ -215,7 +215,9 @@ async def test_compaction_starts_within_the_model_window_and_agent_settings_are_
     response = await client.put('/settings', json={'workflows': workflows,
                                                    'agent': {'contract_embed_chars': 60000}})
     assert response.status_code == 200
-    assert response.json()['agent'] == {'contract_embed_chars': 60000}
+    # The AGENTS.md size limit left out of the agent settings stays as saved.
+    assert response.json()['agent'] == {'contract_embed_chars': 60000,
+                                        'agents_md_chars': 32000}
     assert (await storage.get_workflow_settings('chat')).compaction_tokens == 150000
 
     # Without agent settings in the body, the saved ones stay.
@@ -223,13 +225,24 @@ async def test_compaction_starts_within_the_model_window_and_agent_settings_are_
     response = await client.put('/settings', json={'workflows': workflows})
     assert response.status_code == 200
     saved = (await client.get('/settings')).json()
-    assert saved['agent'] == {'contract_embed_chars': 60000}
+    assert saved['agent'] == {'contract_embed_chars': 60000, 'agents_md_chars': 32000}
     assert saved['workflows']['chat']['compaction_tokens'] == 0
     for agent in ({'contract_embed_chars': 999}, {'contract_embed_chars': 10_000_001},
-                  {'unknown': 1}):
+                  {'unknown': 1}, {'contract_embed_chars': 60000, 'agents_md_chars': -1}):
         assert (await client.put('/settings', json={'workflows': workflows,
                                                     'agent': agent})).status_code == 422
-    assert (await client.get('/settings')).json()['agent'] == {'contract_embed_chars': 60000}
+    assert (await client.get('/settings')).json()['agent'] == {
+        'contract_embed_chars': 60000, 'agents_md_chars': 32000}
+
+    # 0 lifts the AGENTS.md size limit; a later save without it keeps it.
+    response = await client.put('/settings', json={
+        'workflows': workflows, 'agent': {'contract_embed_chars': 60000, 'agents_md_chars': 0}})
+    assert response.status_code == 200
+    assert response.json()['agent']['agents_md_chars'] == 0
+    response = await client.put('/settings', json={
+        'workflows': workflows, 'agent': {'contract_embed_chars': 50000}})
+    assert response.status_code == 200
+    assert response.json()['agent'] == {'contract_embed_chars': 50000, 'agents_md_chars': 0}
 
 
 async def test_catalog_changes_and_provider_failure_never_overwrite_settings(
