@@ -135,6 +135,31 @@ async def test_native_review_stops_after_writing_findings(
     assert len(requests) == 1
 
 
+async def test_native_review_that_only_says_it_wrote_findings_is_told_to_write_them(
+        claude_http, tmp_path, monkeypatch):
+    """A reviewer that ended with a text reply claiming an empty findings.json, without
+    writing it, failed the whole review although it had turns left."""
+    from dataclasses import replace
+
+    from app.review.agent import FINDINGS, review_profile
+
+    replies, requests = claude_http
+    monkeypatch.setenv('TEST_AGENT_MAX_TURNS', '5')
+    replies.extend([
+        [{'type': 'text', 'text': 'I found nothing, so `findings.json` has an empty list.'}],
+        [native_call('report', 'write_file', path=FINDINGS, content='{"findings": []}')],
+    ])
+    root = tmp_path / 'review'
+    root.mkdir()
+    profile = replace(review_profile('{}', {'label': 'Python', 'build_dirs': []}, None),
+                      root=root, max_turns_env='TEST_AGENT_MAX_TURNS')
+
+    await runtime.run_agent(profile)
+
+    assert json.loads((root / FINDINGS).read_text()) == {'findings': []}
+    assert 'it was not written' in str(requests[1]['messages'][-1])
+
+
 @pytest.mark.parametrize('turns', [1, 3, 5])
 async def test_correction_queries_share_the_stage_turn_budget(
         claude_http, tmp_path, monkeypatch, turns):

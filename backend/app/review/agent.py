@@ -13,6 +13,9 @@ ROOT = Path('/workspace/review')
 CONTRACTS = Path('/workspace/contracts')
 FINDINGS = 'findings.json'
 TARGETS = {'implementation', 'tests', 'both'}
+# How many times a failed findings check, such as a reply that only says findings.json was
+# written, is sent back to the reviewer while it has turns left.
+COMPLETION_FEEDBACK = 2
 
 # What the session's language calls itself, written by the host.
 LANGUAGE = Path('/workspace/language.json')
@@ -383,9 +386,16 @@ def prompt(inputs: dict, label: str) -> str:
 
 def validate_completion(root: Path) -> None:
     try:
-        result = json.loads((root / FINDINGS).read_text())
-    except (OSError, ValueError) as exc:
-        raise RuntimeError('Agent finished without a readable findings.json') from exc
+        text = (root / FINDINGS).read_text()
+    except OSError as exc:
+        raise RuntimeError('Agent finished without a readable findings.json: it was not '
+                           'written. Write it in the project root with write_file.') from exc
+    try:
+        result = json.loads(text)
+    except ValueError as exc:
+        raise RuntimeError(f'Agent finished without a readable findings.json: it is not valid '
+                           f'JSON ({exc}). Write only the JSON object, with no other text.'
+                           ) from exc
     if not isinstance(result, dict) or not isinstance(result.get('findings'), list):
         raise RuntimeError('findings.json does not hold a findings list')
     for item in result['findings']:
@@ -398,21 +408,25 @@ def validate_completion(root: Path) -> None:
             raise RuntimeError('A finding\'s repeats must be the number of an earlier finding')
 
 
-async def main() -> None:
-    context = await run_sync(Path('/workspace/input.json').read_text)
-    inputs = json.loads(context)
-    language = json.loads(await run_sync(LANGUAGE.read_text))
-    await run_agent(AgentProfile(
-        root=ROOT, prompt=prompt(inputs, language['label']),
+def review_profile(context: str, language: dict, contracts: Path | None) -> AgentProfile:
+    """The reviewer's run, from the input.json text and the session's language."""
+    return AgentProfile(
+        root=ROOT, prompt=prompt(json.loads(context), language['label']),
         initial_messages=[context],
         max_turns_env='REVIEW_MAX_TURNS', validate_completion=validate_completion,
         completion_message='Code review completed',
         exhaustion_message='Code review exceeded the tool-turn limit',
         completion_file=FINDINGS, checkpoint_prompt=CHECKPOINT_PROMPT, working_notes=True,
-        wrap_up_prompt=WRAP_UP_PROMPT,
-        contracts=CONTRACTS if await run_sync(CONTRACTS.is_dir) else None,
-        build_dirs=language['build_dirs'],
-    ))
+        wrap_up_prompt=WRAP_UP_PROMPT, completion_feedback=COMPLETION_FEEDBACK,
+        contracts=contracts, build_dirs=language['build_dirs'],
+    )
+
+
+async def main() -> None:
+    context = await run_sync(Path('/workspace/input.json').read_text)
+    language = json.loads(await run_sync(LANGUAGE.read_text))
+    await run_agent(review_profile(
+        context, language, CONTRACTS if await run_sync(CONTRACTS.is_dir) else None))
 
 
 if __name__ == '__main__':

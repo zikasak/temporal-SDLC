@@ -336,7 +336,9 @@ The application loop reports the remaining turn budget during its last ten turns
 asking the agent to finish its required files. History compaction does not reset the
 turn budget. The review stage ends as soon as it writes a valid `findings.json`, including
 on the final allowed tool turn; it needs no additional model reply. Native Claude and Pi
-reviews also stop after this file is written. Missing or malformed findings still fail the review.
+reviews also stop after this file is written. A review that ends while turns remain with
+`findings.json` missing or malformed, such as one whose reply only says it wrote the file,
+is told why and continues, up to twice; after that, or on its last turn, the review fails.
 
 Host checks may skip or decide a review run, each only where it is certain and each behind
 its own setting, off by default until compared with reviews without it
