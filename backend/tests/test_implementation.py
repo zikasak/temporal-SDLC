@@ -627,3 +627,22 @@ async def test_a_maintenance_author_is_told_to_keep_behaviour_and_may_change_the
     workspace = tmp_path / 'workspace'
     prepared.populate(workspace)
     assert (workspace / 'service/src/test/OrdersTest.java').read_text() == 'project tests'
+
+
+async def test_a_maintenance_repair_does_not_bring_back_unit_tests_its_author_removed(tmp_path):
+    session = tmp_path / 'session'
+    for name in ('src/main/Api.java', 'Dockerfile', 'src/test/OrdersTest.java'):
+        (session / 'repository' / name).parent.mkdir(parents=True, exist_ok=True)
+        (session / 'repository' / name).write_text('x')
+    # The published tree of the first run: the unit tests were removed, as asked.
+    for name in ('src/main/Api.java', 'Dockerfile'):
+        (session / 'implementation/service' / name).parent.mkdir(parents=True, exist_ok=True)
+        (session / 'implementation/service' / name).write_text('x')
+    context = {'requirements': [], 'language': 'java', 'maintenance': True,
+               'brief': {'requirements': [], 'requirements_document': 'Drop the tests.'},
+               'repository': {'full_name': 'octocat/project', 'branch': 'main'},
+               'repair': {'attempt': 1, 'instructions': 'Fix the build.'}}
+    workspace = tmp_path / 'workspace'
+    activities.prepare_inputs(get_language('java'), session, context).populate(workspace)
+    assert (workspace / 'service/src/main/Api.java').is_file()
+    assert not (workspace / 'service/src/test').exists()

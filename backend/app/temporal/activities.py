@@ -547,8 +547,11 @@ async def publish_repository_from(
     component tests; the contract written is `contract`."""
     registered = session_language(contract['language'])
     target, service, suite = workspace.checkout, workspace.service, workspace.suite
-    # The unit tests too, when the service's author maintained them.
-    service_files = await run_sync(published_files, registered, service)
+    # The unit tests too, when the service's author maintained them. A maintenance task's
+    # author always did, so a tree without any removed them all.
+    service_files = (partial(is_service_file, registered, unit_tests=True)
+                     if kind == 'maintenance'
+                     else await run_sync(published_files, registered, service))
     contract_tests = (bool(components.get('contract_tests')) if components is not None
                       else kind != 'maintenance')
     sources = [target, service, *([suite] if contract_tests else [])]
