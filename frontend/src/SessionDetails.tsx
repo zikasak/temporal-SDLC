@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useBackdropClose } from "./backdrop";
 
 /** The right end of the flow panel's bar, where a panel puts its details button when the
  * window is narrow; null outside the panel or before the bar is mounted. */
@@ -45,6 +46,7 @@ export function SessionDetails({ show, children }: {
 function DetailsDialog({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
+  const backdrop = useBackdropClose(onClose);
   useEffect(() => {
     const element = dialog.current;
     if (!element || element.open) return;
@@ -57,10 +59,8 @@ function DetailsDialog({ onClose, children }: { onClose: () => void; children: R
         event.preventDefault();
         onClose();
       }}
-      onClick={(event) => {
-        // A press on the backdrop, outside the dialog's box, closes it.
-        if (event.target === event.currentTarget) onClose();
-      }}>
+      // A press that starts and ends on the backdrop, outside the dialog's box, closes it.
+      {...backdrop}>
       {/* The dialog has no padding of its own, so that a press on it is on the backdrop. */}
       <div className="details-dialog-body">
         <div className="details-dialog-header">
