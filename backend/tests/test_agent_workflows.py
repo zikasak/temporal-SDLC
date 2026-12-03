@@ -578,7 +578,8 @@ def _process_gone(pid: int) -> bool:
     """Whether the process has exited: no longer listed, or a zombie awaiting its reaper."""
     try:
         stat = Path(f'/proc/{pid}/stat').read_text()
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
+        # The process can be reaped between opening its stat file and reading it.
         return True
     return stat.rsplit(')', 1)[1].split()[0] in ('Z', 'X')
 
