@@ -1,2158 +1,2158 @@
 [
   {
     "category": "functional",
+    "component": "Auth module",
     "description": "While no account exists, anyone can register one with a login and a password and is signed in as its administrator. Once any account exists, registration is closed and answers 403. GET /auth/registration tells whether it is still open.",
     "id": "FR-1",
     "priority": "must",
     "rationale": "The first user sets up the instance without an operator.",
-    "title": "Register the first account",
-    "component": "Auth module"
+    "title": "Register the first account"
   },
   {
     "category": "functional",
+    "component": "Auth module",
     "description": "A user signs in with login and password and receives a bearer token, which is also set as an HttpOnly, SameSite=Strict session cookie. An unknown login or a wrong password answers 401 without saying which. Logins are compared case-insensitively and surrounding whitespace is ignored.",
     "id": "FR-2",
     "priority": "must",
-    "title": "Sign in",
-    "component": "Auth module"
+    "title": "Sign in"
   },
   {
     "category": "functional",
+    "component": "Auth module",
     "description": "GET /auth/me returns the signed-in user's login, when the session expires and whether the user is the administrator.",
     "id": "FR-4",
     "priority": "must",
-    "title": "Current user",
-    "component": "Auth module"
+    "title": "Current user"
   },
   {
     "category": "functional",
+    "component": "Auth module",
     "description": "POST /auth/logout clears the session cookie and answers 204, signed in or not.",
     "id": "FR-5",
     "priority": "must",
-    "title": "Sign out",
-    "component": "Auth module"
+    "title": "Sign out"
   },
   {
     "category": "functional",
+    "component": "Auth module",
     "description": "Only the first user, the administrator, lists accounts (login and creation time) and creates new ones; any other user receives 403. Creating a login that already exists answers 409.",
     "id": "FR-6",
     "priority": "must",
-    "title": "Administer accounts",
-    "component": "Auth module"
+    "title": "Administer accounts"
   },
   {
     "category": "functional",
+    "component": "Auth module",
     "description": "A login is an email address or a username of letters, digits and . _ % + -, 3 to 254 characters. A password has 8 to 1024 characters. Anything else answers 422 when an account is created.",
     "id": "FR-7",
     "priority": "must",
-    "title": "Validate account details",
-    "component": "Auth module"
+    "title": "Validate account details"
   },
   {
     "category": "functional",
+    "component": "GitHub connector",
     "description": "Signed-in users list the repositories the GitHub App installation can access and the branches of one of them, a page at a time with the number of the next page.",
     "id": "FR-9",
     "priority": "must",
-    "title": "Browse repositories",
-    "component": "GitHub connector"
+    "title": "Browse repositories"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "A finalized task is delivered: code is generated or changed, the service and its contract tests are written by separate coding agents, and verification runs the tests against the built service, repairing the failing side a bounded number of times. A bugfix's new tests must first fail against the service as the repository holds it. The session shows the delivery's progress, its agents' questions can be answered, and a failed stage can be retried.",
     "id": "FR-14",
     "priority": "must",
-    "title": "Deliver the task",
-    "component": "Orchestration worker"
+    "title": "Deliver the task"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "Only a delivery that passed verification is pushed, with the repository's updated contract and contract tests, to a new branch of the session's repository. A documentation change, which has no check yet, is pushed and marked as unverified.",
     "id": "FR-15",
     "priority": "must",
-    "title": "Publish verified work",
-    "component": "Orchestration worker"
+    "title": "Publish verified work"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "A user sends a free-form request, optionally with one attached file and a repository to work in, follows it up, retries a failed answer or forks the conversation after one of their messages. Attachments and generated documents can be downloaded.",
     "id": "FR-16",
     "priority": "must",
-    "title": "Chat with the LLM",
-    "component": "Session services"
+    "title": "Chat with the LLM"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "Signed-in users list the workflow executions of the namespace, newest first, 50 per page, optionally of one workflow type, continuing with the returned page token.",
     "id": "FR-17",
     "priority": "should",
-    "title": "List workflow executions",
-    "component": "Session services"
+    "title": "List workflow executions"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "While a requirements session waits for the user, its branch can be checked out again at its latest commit, which the interview reads and the task is finalized against from then on, such as a commit that added the contract the task needs. The session shows the commit it is checked out at. A failed update keeps the earlier checkout and says so.",
     "id": "FR-19",
     "priority": "must",
-    "title": "Update a session's checkout",
-    "component": "Session services"
+    "title": "Update a session's checkout"
   },
   {
     "category": "non_functional",
+    "component": "Auth module",
     "description": "Sign-in and registration attempts are limited per client address per minute (AUTH_LOGIN_ATTEMPTS_PER_MINUTE, default 10); further attempts answer 429 with Retry-After.",
     "id": "NFR-1",
     "priority": "must",
-    "title": "Limit sign-in attempts",
-    "component": "Auth module"
+    "title": "Limit sign-in attempts"
   },
   {
     "category": "non_functional",
+    "component": "Auth module",
     "description": "Passwords, private keys and tokens are never part of a response or a validation error. Passwords are stored as salted scrypt hashes and the GitHub App key is stored encrypted.",
     "id": "NFR-2",
     "priority": "must",
-    "title": "Never echo secrets",
-    "component": "Auth module"
+    "title": "Never echo secrets"
   },
   {
     "category": "non_functional",
+    "component": "HTTP API",
     "description": "When Temporal answers a request with an error or the request storage cannot be reached, an endpoint answers 503 with a detail saying which.",
     "id": "NFR-4",
     "priority": "must",
-    "title": "Report unavailable dependencies",
-    "component": "HTTP API"
+    "title": "Report unavailable dependencies"
   },
   {
     "category": "non_functional",
+    "component": "HTTP API",
     "description": "Messages and tasks have at most 10000 characters, an attachment at most 20 MiB and GitHub configuration input at most 16 KiB; larger input answers 413 or 422.",
     "id": "NFR-5",
     "priority": "must",
-    "title": "Bound request sizes",
-    "component": "HTTP API"
+    "title": "Bound request sizes"
   },
   {
     "category": "non_functional",
+    "component": "HTTP API",
     "description": "Malformed input answers 422 with a detail; an unknown session or request ID answers 404; an action the session's state does not allow answers 409.",
     "id": "NFR-6",
     "priority": "must",
-    "title": "Validation errors",
-    "component": "HTTP API"
+    "title": "Validation errors"
   },
   {
     "category": "technical",
+    "component": null,
     "description": "The backend is a Python 3.12 FastAPI application with Temporal workflows and PostgreSQL storage, in backend/. The web client is a React application in frontend/.",
     "id": "TR-1",
     "priority": "must",
-    "title": "Stack",
-    "component": null
+    "title": "Stack"
   },
   {
     "category": "technical",
+    "component": "Sandbox worker",
     "description": "Coding agents run in Docker containers built by the workers, without access to Temporal, the database or Docker.",
     "id": "TR-2",
     "priority": "must",
-    "title": "Isolated coding agents",
-    "component": "Sandbox worker"
+    "title": "Isolated coding agents"
   },
   {
     "category": "technical",
+    "component": null,
     "description": "The Dockerfile at the repository root builds the API as a self-contained service with its own PostgreSQL database, served on port 8080 by a non-root user, so that contract tests can run against it alone.",
     "id": "TR-3",
     "priority": "must",
-    "title": "Verifiable service image",
-    "component": null
+    "title": "Verifiable service image"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The delivery pipeline runs a code review step only once both the implementation and the tests exist and verification has shown that they pass against each other.",
     "id": "FR-20",
     "priority": "must",
     "rationale": "User asked for a review step that runs after implementation and tests are ready and verified against each other.",
-    "title": "Code review step after successful verification",
-    "component": "Orchestration worker"
+    "title": "Code review step after successful verification"
   },
   {
     "category": "functional",
+    "component": "Coding agent containers",
     "description": "The code review step examines only the changes made by the current delivery and reports no findings about code that the delivery did not change.",
     "id": "FR-21",
     "priority": "must",
     "rationale": "User: the step should verify the changes, and only them.",
-    "title": "Review covers only the delivery's changes",
-    "component": "Coding agent containers"
+    "title": "Review covers only the delivery's changes"
   },
   {
     "category": "functional",
+    "component": "Coding agent containers",
     "description": "The code review step looks for potential issues in the changes that the passing test suite does not cover.",
     "id": "FR-22",
     "priority": "must",
     "rationale": "User: verify the changes for potential issues not covered by tests.",
-    "title": "Review targets issues the tests do not cover",
-    "component": "Coding agent containers"
+    "title": "Review targets issues the tests do not cover"
   },
   {
     "category": "functional",
+    "component": "Coding agent containers",
     "description": "The reviewing LLM's instructions state that not every observation is worth reporting, so that it reports only findings significant enough to need a correction.",
     "id": "FR-23",
     "priority": "must",
     "rationale": "User: the LLM should know that not everything is worth mentioning.",
-    "title": "Reviewer told not every observation is worth reporting",
-    "component": "Coding agent containers"
+    "title": "Reviewer told not every observation is worth reporting"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the code review step reports findings, they are passed as input to the next repair cycle.",
     "id": "FR-24",
     "priority": "must",
     "rationale": "User: findings should be passed to the next cycle.",
-    "title": "Review findings passed to the next repair cycle",
-    "component": "Orchestration worker"
+    "title": "Review findings passed to the next repair cycle"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "Whether the next cycle runs the implementation worker, the test generation worker, or both is decided by the nature of the review findings.",
     "id": "FR-25",
     "priority": "must",
     "rationale": "User: whether the implementation or testing worker runs depends on the nature of the findings.",
-    "title": "Findings decide which worker runs",
-    "component": "Orchestration worker"
+    "title": "Findings decide which worker runs"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "After a round that corrects review findings, the pipeline runs verification again and, once verification passes, runs the code review step again.",
     "id": "FR-27",
     "priority": "must",
     "rationale": "User chose: verify again, then review again.",
-    "title": "Verify and review again after fixing findings",
-    "component": "Orchestration worker"
+    "title": "Verify and review again after fixing findings"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The number of review-driven correction rounds is capped at 5 by a limit of its own, separate from the existing limit of 5 test repair rounds, and review rounds do not use up test repair rounds.",
     "id": "FR-28",
     "priority": "must",
     "rationale": "User chose a separate limit of review rounds, set to 5 like test repairs.",
-    "title": "Separate limit of 5 review rounds",
-    "component": "Orchestration worker"
+    "title": "Separate limit of 5 review rounds"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When review findings remain after the review round limit is reached and the tests pass, the delivery is still pushed to the repository, marked as unverified, and a flag that asks a human for attention is raised in the delivery progress.",
     "id": "FR-29",
     "priority": "must",
     "rationale": "User: push as unverified, raise a flag to the human.",
-    "title": "Push as unverified when review findings remain",
-    "component": "Orchestration worker"
+    "title": "Push as unverified when review findings remain"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "When the open-findings flag is raised, the user can either accept the delivery as it is, which clears the flag, or give instructions on what to do about the findings.",
     "id": "FR-30",
     "priority": "must",
     "rationale": "User: ability to tell what to do or accept as is.",
-    "title": "Human decides on open review findings",
-    "component": "Web client"
+    "title": "Human decides on open review findings"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a delivery is pushed with open review findings, the commit message of the pushed commit lists those findings.",
     "id": "FR-32",
     "priority": "must",
     "rationale": "User: findings should also be visible in the pushed branch, in the commit message.",
-    "title": "Open review findings recorded in the commit message",
-    "component": "Orchestration worker"
+    "title": "Open review findings recorded in the commit message"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "For every code review round, the delivery progress shows the findings reported and, for each finding, the worker it was sent to (implementation, test generation, or both). A finding left open that no author of the delivery could settle says why: failing repository tests that no author may change assert otherwise, or the review still found it after its corrections.",
     "id": "FR-33",
     "priority": "must",
     "rationale": "User confirmed: show findings for every review round, with the worker each was sent to.",
-    "title": "Review findings shown in delivery progress",
-    "component": "Web client"
+    "title": "Review findings shown in delivery progress"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "After a delivery's branch has been pushed, the workflow opens a pull request from that branch to the repository's default branch, and the pull request's description says what the delivery changed.",
     "id": "FR-34",
     "priority": "must",
     "rationale": "User: at the end of the workflow, after code is pushed, create a PR to the default branch with a description of what changed.",
-    "title": "Open a pull request after the push",
-    "component": "Orchestration worker"
+    "title": "Open a pull request after the push"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "A pull request is opened for every pushed delivery, including unverified ones: documentation changes and deliveries pushed with open review findings.",
     "id": "FR-35",
     "priority": "must",
     "rationale": "User chose: every pushed delivery, including unverified ones.",
-    "title": "Pull request for every pushed delivery",
-    "component": "Orchestration worker"
+    "title": "Pull request for every pushed delivery"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the pull request cannot be opened because the GitHub App installation lacks the pull request permission, the pushed branch remains, the delivery does not fail, and the delivery progress reports that the permission is missing.",
     "id": "FR-36",
     "priority": "must",
     "rationale": "User chose: report it in the delivery progress without failing the push.",
-    "title": "Missing pull request permission does not fail the push",
-    "component": "Orchestration worker"
+    "title": "Missing pull request permission does not fail the push"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a later push goes to a branch that already has an open pull request (after the user's instructions on open review findings), no new pull request is opened; the existing pull request is kept and its description is updated to say what the delivery changed.",
     "id": "FR-37",
     "priority": "must",
     "rationale": "User chose: keep the existing pull request and update its description.",
-    "title": "Update the existing pull request on a later push",
-    "component": "Orchestration worker"
+    "title": "Update the existing pull request on a later push"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "A pull request for an unverified delivery is opened as a draft, and when the delivery has open review findings, the pull request's description lists them.",
     "id": "FR-38",
     "priority": "must",
     "rationale": "User chose: draft pull request with the open findings in the description.",
-    "title": "Unverified deliveries open draft pull requests",
-    "component": "Orchestration worker"
+    "title": "Unverified deliveries open draft pull requests"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "Once the pull request is opened, the delivery progress shows a link to it.",
     "id": "FR-39",
     "priority": "must",
     "rationale": "User chose: show the pull request link once it is opened.",
-    "title": "Pull request link in delivery progress",
-    "component": "Web client"
+    "title": "Pull request link in delivery progress"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a comment on a pull request mentions the GitHub App and asks for clarification, the app replies in the pull request with an LLM-generated answer based on the delivery's sessions and code.",
     "id": "FR-41",
     "priority": "must",
     "rationale": "User chose an LLM reply in the PR based on the delivery's session and code.",
-    "title": "Mention the app to ask for clarification",
-    "component": "Orchestration worker"
+    "title": "Mention the app to ask for clarification"
   },
   {
     "category": "functional",
+    "component": "GitHub connector",
     "description": "The app acts on a mention only when it is on a pull request the app opened for a delivery and its author has write access to the repository; any other mention is ignored.",
     "id": "FR-42",
     "priority": "must",
     "rationale": "User chose: only PRs the app opened, from users with write access.",
-    "title": "Act only on authorised mentions on the app's PRs",
-    "component": "GitHub connector"
+    "title": "Act only on authorised mentions on the app's PRs"
   },
   {
     "category": "functional",
+    "component": "GitHub connector",
     "description": "POST /connectors/github/events accepts a GitHub webhook delivery only when its X-Hub-Signature-256 signature matches the connected app's webhook secret, and rejects any unsigned or wrongly signed delivery without acting on it.",
     "id": "FR-44",
     "priority": "must",
     "rationale": "User chose a signed webhook endpoint to receive mentions.",
-    "title": "Receive GitHub webhook events",
-    "component": "GitHub connector"
+    "title": "Receive GitHub webhook events"
   },
   {
     "category": "functional",
+    "component": "GitHub connector",
     "description": "A mention of the app counts in both pull request conversation comments and inline review comments.",
     "id": "FR-45",
     "priority": "must",
     "rationale": "User chose conversation and inline review comments.",
-    "title": "Mentions in conversation and inline review comments",
-    "component": "GitHub connector"
+    "title": "Mentions in conversation and inline review comments"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "An LLM classifies each authorised mention as a fix request or a request for clarification; when it cannot tell, the app replies in the pull request asking which one is meant and takes no other action.",
     "id": "FR-46",
     "priority": "must",
     "rationale": "User chose LLM classification with a reply when unsure.",
-    "title": "Classify a mention as fix or clarification",
-    "component": "Orchestration worker"
+    "title": "Classify a mention as fix or clarification"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a fix is requested by a mention while a fix round for the same delivery is running, the request is queued and its round starts after the current round ends, in the order the requests arrived.",
     "id": "FR-47",
     "priority": "must",
     "rationale": "User chose to queue requests that arrive during a running round.",
-    "title": "Queue fix requests during a running round",
-    "component": "Orchestration worker"
+    "title": "Queue fix requests during a running round"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a fix round requested by a mention starts, the app replies in the pull request that it has started, and when the round ends it replies again with the outcome: that the result was pushed, or what failed.",
     "id": "FR-48",
     "priority": "must",
     "rationale": "User chose a reply when the round starts and another with the outcome.",
-    "title": "Acknowledge fix requests in the pull request",
-    "component": "Orchestration worker"
+    "title": "Acknowledge fix requests in the pull request"
   },
   {
     "category": "functional",
+    "component": "GitHub connector",
     "description": "A GitHub App connection created from an app ID and private key accepts an optional webhook secret, stored encrypted and never returned; while a connection has no webhook secret, POST /connectors/github/events rejects every delivery and mentions are not handled.",
     "id": "FR-49",
     "priority": "must",
     "rationale": "User chose an optional webhook secret entered with the app ID and key.",
-    "title": "Optional webhook secret for a manual connection",
-    "component": "GitHub connector"
+    "title": "Optional webhook secret for a manual connection"
   },
   {
     "category": "functional",
+    "component": "GitHub connector",
     "description": "All users share one GitHub App connection. It is created from an app ID, its PEM private key, optionally the account it is installed on and optionally a webhook secret, or from the code GitHub returns after creating an app from this instance's manifest. It can be checked against GitHub and removed. Its status shows whether it is configured, whether the key can be encrypted, the app, the installation, when it was last validated and whether a webhook secret is set.",
     "id": "FR-50",
     "priority": "must",
     "rationale": "Replaces FR-8: the user confirmed a manual connection takes an optional webhook secret and the status shows whether one is set.",
-    "title": "Connect GitHub",
-    "component": "GitHub connector"
+    "title": "Connect GitHub"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "The delivery progress shows each authorised mention on the delivery's pull request, how it was classified (fix, clarification or unclear) and the fix round or reply it led to.",
     "id": "FR-51",
     "priority": "must",
     "rationale": "User chose to show each mention, its classification and the round or reply it led to.",
-    "title": "Mentions shown in delivery progress",
-    "component": "Web client"
+    "title": "Mentions shown in delivery progress"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The title and description of the pull request opened or updated at the end of a delivery are written by an LLM from the task, its requirements and the delivery's code diff: the description says what the delivery changed and the purpose of the change, and the title names the specific change instead of a fixed phrase for the task kind.",
     "id": "FR-52",
     "priority": "must",
     "rationale": "User: PR descriptions and titles should describe what changed and why; chose an LLM writing them from the task, requirements and diff.",
-    "title": "Meaningful pull request title and description",
-    "component": "Orchestration worker"
+    "title": "Meaningful pull request title and description"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The pull request description consists of the LLM-written summary, followed only by the list of open review findings when the delivery has any; it no longer contains the requirement list, the verification status section or the branch and commit details it contains today.",
     "id": "FR-53",
     "priority": "must",
     "rationale": "User chose to replace everything with the new summary, but to keep listing open findings below it (FR-38 stays).",
-    "title": "Summary replaces the current description sections",
-    "component": "Orchestration worker"
+    "title": "Summary replaces the current description sections"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the LLM cannot write the pull request title or description (for example, it is unavailable), the pull request is opened or updated with today's generic title and description, and the delivery does not fail.",
     "id": "FR-54",
     "priority": "must",
     "rationale": "User chose a fallback that keeps the delivery from failing.",
-    "title": "Fall back to the generic title and description",
-    "component": "Orchestration worker"
+    "title": "Fall back to the generic title and description"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The title of a pull request for an unverified delivery carries an \"(unverified)\" marker in addition to the LLM-written title, as today's generic title does.",
     "id": "FR-55",
     "priority": "must",
     "rationale": "User chose to keep the \"(unverified)\" marker in the title of draft pull requests.",
-    "title": "Unverified marker in the pull request title",
-    "component": "Orchestration worker"
+    "title": "Unverified marker in the pull request title"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "A signed-in user can start onboarding an existing repository as its own action on a chosen repository and branch, outside requirements sessions and the requirements intake.",
     "id": "FR-56",
     "priority": "must",
     "rationale": "User chose a separate action on a repository/branch.",
-    "title": "Start onboarding from a repository and branch",
-    "component": "Session services"
+    "title": "Start onboarding from a repository and branch"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a contract test fails against the existing code during onboarding, the repair changes the tests (and the drafted contract); the existing code is changed only after the user confirms that the failure reveals a bug in it.",
     "id": "FR-59",
     "priority": "must",
     "rationale": "User chose: the tests, or the code if the user confirms it is a bug.",
-    "title": "Repair tests, or code only when the user confirms a bug",
-    "component": "Orchestration worker"
+    "title": "Repair tests, or code only when the user confirms a bug"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the chosen branch already has a contract in contracts/, the user is warned before onboarding proceeds and chooses whether to replace it; if the user declines, the onboarding does not proceed and the existing contract is left unchanged.",
     "id": "FR-61",
     "priority": "must",
     "rationale": "User chose: warn and let the user choose whether to replace it.",
-    "title": "Warn before replacing an existing contract",
-    "component": "Orchestration worker"
+    "title": "Warn before replacing an existing contract"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "Mentions of the GitHub App on a pull request opened for an onboarding (fix requests and clarifications) are handled the same way as mentions on delivery pull requests.",
     "id": "FR-64",
     "priority": "must",
     "rationale": "User chose: the same as for delivery pull requests.",
-    "title": "Mentions on onboarding pull requests",
-    "component": "Session services"
+    "title": "Mentions on onboarding pull requests"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "Onboarding's verification works like a delivery's: test repair rounds and review rounds are each capped at 5, its progress is shown, its agents' questions can be answered and a failed stage can be retried.",
     "id": "FR-65",
     "priority": "must",
     "rationale": "User chose: exactly like a delivery.",
-    "title": "Onboarding verification and progress like a delivery",
-    "component": "Orchestration worker"
+    "title": "Onboarding verification and progress like a delivery"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "Signed-in users can list onboardings and reopen any of them to see its state and progress, in the same way as requirements sessions.",
     "id": "FR-66",
     "priority": "must",
     "rationale": "User chose: listed and reopened like sessions.",
-    "title": "List and reopen onboardings",
-    "component": "Session services"
+    "title": "List and reopen onboardings"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "The web client has its own Onboarding tab in the top navigation, where a signed-in user picks a repository and branch and starts an onboarding.",
     "id": "FR-67",
     "priority": "must",
     "rationale": "User chose both a dedicated tab and an entry point from the repository picker.",
-    "title": "Onboarding tab in the web client",
-    "component": "Web client"
+    "title": "Onboarding tab in the web client"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "The repository picker in the Requirements tab offers an action that starts an onboarding of the selected repository and branch and opens it in the Onboarding tab.",
     "id": "FR-68",
     "priority": "must",
     "rationale": "User chose both a dedicated tab and an entry point from the repository picker.",
-    "title": "Start onboarding from the repository picker",
-    "component": "Web client"
+    "title": "Start onboarding from the repository picker"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "The Onboarding page lets the user do everything the /onboarding/sessions endpoints offer: send messages and answer the interviewer's questions, decide whether to replace an existing contract, update the checkout, finalize, fork after a message, retry a failed turn, follow the delivery progress, answer agent questions (including the confirmation of a bug in the existing code), accept open review findings or give instructions about them, and retry a failed stage.",
     "id": "FR-70",
     "priority": "must",
     "rationale": "User chose: everything the backend offers.",
-    "title": "Onboarding UI covers every backend action",
-    "component": "Web client"
+    "title": "Onboarding UI covers every backend action"
   },
   {
     "category": "non_functional",
+    "component": "Session services",
     "description": "GET /workflows keeps its existing fields (workflow_id, run_id, workflow_type, status, task_queue, parent_workflow_id, start_time, close_time, next_page_token) with their current names and meaning; the change only adds fields.",
     "id": "NFR-7",
     "priority": "must",
     "rationale": "User: only add fields.",
-    "title": "GET /workflows only gains fields",
-    "component": "Session services"
+    "title": "GET /workflows only gains fields"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "For a new service or an API change, an architecture stage runs after the requirements are finished and before the API design, and prepares the task's top-level architecture.",
     "id": "FR-78",
     "priority": "must",
     "rationale": "User: add an architecture stage after requirements, for new service and API change only, before API design.",
-    "title": "Architecture stage between requirements and API design",
-    "component": "Orchestration worker"
+    "title": "Architecture stage between requirements and API design"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "In the architecture stage an LLM drafts the architecture from the requirements, and the user then reviews and corrects it in a conversation, in the same way as an API design session.",
     "id": "FR-79",
     "priority": "must",
     "rationale": "User chose LLM drafting followed by a review conversation, like API design.",
-    "title": "LLM drafts the architecture, user reviews it",
-    "component": "Orchestration worker"
+    "title": "LLM drafts the architecture, user reviews it"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "For an API change, when the LLM judges that the task needs no new architecture, it proposes skipping the stage, and the stage is skipped only after the user confirms; a new service always goes through the architecture stage and its skip cannot be proposed or confirmed (confirming a skip for it answers 409).",
     "id": "FR-80",
     "priority": "must",
     "rationale": "User chose: the LLM proposes skipping and the user confirms; skipping is allowed only for an API change.",
-    "title": "LLM proposes skipping, user confirms (API change only)",
-    "component": "Orchestration worker"
+    "title": "LLM proposes skipping, user confirms (API change only)"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "A new service or an API change continues in an API design session started by its architecture session; the design's conversation records the endpoints, schemas and implementation language, uses the finalized architecture when there is one, and finalizing it renders the OpenAPI document.",
     "id": "FR-83",
     "priority": "must",
     "rationale": "Replaces FR-13: the API design now follows the architecture stage and uses its result.",
-    "title": "Design the API",
-    "component": "Orchestration worker"
+    "title": "Design the API"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The finalized architecture document describes the task's components or modules, their responsibilities, the data flow between them and the key technology choices.",
     "id": "FR-84",
     "priority": "must",
     "rationale": "User chose components, responsibilities, data flow and key technology choices.",
-    "title": "Content of the architecture document",
-    "component": "Orchestration worker"
+    "title": "Content of the architecture document"
   },
   {
     "category": "functional",
+    "component": "HTTP API",
     "description": "Architecture sessions are served under /architecture/sessions with the same actions as API design sessions (get the session, send a message, answer the interviewer's questions, retry a failed turn, finalize, fork after a message and download the document) plus an action that confirms the proposed skip of the stage.",
     "id": "FR-86",
     "priority": "must",
     "rationale": "User chose endpoints like API design plus a skip confirmation.",
-    "title": "Architecture session endpoints",
-    "component": "HTTP API"
+    "title": "Architecture session endpoints"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "Forking an architecture session whose API design has already started answers 409.",
     "id": "FR-88",
     "priority": "must",
     "rationale": "User chose: forking is not allowed once the API design has started.",
-    "title": "No fork once the API design has started",
-    "component": "Session services"
+    "title": "No fork once the API design has started"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "Each OnboardingWorkflow, RequirementsWorkflow, ArchitectureWorkflow, ApiDesignWorkflow and DeliveryWorkflow execution returned by GET /workflows includes the repository and branch it works in, and the Flows page shows them.",
     "id": "FR-89",
     "priority": "must",
     "rationale": "Replaces FR-71: user chose to treat the architecture workflow like API design.",
-    "title": "Repository and branch in GET /workflows",
-    "component": "Session services"
+    "title": "Repository and branch in GET /workflows"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "The Flows page offers an Architecture filter that lists only ArchitectureWorkflow executions.",
     "id": "FR-90",
     "priority": "must",
     "rationale": "User chose to offer the architecture workflow as a filter.",
-    "title": "Architecture filter on the Flows page",
-    "component": "Web client"
+    "title": "Architecture filter on the Flows page"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "For an API change, the architecture session drafts its architecture starting from the repository's existing contracts/architecture.md, and the finalized architecture replaces that file when the delivery is pushed.",
     "id": "FR-94",
     "priority": "must",
     "rationale": "User chose: start from the existing one and replace it with the finalized result.",
-    "title": "API change starts from the existing architecture",
-    "component": "Orchestration worker"
+    "title": "API change starts from the existing architecture"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "An LLM drafts the requirements, the architecture and the API from the repository's existing code, and the user reviews and corrects all three drafts in the same interview before the onboarding is finalized.",
     "id": "FR-95",
     "priority": "must",
     "rationale": "Replaces FR-58: user chose that the drafted architecture is reviewed in the same onboarding interview.",
-    "title": "LLM drafts the contract, user reviews it",
-    "component": "Orchestration worker"
+    "title": "LLM drafts the contract, user reviews it"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the chosen branch already has a contract in contracts/ but no contracts/architecture.md, onboarding offers, in addition to replacing the whole contract or not proceeding, to add only architecture.md; choosing it drafts and adds contracts/architecture.md and leaves every other file of the existing contract unchanged.",
     "id": "FR-96",
     "priority": "must",
     "rationale": "User chose: onboarding offers to add only architecture.md for repositories whose contract predates this change.",
-    "title": "Onboarding adds only a missing architecture",
-    "component": "Orchestration worker"
+    "title": "Onboarding adds only a missing architecture"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the user declines the LLM's proposal to skip the architecture stage, the proposal is dismissed, the stage is not skipped, and the conversation continues with the user explaining what the architecture should cover.",
     "id": "FR-97",
     "priority": "must",
     "rationale": "User chose: the proposal is dismissed and the user explains what the architecture should cover.",
-    "title": "Declining a skip proposal",
-    "component": "Orchestration worker"
+    "title": "Declining a skip proposal"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When onboarding adds only contracts/architecture.md, an LLM drafts it from the existing code, the user reviews and corrects it in the onboarding interview, and it is then pushed to a new branch with a pull request to the repository's default branch, without contract tests, verification or code review.",
     "id": "FR-98",
     "priority": "must",
     "rationale": "User chose: draft, review in the interview, push with a pull request; no tests, verification or code review.",
-    "title": "Architecture-only onboarding is reviewed and published without tests",
-    "component": "Orchestration worker"
+    "title": "Architecture-only onboarding is reviewed and published without tests"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The result of an onboarding that produces the full contract goes through the code review step and is pushed to a new branch with a pull request to the repository's default branch, in the same way as a delivery; an onboarding that adds only contracts/architecture.md is pushed and gets a pull request without code review.",
     "id": "FR-99",
     "priority": "must",
     "rationale": "Replaces FR-60: the user chose no code review for architecture-only onboarding.",
-    "title": "Publish onboarding like a delivery",
-    "component": "Orchestration worker"
+    "title": "Publish onboarding like a delivery"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The code review step runs for new service, API change and bugfix deliveries and for onboardings that produce the full contract, and does not run for documentation-only deliveries or for onboardings that add only contracts/architecture.md.",
     "id": "FR-100",
     "priority": "must",
     "rationale": "Replaces FR-62: the user chose no code review for architecture-only onboarding.",
-    "title": "Review applies to code-producing deliveries and full onboarding",
-    "component": "Orchestration worker"
+    "title": "Review applies to code-producing deliveries and full onboarding"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "Today, after a delivery has pushed its branch and its pull request has been merged, the delivery (and the requirements session it belongs to) is still shown as running on the Flows page, because the finished delivery keeps waiting for a user decision or a pull request mention for up to 14 days (TASK_IDLE_TIMEOUT) and nothing reacts to the merge.",
     "id": "FR-101",
     "priority": "must",
     "rationale": "User: a feature pipeline was finished, pushed, merged and deployed, but is still shown as running. Code: DeliveryWorkflow waits after the push; webhooks only handle comment events.",
-    "title": "Problem: flow stays running after its pull request is merged",
-    "component": "Orchestration worker"
+    "title": "Problem: flow stays running after its pull request is merged"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a delivery's pull request is merged, the delivery stops waiting and completes, and the flow it belongs to (its requirements, architecture and API design sessions) completes too, so none of them is shown as running on the Flows page.",
     "id": "FR-102",
     "priority": "must",
     "rationale": "User chose: the delivery closes and its whole flow completes.",
-    "title": "Merged pull request completes the whole flow",
-    "component": "Orchestration worker"
+    "title": "Merged pull request completes the whole flow"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a delivery's pull request is closed without being merged, the delivery and its whole flow stop and are shown on the Flows page as cancelled (abandoned), not as running or completed.",
     "id": "FR-103",
     "priority": "must",
     "rationale": "User chose: the flow closes and is shown as abandoned/cancelled.",
-    "title": "Pull request closed without merging cancels the flow",
-    "component": "Orchestration worker"
+    "title": "Pull request closed without merging cancels the flow"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The app learns that a delivery's pull request was merged or closed from GitHub pull_request webhook events, and, while the delivery waits after its push, also checks the pull request's state periodically, at an interval that is configurable and defaults to one hour, so the flow closes even when no webhook arrives (for example, when the connection has no webhook secret).",
     "id": "FR-104",
     "priority": "must",
     "rationale": "User chose both: webhook with a periodic check as a fallback; interval configurable, default every hour.",
-    "title": "Detect merge or close by webhook, with a periodic check as fallback",
-    "component": "Orchestration worker"
+    "title": "Detect merge or close by webhook, with a periodic check as fallback"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "After a delivery's pull request is merged, the delivery and its requirements, architecture and API design sessions are shown as completed on the Flows page no later than one check interval after the merge, even when no webhook event arrives.",
     "id": "FR-105",
     "priority": "must",
     "rationale": "User's acceptance criterion.",
-    "title": "Acceptance: merged pull request shows the flow as completed",
-    "component": "Orchestration worker"
+    "title": "Acceptance: merged pull request shows the flow as completed"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "A delivery that was already waiting after its push when the fix is deployed also completes, together with its flow, once its pull request is merged (and is cancelled once it is closed without merging).",
     "id": "FR-106",
     "priority": "must",
     "rationale": "User's acceptance criterion: existing waiting deliveries must close too.",
-    "title": "Acceptance: deliveries already waiting also close",
-    "component": "Orchestration worker"
+    "title": "Acceptance: deliveries already waiting also close"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When an onboarding's pull request is merged, the onboarding stops waiting and is shown as completed on the Flows page; when it is closed without being merged, the onboarding is shown as cancelled; both are detected in the same way as for a delivery's pull request.",
     "id": "FR-107",
     "priority": "must",
     "rationale": "User chose: onboardings behave the same as deliveries.",
-    "title": "Onboardings close when their pull request is merged or closed",
-    "component": "Orchestration worker"
+    "title": "Onboardings close when their pull request is merged or closed"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a comment on a pull request mentions the GitHub App and asks for a fix, the comment's text is passed to a new round of fixes, followed by verification and code review; while the pull request is open, the result is pushed to the pull request's branch, as with the user's instructions on open review findings.",
     "id": "FR-109",
     "priority": "must",
     "rationale": "Replaces FR-40: the user confirmed that a fix is pushed to the pull request's branch only while the pull request is open.",
-    "title": "Mention the app to request a fix",
-    "component": "Orchestration worker"
+    "title": "Mention the app to request a fix"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a delivery's or onboarding's pull request is merged or closed while its open-review-findings flag is still raised, the flow still completes or is cancelled. On the Flows page it is shown as completed or cancelled with an \"unresolved findings\" marker, and it is not highlighted as waiting for the user.",
     "id": "FR-110",
     "priority": "must",
     "rationale": "User chose: the flow closes and the flag stays visible as unresolved. A closed flow gets a marker only and is not highlighted as waiting.",
-    "title": "Open review findings stay visible after the flow closes",
-    "component": "Orchestration worker"
+    "title": "Open review findings stay visible after the flow closes"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "Forking a requirements, architecture or API design session whose flow has completed or been cancelled answers 409.",
     "id": "FR-112",
     "priority": "must",
     "rationale": "User chose: forking any session of a closed flow answers 409.",
-    "title": "No fork of a session of a closed flow",
-    "component": "Session services"
+    "title": "No fork of a session of a closed flow"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the user gives instructions about open review findings, the instructions are passed to a new round of fixes, followed by verification and code review; while the delivery's pull request is open, the result is pushed to the same branch as the unverified delivery.",
     "id": "FR-113",
     "priority": "must",
     "rationale": "Replaces FR-31: the user confirmed the same branch is used only while the pull request is open (closed flows: FR-111).",
-    "title": "Human instructions start a new fix round on the same branch while the PR is open",
-    "component": "Orchestration worker"
+    "title": "Human instructions start a new fix round on the same branch while the PR is open"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "The web client shows every flow on one Flows page instead of separate Chat, Requirements, API design, Onboarding and Workflows tabs. The page lists the top-level flows; opening one lists its child flows and steps with their statuses, highlights each one of a flow that has not completed or been cancelled that is waiting for the user (unanswered questions, a coding agent's questions, open review findings or a contract decision) with a button that opens its questions, shows a completed or cancelled flow with open review findings only with an \"unresolved findings\" marker, and opens a flow's conversation, session or onboarding in a panel on the same page. New chats, requirements interviews and onboardings are started from that page.",
     "id": "FR-115",
     "priority": "must",
     "rationale": "Replaces FR-75: the user confirmed closed flows are not highlighted as waiting, only marked (FR-110).",
-    "title": "One page for every flow",
-    "component": "Web client"
+    "title": "One page for every flow"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a delivery or onboarding is pushed but no pull request can be opened (for example, because the pull request permission is missing), the delivery or onboarding and its whole flow complete right after the push instead of waiting until TASK_IDLE_TIMEOUT.",
     "id": "FR-116",
     "priority": "must",
     "rationale": "User chose: complete right after the push, since there is no pull request to wait for.",
-    "title": "Flow without a pull request completes after the push",
-    "component": "Orchestration worker"
+    "title": "Flow without a pull request completes after the push"
   },
   {
     "category": "technical",
+    "component": "GitHub connector",
     "description": "The GitHub App manifest this instance offers requests the pull_requests: write permission in addition to its existing permissions, turns on the webhook pointing at POST /connectors/github/events, and subscribes to pull request conversation comment, inline review comment and pull request events; the webhook secret GitHub returns with the created app is stored encrypted with the connection.",
     "id": "TR-6",
     "priority": "must",
     "rationale": "Replaces TR-5: the user confirmed the manifest also subscribes to pull request events so merges and closes are seen.",
-    "title": "Pull request permission, comment and pull request webhooks in the app manifest",
-    "component": "GitHub connector"
+    "title": "Pull request permission, comment and pull request webhooks in the app manifest"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "When an LLM's message text, question or question option mentions a requirement ID (for example FR-12, NFR-3 or TR-1), the web client marks the ID, and hovering over it with the mouse or tapping it shows that requirement's text.",
     "id": "FR-117",
     "priority": "must",
     "rationale": "User: a user should see the requirement text on mouse hover/finger tap; IDs recognised in the message text, the questions and their options.",
-    "title": "Show requirement text on hover or tap",
-    "component": "Web client"
+    "title": "Show requirement text on hover or tap"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "A mentioned ID is resolved against the requirements recorded in the session, the existing service's requirements and the requirements retired by the task, so the text of any of them is shown.",
     "id": "FR-119",
     "priority": "must",
     "rationale": "User chose all of them.",
-    "title": "Which requirements can be looked up",
-    "component": "Session services"
+    "title": "Which requirements can be looked up"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "The text shown on hover or tap for a requirement ID gives its ID, title, description, priority and category, and is marked \"retired\" when the task retires that requirement.",
     "id": "FR-121",
     "priority": "must",
     "rationale": "User chose ID, title, description, priority and category with a retired marker.",
-    "title": "Content of the requirement popup",
-    "component": "Web client"
+    "title": "Content of the requirement popup"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "A requirement-ID-like text (such as FR-999) that matches no known requirement is still marked, and hovering over or tapping it shows \"Unknown requirement\".",
     "id": "FR-122",
     "priority": "must",
     "rationale": "User chose to mark unknown IDs and show \"Unknown requirement\".",
-    "title": "Unknown requirement IDs",
-    "component": "Web client"
+    "title": "Unknown requirement IDs"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "Requirement IDs are recognised in any letter case and with or without the dash (for example FR-12, fr-12, FR12 and fr12), and each form is looked up as the same requirement (FR-12).",
     "id": "FR-124",
     "priority": "must",
     "rationale": "User chose to also recognise lowercase forms and forms without the dash.",
-    "title": "Recognised forms of requirement IDs",
-    "component": "Web client"
+    "title": "Recognised forms of requirement IDs"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "Starting a new requirements interview starts a separate top-level flow for the task, and the task's requirements, architecture, API design and delivery flows are all its direct children; none of them is a child of another of these flows.",
     "id": "FR-125",
     "priority": "must",
     "rationale": "User: Requirements as the single top-level flow with the other stages as its children looks bad in the UI and is not logical.",
-    "title": "Top-level task flow",
-    "component": "Orchestration worker"
+    "title": "Top-level task flow"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "Each child flow of the task flow is created as soon as it is known that the task needs it, and starts working only after the flows it depends on have finished (for example, the architecture flow waits for the requirements flow).",
     "id": "FR-126",
     "priority": "must",
     "rationale": "User: create the flows immediately once they are known to be needed; start them only after the required flows finish.",
-    "title": "Child flows created as soon as they are known to be needed",
-    "component": "Orchestration worker"
+    "title": "Child flows created as soon as they are known to be needed"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "After the API design is finalized, the delivery flow runs as a child of the task's top-level flow, not of the API design session.",
     "id": "FR-127",
     "priority": "must",
     "rationale": "User: delivery should start under the top-level flow, not under API design as today.",
-    "title": "Delivery is a child of the task flow",
-    "component": "Orchestration worker"
+    "title": "Delivery is a child of the task flow"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the top-level task flow starts, an LLM writes its short name from the intake's \"what needs to be done\", and once the requirements are finalized the LLM updates the name from the finalized requirements; the Flows page shows the current name.",
     "id": "FR-128",
     "priority": "must",
     "rationale": "User chose: an LLM writes it at start and updates it once the requirements are finalized.",
-    "title": "Task flow named after the change",
-    "component": "Orchestration worker"
+    "title": "Task flow named after the change"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "A child flow that has been created but is still waiting for the flows it depends on is listed by GET /workflows and on the Flows page with a new \"pending\" status.",
     "id": "FR-129",
     "priority": "must",
     "rationale": "User chose a new \"pending\" status for created but not yet started flows.",
-    "title": "Pending status for child flows not yet started",
-    "component": "Session services"
+    "title": "Pending status for child flows not yet started"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "On the Flows page the architecture and API design sessions appear as child flows of the task flow, next to its requirements and delivery flows, open in the panel, and the architecture session is highlighted as waiting for the user while it has unanswered questions or a skip proposal to confirm.",
     "id": "FR-132",
     "priority": "must",
     "rationale": "Replaces FR-87 and FR-91: stages are children of the task flow, not of the requirements session.",
-    "title": "Architecture and API design on the Flows page",
-    "component": "Web client"
+    "title": "Architecture and API design on the Flows page"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the architecture session is finalized, or its skip is confirmed, the task flow starts its pending API design child, which drafts the API at once; the architecture session returns its ID as api_design_session_id together with the task flow's ID. An API design is never started by hand: there is no POST /api-design/sessions, and the only other design of the same task is a fork of one.",
     "id": "FR-134",
     "priority": "must",
     "rationale": "Replaces FR-82: user chose that the task flow starts each pending child, with the next session's ID still returned.",
-    "title": "Task flow starts the API design stage",
-    "component": "Orchestration worker"
+    "title": "Task flow starts the API design stage"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "GET /workflows?parent=<forked task flow> lists the original task's earlier stages that the fork links to as children of the forked task flow too, each marked as linked from another task flow; the Flows page shows them with that mark.",
     "id": "FR-140",
     "priority": "must",
     "rationale": "User chose to list linked earlier stages as children, marked as linked from another task flow.",
-    "title": "Forked task flow lists linked earlier stages",
-    "component": "Session services"
+    "title": "Forked task flow lists linked earlier stages"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a task flow's delivery child has unresolved review findings (FR-110), the task flow also shows the \"unresolved findings\" marker on the Flows page, and the marker disappears from both when the findings are accepted.",
     "id": "FR-143",
     "priority": "must",
     "rationale": "User chose that the task flow carries the marker when its delivery has unresolved findings.",
-    "title": "Unresolved findings marker on the task flow",
-    "component": "Orchestration worker"
+    "title": "Unresolved findings marker on the task flow"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "For a task that goes through the review, pressing \"Generate document\" (finalize) in a requirements session starts the requirements review, and the requirements document is written only after the review finds no contradictions; no later stage of the task starts before then.",
     "id": "FR-144",
     "priority": "must",
     "rationale": "User: review after requirements are gathered and confirmed; chose finalize as the confirmation, with the document written only after the review passes.",
-    "title": "Requirements review stage",
-    "component": "Orchestration worker"
+    "title": "Requirements review stage"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "In the requirements review stage an LLM reviews the task's requirements and reports every contradiction it finds between them.",
     "id": "FR-145",
     "priority": "must",
     "rationale": "User: LLM should review them for contradictions.",
-    "title": "LLM reviews requirements for contradictions",
-    "component": "Orchestration worker"
+    "title": "LLM reviews requirements for contradictions"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the review finds one or more contradictions, the flow returns to the requirements stage, where the user is asked one question per contradiction on how to resolve it; several questions can be asked at once.",
     "id": "FR-146",
     "priority": "must",
     "rationale": "User: return to requirements with a question on how to solve the conflict; there could be multiple questions.",
-    "title": "Contradictions return the flow to the requirements stage",
-    "component": "Orchestration worker"
+    "title": "Contradictions return the flow to the requirements stage"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "After the user has answered the contradiction questions, the review runs again, and the reviewer is given what changed in the requirements since its previous review.",
     "id": "FR-147",
     "priority": "must",
     "rationale": "User: after answers, review happens again; reviewer should know what has changed.",
-    "title": "Review again after answers, knowing what changed",
-    "component": "Orchestration worker"
+    "title": "Review again after answers, knowing what changed"
   },
   {
     "category": "functional",
+    "component": "Model settings",
     "description": "The requirements reviewer's adapter, model and thinking level are a separate entry in GET/PUT /settings and can be changed on the Settings page of the web client, like the other LLM workflow types.",
     "id": "FR-148",
     "priority": "must",
     "rationale": "User: model for reviewer should be changeable through settings in the UI. Code: settings are stored per workflow type (app/settings/models.py).",
-    "title": "Reviewer model configurable in Settings",
-    "component": "Model settings"
+    "title": "Reviewer model configurable in Settings"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The requirements review runs as its own child flow of the top-level task flow, between the requirements flow and the next stage, is listed by GET /workflows?parent=<task flow> and is shown on the Flows page.",
     "id": "FR-149",
     "priority": "must",
     "rationale": "User chose a new child flow of the task flow between requirements and architecture, shown on the Flows page.",
-    "title": "Review stage is a child flow of the task flow",
-    "component": "Orchestration worker"
+    "title": "Review stage is a child flow of the task flow"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The reviewer checks the requirements recorded in the session against each other and against the existing service's requirements that the task has not retired.",
     "id": "FR-150",
     "priority": "must",
     "rationale": "User chose: new requirements against each other and against the existing service's requirements.",
-    "title": "Scope of the contradiction check",
-    "component": "Orchestration worker"
+    "title": "Scope of the contradiction check"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The requirements review runs for new service, API change and bugfix tasks. For a documentation change it does not run, and pressing \"Generate document\" writes the requirements document at once, as today.",
     "id": "FR-151",
     "priority": "must",
     "rationale": "User chose: all kinds except documentation.",
-    "title": "Task kinds that go through the review",
-    "component": "Orchestration worker"
+    "title": "Task kinds that go through the review"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When an onboarding is finalized, an LLM reviews its drafted requirements for contradictions before the onboarding proceeds; each contradiction found is asked to the user as a question in the onboarding interview, and after the answers the review runs again, knowing what changed.",
     "id": "FR-153",
     "priority": "must",
     "rationale": "User chose: yes, in the onboarding interview before finalizing.",
-    "title": "Onboarding requirements are reviewed for contradictions",
-    "component": "Orchestration worker"
+    "title": "Onboarding requirements are reviewed for contradictions"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the requirements review of a new service or an API change on a repository passes (no contradictions remain, or the user continues despite them), the task flow starts its pending architecture child, which drafts the architecture at once; GET /requirements/sessions/{session_id} returns its ID as architecture_session_id together with the task flow's ID, and the web client opens the architecture session from there. When the document was written because the session was idle for a day, no stage is started.",
     "id": "FR-156",
     "priority": "must",
     "rationale": "Replaces FR-133: the user confirmed the architecture starts only after the review passes.",
-    "title": "Task flow starts the architecture stage after the review",
-    "component": "Orchestration worker"
+    "title": "Task flow starts the architecture stage after the review"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The requirements review and answer rounds are not limited in number; the review repeats after each set of answers until it finds no contradictions.",
     "id": "FR-157",
     "priority": "must",
     "rationale": "User: no limit.",
-    "title": "No limit on review rounds",
-    "component": "Orchestration worker"
+    "title": "No limit on review rounds"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "While the review reports contradictions, the user can continue anyway; the web client first shows a warning modal window, and only after the user confirms it is the requirements document written and the next stage started.",
     "id": "FR-158",
     "priority": "must",
     "rationale": "User: the user should be able to continue forcefully with an additional warning modal window.",
-    "title": "Continue despite contradictions after a warning",
-    "component": "Web client"
+    "title": "Continue despite contradictions after a warning"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "Starting an onboarding starts a top-level task flow whose direct children are the onboarding interview, the requirements review and the delivery flows, in the same way as a task's requirements, review and delivery children; none of them is a child of another of these flows.",
     "id": "FR-159",
     "priority": "must",
     "rationale": "Replaces FR-138: user chose to put onboarding under a task flow with interview, review and delivery children, like a task.",
-    "title": "Onboarding runs under a task flow",
-    "component": "Orchestration worker"
+    "title": "Onboarding runs under a task flow"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When an authorised mention asking for a fix arrives on a pull request whose delivery has already completed or been cancelled (the pull request was merged or closed), a new fix round still runs, followed by verification and code review; its result is pushed to a new branch, a new pull request is opened from that branch, and the app replies on the old pull request with a link to the new one. The fix round runs as the delivery child of a new top-level task flow of its own that links to the original task's stages, for a task and for an onboarding alike.",
     "id": "FR-160",
     "priority": "must",
     "rationale": "Replaces FR-141: user chose that onboarding fix rounds also get a new task flow, like a task's delivery.",
-    "title": "Fix request on a closed flow's pull request uses a new branch",
-    "component": "Orchestration worker"
+    "title": "Fix request on a closed flow's pull request uses a new branch"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "On a delivery whose pull request was merged or closed with its open-review-findings flag still raised, the user can still accept the findings, which clears the flag and the unresolved findings marker, or give instructions about them. The instructions start a new fix round, followed by verification and code review, whose result is pushed to a new branch with a new pull request opened from it. The fix round runs as the delivery child of a new top-level task flow of its own that links to the original task's stages, for a task and for an onboarding alike.",
     "id": "FR-161",
     "priority": "must",
     "rationale": "Replaces FR-142: user chose that onboarding fix rounds also get a new task flow, like a task's delivery.",
-    "title": "Act on open review findings of a closed flow",
-    "component": "Session services"
+    "title": "Act on open review findings of a closed flow"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the user continues despite contradictions, the contradictions still reported by the last review are listed in the requirements document and shown on the requirements review flow on the Flows page.",
     "id": "FR-162",
     "priority": "must",
     "rationale": "User chose to list them in the document and on the review flow.",
-    "title": "Record contradictions the user continued despite",
-    "component": "Orchestration worker"
+    "title": "Record contradictions the user continued despite"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "The task flow is a new workflow type whose executions in GET /workflows include its name, repository and branch. The Flows page has no separate filter for it: its Requirements filter lists only task flows started by a requirements interview, and its Onboarding filter lists only task flows started by an onboarding; RequirementsWorkflow and OnboardingWorkflow executions are reached by opening their task flow.",
     "id": "FR-163",
     "priority": "must",
     "rationale": "Replaces FR-139 and FR-69: user chose that the Onboarding filter lists task flows started by an onboarding and the Requirements filter only those started by a requirements interview.",
-    "title": "Task flow in GET /workflows and the Flows page",
-    "component": "Session services"
+    "title": "Task flow in GET /workflows and the Flows page"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "Executions returned by GET /workflows no longer include an onboarding ID field; an onboarding's delivery and code generation runs are reached through its task flow on the Flows page. The repository and branch fields are returned for every execution and are null when they do not apply to it (for example, for a chat).",
     "id": "FR-164",
     "priority": "must",
     "rationale": "Replaces FR-72, FR-73 and FR-74: user chose to drop the onboarding ID field and reach onboarding runs through the task flow.",
-    "title": "Onboarding ID removed from GET /workflows",
-    "component": "Session services"
+    "title": "Onboarding ID removed from GET /workflows"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "An onboarding that adds only contracts/architecture.md does not go through the requirements review; its requirements review child closes as skipped.",
     "id": "FR-165",
     "priority": "must",
     "rationale": "User: it has no requirements to review; its review child closes as skipped.",
-    "title": "No review for architecture-only onboarding",
-    "component": "Orchestration worker"
+    "title": "No review for architecture-only onboarding"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "Every task flow execution returned by GET /workflows includes an origin field whose value is \"requirements\" for a task flow started by a requirements interview and \"onboarding\" for one started by an onboarding, and GET /workflows accepts an origin query filter that lists only task flows of that origin; the Flows page's Requirements and Onboarding filters use it.",
     "id": "FR-166",
     "priority": "must",
     "rationale": "User chose a new origin field on task flow executions plus a query filter on it.",
-    "title": "Task flow origin field and filter",
-    "component": "Session services"
+    "title": "Task flow origin field and filter"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "GET /workflows takes top_level=true to list only executions without a parent, and parent=<workflow_id> to list only the direct children of that execution; for a task flow these are its requirements (or, for an onboarding's task flow, its onboarding interview), requirements review, architecture, API design and delivery flows (including a delivery started again on its own), and parent=<a stage's workflow_id> never lists another stage of the task. They combine with the other filters; parent with top_level, or an empty or malformed parent, answers 422.",
     "id": "FR-167",
     "priority": "must",
     "rationale": "Replaces FR-131: the user confirmed the task flow's children include the requirements review and, for onboarding, the onboarding interview.",
-    "title": "List top-level flows and a flow's direct children",
-    "component": "Session services"
+    "title": "List top-level flows and a flow's direct children"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "The finalize endpoint of requirements and onboarding sessions accepts a force flag (force=true); when the last review reported contradictions, finalizing with force=true writes the requirements document and starts the next stage despite them, and the web client sends it only after the user confirms the warning modal window.",
     "id": "FR-168",
     "priority": "must",
     "rationale": "User chose a flag on the existing finalize endpoint.",
-    "title": "Continue despite contradictions through the finalize endpoint",
-    "component": "Session services"
+    "title": "Continue despite contradictions through the finalize endpoint"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "GET for a requirements or onboarding session returns the requirements review's status (running, passed, contradictions found or continued anyway), its round number and the contradictions it reported.",
     "id": "FR-169",
     "priority": "must",
     "rationale": "User chose status, round number and the reported contradictions.",
-    "title": "Review state in session responses",
-    "component": "Session services"
+    "title": "Review state in session responses"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "Forking an onboarding interview after a message starts a new top-level onboarding task flow of its own that holds the forked interview, in the same way as a forked requirements session; the original task flow and its children are left unchanged.",
     "id": "FR-170",
     "priority": "must",
     "rationale": "User chose: like a forked requirements session.",
-    "title": "A forked onboarding starts a new task flow",
-    "component": "Session services"
+    "title": "A forked onboarding starts a new task flow"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "Previously, in a flow's panel (modal window) on the Flows page, hovering the mouse pointer over a marked requirement ID in the questions or their options in the left column opened its popup, but the interview history on the right side of the panel covered the popup, so the requirement's text could not be read.",
     "id": "FR-171",
     "priority": "must",
     "rationale": "User report: the ID is in the questions or options in the left column. Code: the popup (.requirement-popup) is positioned absolutely inside its column, and the left column (.request-panel) and the interview history (.response-content) both scroll (overflow-y: auto), so a popup can't extend past its own column.",
-    "title": "Problem: requirement popup hidden behind the interview history",
-    "component": "Web client"
+    "title": "Problem: requirement popup hidden behind the interview history"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "A requirement ID's popup is shown on top of every other part of the flow's panel, including the interview history, and when it would extend past the visible window it is moved left and/or up so that it stays entirely inside the visible window.",
     "id": "FR-172",
     "priority": "must",
     "rationale": "User chose: shown on top and moves left/up to stay inside the visible window.",
-    "title": "Popup shown on top and kept inside the window",
-    "component": "Web client"
+    "title": "Popup shown on top and kept inside the window"
   },
   {
     "category": "functional",
+    "component": "Model settings",
     "description": "The Settings page of the web client lets the user set the OpenAI endpoint's base URL, API key and display name, and the saved values are used for every LLM call and coding agent that uses the openai adapter.",
     "id": "FR-174",
     "priority": "must",
     "rationale": "User: set up the OpenAI endpoint from the UI on the Settings page, with base URL, API key and display name.",
-    "title": "Configure the OpenAI endpoint in Settings",
-    "component": "Model settings"
+    "title": "Configure the OpenAI endpoint in Settings"
   },
   {
     "category": "functional",
+    "component": "HTTP API",
     "description": "Only the administrator can change the OpenAI endpoint's base URL, API key and display name; a PUT /settings from any other signed-in user that contains an openai_endpoint section answers 403, while one without that section saves their workflow settings and leaves the endpoint unchanged.",
     "id": "FR-175",
     "priority": "must",
     "rationale": "User chose: only the administrator; non-administrators without the section save their workflow settings as today.",
-    "title": "Only the administrator changes the OpenAI endpoint",
-    "component": "HTTP API"
+    "title": "Only the administrator changes the OpenAI endpoint"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "In the Settings page's model pickers, the OpenAI endpoint's saved display name is shown as the provider label instead of \"OpenAI\".",
     "id": "FR-176",
     "priority": "must",
     "rationale": "User chose: display name replaces \"OpenAI\" in the model pickers.",
-    "title": "Display name as the OpenAI provider label",
-    "component": "Web client"
+    "title": "Display name as the OpenAI provider label"
   },
   {
     "category": "functional",
+    "component": "Model settings",
     "description": "While no OpenAI endpoint base URL has been saved, the openai adapter is not offered in GET /settings or in the Settings page's model pickers.",
     "id": "FR-177",
     "priority": "must",
     "rationale": "User chose: hide the OpenAI adapter until it is set up.",
-    "title": "OpenAI adapter hidden until set up",
-    "component": "Model settings"
+    "title": "OpenAI adapter hidden until set up"
   },
   {
     "category": "functional",
+    "component": "HTTP API",
     "description": "GET /settings returns a new openai_endpoint section: to the administrator it holds the base URL, the display name and whether an API key is set; to any other signed-in user it holds only the display name. PUT /settings accepts that section to save the base URL, API key and display name.",
     "id": "FR-178",
     "priority": "must",
     "rationale": "User chose a new openai_endpoint section of GET/PUT /settings; non-administrators get only the display name so model pickers can show it.",
-    "title": "OpenAI endpoint in GET/PUT /settings",
-    "component": "HTTP API"
+    "title": "OpenAI endpoint in GET/PUT /settings"
   },
   {
     "category": "functional",
+    "component": "Model settings",
     "description": "While no OpenAI endpoint base URL has been saved, a workflow type with no saved adapter uses the pi adapter by default; a workflow type whose saved adapter is openai keeps that choice, and its runs fail until the endpoint is set up.",
     "id": "FR-179",
     "priority": "must",
     "rationale": "User chose: default adapter changes to pi; saved openai choices stay but fail until set up. Code: the default adapter is 'openai' today (app/settings/models.py).",
-    "title": "Default adapter is pi while OpenAI is not set up",
-    "component": "Model settings"
+    "title": "Default adapter is pi while OpenAI is not set up"
   },
   {
     "category": "functional",
+    "component": "Model settings",
     "description": "Saving the OpenAI endpoint sends GET {base URL}/models with the API key (the newly entered one, or the stored one when the field is empty); when it does not answer successfully, the PUT /settings answers 422 with a detail and saves nothing at all, neither the endpoint nor any other settings sent in the same request.",
     "id": "FR-180",
     "priority": "must",
     "rationale": "User confirmed the stored key is used for an empty field and chose that a failed check saves nothing, including other settings in the same PUT.",
-    "title": "Endpoint checked when saved",
-    "component": "Model settings"
+    "title": "Endpoint checked when saved"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "On the Settings page, the OpenAI endpoint section (base URL, API key and display name) is shown only to the administrator; a signed-in user who is not the administrator does not see it.",
     "id": "FR-181",
     "priority": "must",
     "rationale": "User chose: nothing; the section is hidden from them.",
-    "title": "OpenAI endpoint section hidden from non-administrators",
-    "component": "Web client"
+    "title": "OpenAI endpoint section hidden from non-administrators"
   },
   {
     "category": "functional",
+    "component": "Model settings",
     "description": "The administrator can remove the saved OpenAI endpoint with a Remove action on the Settings page, which sends PUT /settings with openai_endpoint set to null; this clears the base URL, API key and display name, after which the openai adapter is no longer offered in GET /settings or the model pickers. While any workflow type's saved adapter is openai, removal answers 409 with a detail naming those workflow types and clears nothing, and the Settings page shows that detail. The same request from any other signed-in user answers 403.",
     "id": "FR-182",
     "priority": "must",
     "rationale": "User chose: PUT /settings with openai_endpoint null clears it, administrator only, 403 otherwise. Resolving C-1, the user chose to block removal while any workflow type uses openai, answering 409 with a detail naming them, shown on the page.",
-    "title": "Remove the OpenAI endpoint",
-    "component": "Model settings"
+    "title": "Remove the OpenAI endpoint"
   },
   {
     "category": "functional",
+    "component": "Model settings",
     "description": "Each LLM workflow type's settings include compaction_tokens: the number of tokens in use at which the coding agents of Pi and the openai adapter compact their history into a checkpoint, set on the Settings page next to the model (default 48000; 0 never compacts; otherwise at least 4000, 422 below). The Settings page shows the selected model's context window when its provider reports one (Pi, the Google endpoint, and OpenAI-compatible endpoints that report context_length or max_model_len), and PUT /settings answers 422 for a threshold above it. Claude compacts its own context, so its threshold is neither checked nor used.",
     "id": "FR-183",
     "priority": "must",
     "rationale": "User: migrate the AGENT_CONTEXT_TOKENS environment setting to the UI; the setting decides when compaction happens.",
-    "title": "Context compaction configurable in Settings",
-    "component": "Model settings"
+    "title": "Context compaction configurable in Settings"
   },
   {
     "category": "functional",
+    "component": "Model settings",
     "description": "GET /settings returns, and PUT /settings optionally sets, agent.contract_embed_chars, shared by every workflow type and set on the Settings page: contracts whose embedded form is longer reach coding agents as an index plus read-only files instead of whole (default 32000; 1000 to 10000000 characters, 422 otherwise). A PUT without agent leaves it unchanged; it is saved in the same transaction as the workflow settings.",
     "id": "FR-184",
     "priority": "must",
     "rationale": "User: migrate the CONTRACT_EMBED_CHARS environment setting to the UI.",
-    "title": "Contract embedding limit configurable in Settings",
-    "component": "Model settings"
+    "title": "Contract embedding limit configurable in Settings"
   },
   {
     "category": "non_functional",
+    "component": "Model settings",
     "description": "The OpenAI API key is stored encrypted and is never part of any response; GET returns only whether a key is set, and saving the endpoint with an empty API key field keeps the stored key unchanged.",
     "id": "NFR-8",
     "priority": "must",
     "rationale": "User chose: encrypted, never returned, empty field keeps the stored key.",
-    "title": "OpenAI API key stored encrypted and never returned",
-    "component": "Model settings"
+    "title": "OpenAI API key stored encrypted and never returned"
   },
   {
     "category": "technical",
+    "component": "Model settings",
     "description": "The API and the workers no longer read the OPENAI_BASE_URL and OPENAI_API_KEY environment variables; the OpenAI endpoint comes only from the values set on the Settings page.",
     "id": "TR-7",
     "priority": "must",
     "rationale": "User chose: the UI replaces the environment variables entirely.",
-    "title": "OPENAI_BASE_URL and OPENAI_API_KEY no longer read",
-    "component": "Model settings"
+    "title": "OPENAI_BASE_URL and OPENAI_API_KEY no longer read"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "In every flow panel that shows delivery progress (requirements sessions such as a bugfix, API design sessions and onboardings), the coding agents' open questions (agent_questions of the delivery progress) are shown in the question form above the message input, together with the interviewer's open questions, with the same form for picking an option or writing an own answer.",
     "id": "FR-185",
     "priority": "must",
     "rationale": "User: implementation and test workers' questions should be shown the same way as the main agent's questions; chose the left column, in every panel with delivery progress. Updated: the answer area moved from the left column to the bottom of the panel (FR-266).",
-    "title": "Open agent questions with the interviewer's",
-    "component": "Web client"
+    "title": "Open agent questions with the interviewer's"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "The delivery progress section does not show a \"Questions for you\" block; the coding agents' open questions are shown only in the question form above the message input.",
     "id": "FR-186",
     "priority": "must",
     "rationale": "User chose: show them only in the left column. Updated: the answer area moved from the left column to the bottom of the panel (FR-266).",
-    "title": "No agent questions block in the delivery progress",
-    "component": "Web client"
+    "title": "No agent questions block in the delivery progress"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "When a coding agent considers that a failing contract test during onboarding reveals a bug in the existing code, it asks the user, like other agent questions, in the question form above the onboarding's message input, and changes the code only after the user confirms; until answered, it waits.",
     "id": "FR-187",
     "priority": "must",
     "rationale": "Replaces FR-63: agent questions are now shown in the panel's left column. Updated: the answer area moved from the left column to the bottom of the panel (FR-266).",
-    "title": "Agent asks the user to confirm a bug in the existing code",
-    "component": "Web client"
+    "title": "Agent asks the user to confirm a bug in the existing code"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "Requirement IDs are shown with their text in the requirements, architecture, API design and onboarding conversations and in the coding agents' questions shown above the message input.",
     "id": "FR-188",
     "priority": "must",
     "rationale": "Replaces FR-118: agent questions moved from the delivery progress to the left column. Updated: the answer area moved from the left column to the bottom of the panel (FR-266).",
-    "title": "Conversations where requirement IDs are explained",
-    "component": "Web client"
+    "title": "Conversations where requirement IDs are explained"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "Hovering over or tapping any marked requirement ID in a flow's panel shows the whole popup, neither covered by another part of the panel nor cut off, in requirements, architecture, API design and onboarding sessions and in the coding agents' questions shown above the message input, whichever question tab it is on.",
     "id": "FR-189",
     "priority": "must",
     "rationale": "Replaces FR-173: agent questions moved from the delivery progress to the left column. Updated: the answer area moved from the left column to the bottom of the panel (FR-266).",
-    "title": "Acceptance: whole popup visible in every session type",
-    "component": "Web client"
+    "title": "Acceptance: whole popup visible in every session type"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "Each coding agent's question names the agent that asked (for example \"The test agent\") on its tab, and above the question a line says that agent is paused until the user answers and that only it sees the answers.",
     "id": "FR-190",
     "priority": "must",
     "rationale": "User chose to keep that line above each agent's questions. Updated: questions are tabs (FR-268), so the agent is named on each of its tabs as well.",
-    "title": "Which agent asked is shown above its questions",
-    "component": "Web client"
+    "title": "Which agent asked is shown above its questions"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "Requirement IDs mentioned in the coding agents' questions shown above the message input are looked up in the requirements field of the requirements session or onboarding that the delivery belongs to.",
     "id": "FR-191",
     "priority": "must",
     "rationale": "Replaces FR-123: agent questions moved from the delivery progress to the left column. Updated: the answer area moved from the left column to the bottom of the panel (FR-266).",
-    "title": "Agent questions use their session's lookup requirements",
-    "component": "Web client"
+    "title": "Agent questions use their session's lookup requirements"
   },
   {
     "category": "non_functional",
+    "component": "Web client",
     "description": "In a desktop browser window used with a mouse and on a phone used by tap, the question form with the coding agents' questions, with the shown question, its options and the send button, is inside the visible window when scrolled to, is not cut off, and is shown above the message input.",
     "id": "NFR-9",
     "priority": "must",
     "rationale": "User's acceptance criterion for desktop and phone. Updated: the form is now above the message input at the bottom (FR-267), after the delivery progress, not before it.",
-    "title": "Agent question form fits the window",
-    "component": "Web client"
+    "title": "Agent question form fits the window"
   },
   {
     "category": "technical",
+    "component": "Web client",
     "description": "The change is made in the web client only; the API, including the agent_questions field of the delivery progress and the endpoint that answers agent questions, stays unchanged.",
     "id": "TR-8",
     "priority": "must",
     "rationale": "User chose: no API change; only the web client changes.",
-    "title": "Web client change only",
-    "component": "Web client"
+    "title": "Web client change only"
   },
   {
     "category": "functional",
+    "component": "LLM adapters",
     "description": "Today, when a stage's work is saved to its work branch, the LLM call that writes the commit message (_work_message in backend/app/agent_workflows/host.py) runs on the worker through the native Claude adapter without FORCE_PROMPT_CACHING_5M, so its prompt is written to the provider's cache with a 1-hour TTL, which costs more than a 5-minute cache write.",
     "id": "FR-192",
     "priority": "must",
     "rationale": "User: the commit-message call runs with cache TTL 1h; no need to overpay. Code: only agent containers get FORCE_PROMPT_CACHING_5M=1 (docker_agents.py).",
-    "title": "Problem: commit-message call cached for 1 hour",
-    "component": "LLM adapters"
+    "title": "Problem: commit-message call cached for 1 hour"
   },
   {
     "category": "functional",
+    "component": "LLM adapters",
     "description": "The LLM call that writes a work commit's message requests a 5-minute prompt cache TTL and never a 1-hour one, whatever the Claude login (API key or subscription).",
     "id": "FR-193",
     "priority": "must",
     "rationale": "User: set it to 5 minutes.",
-    "title": "Commit-message call uses a 5-minute cache TTL",
-    "component": "LLM adapters"
+    "title": "Commit-message call uses a 5-minute cache TTL"
   },
   {
     "category": "functional",
+    "component": "LLM adapters",
     "description": "The LLM calls that write a pull request's title and description, classify a pull request mention, answer a pull request mention, name a task flow and diagnose a verification failure also request a 5-minute prompt cache TTL and never a 1-hour one, whatever the Claude login (API key or subscription).",
     "id": "FR-194",
     "priority": "must",
     "rationale": "User chose to apply the 5-minute TTL to the other one-shot calls too, including task flow naming, failure diagnosis and mention answers.",
-    "title": "Other one-shot calls also use a 5-minute cache TTL",
-    "component": "LLM adapters"
+    "title": "Other one-shot calls also use a 5-minute cache TTL"
   },
   {
     "category": "functional",
+    "component": "LLM adapters",
     "description": "A test shows that when each of the commit-message, pull request title and description, mention classification, mention answer, task flow naming and verification failure diagnosis calls runs with the claude adapter, the Claude CLI it starts has FORCE_PROMPT_CACHING_5M=1 in its environment.",
     "id": "FR-195",
     "priority": "must",
     "rationale": "User's acceptance criterion.",
-    "title": "Acceptance: the Claude CLI gets FORCE_PROMPT_CACHING_5M=1",
-    "component": "LLM adapters"
+    "title": "Acceptance: the Claude CLI gets FORCE_PROMPT_CACHING_5M=1"
   },
   {
     "category": "functional",
+    "component": "LLM adapters",
     "description": "After the fix, the Langfuse traces of the commit-message, pull request title and description, mention classification, mention answer, task flow naming and verification failure diagnosis calls report cache-write tokens only as input_cache_creation_5m, with no input_cache_creation_1h tokens, including under a Claude subscription login.",
     "id": "FR-196",
     "priority": "must",
     "rationale": "User's acceptance criterion.",
-    "title": "Acceptance: traces show only 5-minute cache writes",
-    "component": "LLM adapters"
+    "title": "Acceptance: traces show only 5-minute cache writes"
   },
   {
     "category": "functional",
+    "component": "Sandbox worker",
     "description": "Today every agent, tool and script run builds and tags its image as temporal-<role>-agent:<first 16 hex digits of sha256(session ID)> (_agent_image in backend/app/docker_agents.py), so each session gets its own image even though the image holds no session data: the requirements, API design and workspace are copied into the container at run time.",
     "id": "FR-197",
     "priority": "must",
     "rationale": "User: the image is built per session but contains no session data; it should use the same image.",
-    "title": "Problem: an agent image is built for each session",
-    "component": "Sandbox worker"
+    "title": "Problem: an agent image is built for each session"
   },
   {
     "category": "technical",
+    "component": "Sandbox worker",
     "description": "An agent image's tag is formed from the role plus a hash of its build inputs (the Dockerfile's contents, the contents of the build context's files and the build args) and does not depend on the session ID, so runs of any sessions with identical build inputs use the same image tag, and a change to any of these inputs gives a different tag.",
     "id": "TR-9",
     "priority": "must",
     "rationale": "User chose: role plus a hash of the Dockerfile, the context files' contents and the build args.",
-    "title": "Image tag from role and build inputs",
-    "component": "Sandbox worker"
+    "title": "Image tag from role and build inputs"
   },
   {
     "category": "technical",
+    "component": "Sandbox worker",
     "description": "Agent, tool and script containers are named from the role, the hash of the session ID and a unique suffix (for example <role>-<sha256-of-session-id>-<uuid>, with the tool/script kind kept in the name as today), so a container can be traced to its session and two runs never share a name.",
     "id": "TR-10",
     "priority": "must",
     "rationale": "User chose: role plus session hash plus a unique suffix.",
-    "title": "Session in the container name",
-    "component": "Sandbox worker"
+    "title": "Session in the container name"
   },
   {
     "category": "technical",
+    "component": "Sandbox worker",
     "description": "When an image with the computed tag already exists locally, an agent, tool or script run does not run docker build and uses the existing image.",
     "id": "TR-11",
     "priority": "must",
     "rationale": "User chose: skip the build and use the existing image.",
-    "title": "Reuse an existing image",
-    "component": "Sandbox worker"
+    "title": "Reuse an existing image"
   },
   {
     "category": "technical",
+    "component": "Sandbox worker",
     "description": "Images already built under the old per-session tags are neither removed nor used by the change; removing them is left to the operator.",
     "id": "TR-12",
     "priority": "must",
     "rationale": "User chose: leave them for the operator to prune.",
-    "title": "Old per-session images left in place",
-    "component": "Sandbox worker"
+    "title": "Old per-session images left in place"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a component seam's module, or a module named in its added_elsewhere, is written in path form (for example app/docker_agents or app/docker_agents.py) and converting it to dotted form gives exactly one module the component contract has a stub of (app.docker_agents), the routing uses that dotted name and goes on as if the agent had written it.",
     "id": "FR-198",
     "priority": "must",
     "rationale": "User chose: normalize what is unambiguous, also in added_elsewhere.",
-    "title": "Path-form seam modules are normalized to the stubbed dotted name",
-    "component": "Orchestration worker"
+    "title": "Path-form seam modules are normalized to the stubbed dotted name"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a seam's module, or a module in its added_elsewhere, cannot be matched to exactly one stubbed module even after normalizing, the routing agent is told, while it still runs, which module names no stub and which modules the component contract stubs, so that it can correct its routes or its stubs; only if its final routing still names such a module does the routing fail with today's error \"The seam of requirement … names a module the component contract has no stub of: …\".",
     "id": "FR-199",
     "priority": "must",
     "rationale": "User chose: otherwise send it back to the agent; a module that really has no stub still fails with today's error.",
-    "title": "Unmatched seam modules are sent back to the routing agent",
-    "component": "Orchestration worker"
+    "title": "Unmatched seam modules are sent back to the routing agent"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "A test shows that a routing whose seam names app/docker_agents (and one naming app/docker_agents.py, and one naming it in added_elsewhere) with a component contract stubbing app.docker_agents ends with routing_status \"routed\" and the seam's module recorded as app.docker_agents; and a test shows that a routing whose seam names a module with no stub, in either form, still ends with routing_status \"error\" and today's message naming that module.",
     "id": "FR-200",
     "priority": "must",
     "rationale": "User's acceptance criterion.",
-    "title": "Acceptance: path-form seam routes, a missing stub still fails",
-    "component": "Orchestration worker"
+    "title": "Acceptance: path-form seam routes, a missing stub still fails"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The commit pushed when a delivery (new service, API change, bugfix or documentation), an onboarding or an architecture-only onboarding is published has a message written by an LLM from that commit's diff only, whose subject names the specific change instead of the fixed subject of the task kind.",
     "id": "FR-201",
     "priority": "must",
     "rationale": "User chose every published commit, written from the pushed diff only.",
-    "title": "LLM writes the message of every published commit from its diff",
-    "component": "Orchestration worker"
+    "title": "LLM writes the message of every published commit from its diff"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the LLM cannot write a published commit's message (for example, it is unavailable), the commit is pushed with today's fixed message of the task kind and the push does not fail.",
     "id": "FR-202",
     "priority": "must",
     "rationale": "User chose the fixed message as a fallback without failing the push.",
-    "title": "Fall back to today's fixed commit message",
-    "component": "Orchestration worker"
+    "title": "Fall back to today's fixed commit message"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The LLM-written messages of work-in-progress commits on wip/ branches are written with the same prompt and in the same format as those of published commits, so that both read alike.",
     "id": "FR-203",
     "priority": "must",
     "rationale": "User chose the same prompt and format for wip/ and published commits.",
-    "title": "wip/ commits use the same prompt and format as published commits",
-    "component": "Orchestration worker"
+    "title": "wip/ commits use the same prompt and format as published commits"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "Besides the LLM-written text, a published commit's message keeps everything it carries today: the \"(unverified)\" marker in the subject of an unverified commit, the list of open review findings, the notes (unverified, code changed, component tests) and the \"Generated from <branch> by session <id>.\" line.",
     "id": "FR-204",
     "priority": "must",
     "rationale": "User chose to keep everything added today.",
-    "title": "Published commit keeps today's added parts",
-    "component": "Orchestration worker"
+    "title": "Published commit keeps today's added parts"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "A published bugfix commit's subject names the specific change rather than \"Fix the service and add regression tests\", and its LLM-written subject is at most 72 characters; with the LLM unavailable, the push succeeds and the commit has today's fixed subject.",
     "id": "FR-205",
     "priority": "must",
     "rationale": "User's acceptance criteria, including the 72-character subject check.",
-    "title": "Acceptance: descriptive, bounded subject with a working fallback",
-    "component": "Orchestration worker"
+    "title": "Acceptance: descriptive, bounded subject with a working fallback"
   },
   {
     "category": "functional",
+    "component": "Sandbox worker",
     "description": "When docker() is cancelled or its timeout expires while the docker process is still running, it first sends SIGTERM, waits up to 10 seconds for the process to exit, and sends SIGKILL only if the process is still running after those 10 seconds.",
     "id": "FR-206",
     "priority": "must",
     "rationale": "User chose SIGTERM first, then SIGKILL after 10 seconds.",
-    "title": "docker() terminates gracefully before killing",
-    "component": "Sandbox worker"
+    "title": "docker() terminates gracefully before killing"
   },
   {
     "category": "functional",
+    "component": "Sandbox worker",
     "description": "docker()'s wait for the process it terminated or killed is shielded from a further cancellation, so that even when the calling task is cancelled again during that wait, the docker process has exited and been reaped before the cancellation propagates.",
     "id": "FR-207",
     "priority": "must",
     "rationale": "User chose to make the reap safe against a second cancellation.",
-    "title": "docker() always reaps the stopped process",
-    "component": "Sandbox worker"
+    "title": "docker() always reaps the stopped process"
   },
   {
     "category": "functional",
+    "component": "Sandbox worker",
     "description": "A test runs docker() with a fake docker that ignores SIGTERM and writes its PID atomically, cancels the call, and shows that the call raises CancelledError, the fake is killed after the 10-second grace period, and os.kill(pid, 0) then raises ProcessLookupError.",
     "id": "FR-208",
     "priority": "must",
     "rationale": "User's acceptance criterion.",
-    "title": "Acceptance: a process ignoring SIGTERM is still killed and reaped",
-    "component": "Sandbox worker"
+    "title": "Acceptance: a process ignoring SIGTERM is still killed and reaped"
   },
   {
     "category": "functional",
+    "component": "Sandbox worker",
     "description": "A test cancels a running docker() call, cancels it again while docker() waits for the stopped process, and shows that once the CancelledError reaches the caller, os.kill(pid, 0) for the fake docker's PID raises ProcessLookupError.",
     "id": "FR-209",
     "priority": "must",
     "rationale": "User's acceptance criterion.",
-    "title": "Acceptance: a second cancellation during the reap leaves no running process",
-    "component": "Sandbox worker"
+    "title": "Acceptance: a second cancellation during the reap leaves no running process"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "While a delivery waits on CI, it reads the CI checks of its pull request's current head, so a commit pushed to the pull request branch by someone other than the delivery ends the wait once that commit's checks finish, instead of waiting until CI_CHECK_TIMEOUT on the delivery's own commit.",
     "id": "FR-210",
     "priority": "must",
     "rationale": "Today commit_checks reads /commits/{commit}/check-runs for the commit the delivery pushed; an outside push leaves that commit's checks unfinished and the wait never ends.",
-    "title": "Watch CI checks of the pull request, not of the delivery's pushed commit",
-    "component": "Orchestration worker"
+    "title": "Watch CI checks of the pull request, not of the delivery's pushed commit"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the CI checks of a pull request head commit that someone other than the delivery pushed fail, the delivery only updates its CI status: it starts no automatic fix round and posts no pull request comment about it.",
     "id": "FR-211",
     "priority": "must",
-    "title": "No automatic fix round or comment for CI on an outside commit",
-    "component": "Orchestration worker"
+    "title": "No automatic fix round or comment for CI on an outside commit"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "After someone else pushes to the pull request, the delivery's `ci.commit` field and the commit shown in the CI line of the delivery page hold the pull request's current head commit whose checks are reported, not the delivery's own pushed commit.",
     "id": "FR-3",
     "priority": "must",
-    "title": "ci.commit holds the pull request's current head",
-    "component": "Orchestration worker"
+    "title": "ci.commit holds the pull request's current head"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the pull request's head commit changes, the delivery resets `ci.since` to that moment, so the 10-minute registration grace period (CI_REGISTRATION_GRACE) and the 3-hour timeout (CI_CHECK_TIMEOUT) count from when the new head commit was first seen.",
     "id": "FR-212",
     "priority": "must",
-    "title": "Grace period and timeout restart for each new head commit",
-    "component": "Orchestration worker"
+    "title": "Grace period and timeout restart for each new head commit"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "When the commit whose checks the CI line of the delivery page reports was pushed by someone other than the delivery, the line shows the note \"(pushed outside the delivery)\" after the commit hash; it shows no such note for a commit the delivery pushed.",
     "id": "FR-213",
     "priority": "should",
-    "title": "Delivery page notes CI commits pushed outside the delivery",
-    "component": "Web client"
+    "title": "Delivery page notes CI commits pushed outside the delivery"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "Today, when the base (default) branch moves on after a delivery has opened its pull request and GitHub shows the pull request as having conflicts with the base branch, the platform does not detect it and does nothing: the delivery keeps waiting and the pull request cannot be merged until someone resolves the conflict by hand. Only conflicts between the delivery's push and other commits on its own pull request branch are handled today.",
     "id": "FR-214",
     "priority": "must",
     "rationale": "User: when a PR can't be merged due to a merge conflict, the platform should resolve it. Code: the GitHub client never reads the PR's mergeable state; merge_conflicts.py covers only push conflicts on the PR branch.",
-    "title": "Problem: PR left in conflict with its base branch",
-    "component": "Orchestration worker"
+    "title": "Problem: PR left in conflict with its base branch"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a waiting delivery's open pull request has conflicts with its base branch, the platform merges the base branch into the pull request branch: a fix round settles the conflicting files so they keep what the delivery does and take in the base branch's changes, and the result is pushed to the pull request branch as a merge of the base branch. For new service, API change and bugfix deliveries the fix round is followed by verification and code review before the push; for a documentation-only delivery the merge is pushed without verification or code review, as its original publish was.",
     "id": "FR-215",
     "priority": "must",
     "rationale": "User chose merge of the base branch with a fix round, then push. Resolving C-1: deliveries without verification or review push the merge without them, as their original publish did.",
-    "title": "Resolve base-branch conflicts by merging in a fix round",
-    "component": "Orchestration worker"
+    "title": "Resolve base-branch conflicts by merging in a fix round"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The platform detects that a delivery's pull request has conflicts with its base branch both from GitHub pull_request webhook events and from the existing periodic check of the pull request's state that runs while the delivery waits after its push.",
     "id": "FR-216",
     "priority": "must",
     "rationale": "User chose webhook events and the existing periodic PR state check.",
-    "title": "Detect base-branch conflicts by webhook and periodic check",
-    "component": "Orchestration worker"
+    "title": "Detect base-branch conflicts by webhook and periodic check"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "Base-branch merge fix rounds count towards the existing limit of 2 automatic merge fix rounds in a row (MAX_MERGE_FIX_ROUNDS); once it is reached and the pull request still has conflicts with its base branch, no further round starts on its own, the app comments in the pull request that the conflict remains, and the delivery waits for the user.",
     "id": "FR-217",
     "priority": "must",
     "rationale": "User chose to reuse today's limit of 2 automatic merge rounds, then comment and wait.",
-    "title": "Base-merge rounds share the limit of 2 automatic merge rounds",
-    "component": "Orchestration worker"
+    "title": "Base-merge rounds share the limit of 2 automatic merge rounds"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a base-branch merge fix round starts, the app comments in the pull request naming the conflicting files and the round number out of the limit, and when it ends it comments again with the outcome (the merge commit pushed, or what failed); the delivery progress shows the round and its outcome.",
     "id": "FR-218",
     "priority": "must",
     "rationale": "User chose PR comments at start and with the outcome, like today's merge fix rounds, plus the delivery progress.",
-    "title": "Base-merge rounds reported in the PR and delivery progress",
-    "component": "Orchestration worker"
+    "title": "Base-merge rounds reported in the PR and delivery progress"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "An onboarding's open pull request that has conflicts with its base branch is detected and resolved in the same way as a delivery's: a fix round, a pushed merge of the base branch, the same round limit and the same pull request comments. For an onboarding that produces the full contract the fix round is followed by verification and code review; for an onboarding that adds only contracts/architecture.md the merge is pushed without contract tests, verification or code review, as its original publish was.",
     "id": "FR-219",
     "priority": "must",
     "rationale": "User's acceptance criteria include onboarding pull requests. Resolving C-1: architecture-only onboardings push the merge without verification or review.",
-    "title": "Onboarding pull requests get the same base-merge handling",
-    "component": "Orchestration worker"
+    "title": "Onboarding pull requests get the same base-merge handling"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "A test shows that when a waiting delivery's pull request becomes unmergeable because of conflicts with its base branch, a fix round runs and pushes to the pull request branch a merge commit that has the base branch's tip as a parent, after which GitHub reports the pull request as mergeable; a second test shows the same for an onboarding's pull request.",
     "id": "FR-220",
     "priority": "must",
     "rationale": "User's acceptance criteria.",
-    "title": "Acceptance: conflicting PR becomes mergeable",
-    "component": "Orchestration worker"
+    "title": "Acceptance: conflicting PR becomes mergeable"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "In the requirements, architecture, API design and onboarding interviews, the listed gathered requirements, the designed API endpoints (together with the rest of the API model content) and the architecture section are hidden under a spoiler: the section heading stays visible as the toggle, the list content is hidden until the user clicks it, and a further click closes it again. The spoiler always starts closed when the interview is opened and applies whenever the interview is open.",
     "id": "FR-221",
     "priority": "must",
     "rationale": "User confirmed: all four interview surfaces, always while the interview is open, only the list content hidden with the heading as the toggle, architecture interview included, always closed when opened.",
-    "title": "Hide gathered requirements and endpoints under a spoiler",
-    "component": "Web client"
+    "title": "Hide gathered requirements and endpoints under a spoiler"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "Today, when a requirements, architecture, API design or onboarding interview is opened (for example from a flow panel on the Flows page), the gathered requirements, the designed API model (endpoints, schemas, open problems, uncovered requirements) and the architecture (components, data flow, technology choices) are rendered openly below the discussion, so the interview's results are visible before the user has gone through the conversation.",
     "id": "FR-222",
     "priority": "must",
     "rationale": "User: during the interview, gathered requirements or API endpoints should be hidden under a spoiler.",
-    "title": "Problem: interview results visible openly during the interview",
-    "component": "Web client"
+    "title": "Problem: interview results visible openly during the interview"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "In each of the requirements, architecture, API design and onboarding interviews, on a desktop window with a mouse and a phone window with a tap, the section heading of the requirements, API model and architecture sections (for example the 'Requirements gathered' heading) is a toggle that stays inside the visible window and is not cut off; clicking or tapping it reveals the section's hidden list content below the heading, and clicking or tapping it again hides it again; the spoiler always starts closed when the interview is opened.",
     "id": "FR-223",
     "priority": "must",
     "rationale": "User's acceptance criteria: desktop and phone, by tap/mouse; the toggle opens and closes the content.",
-    "title": "Acceptance: spoiler toggles at desktop and phone",
-    "component": "Web client"
+    "title": "Acceptance: spoiler toggles at desktop and phone"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The fixed questions asked today for each kind of task before a session starts (for example \"Which part of the API does the change touch?\") are no longer asked, either before the session or as fixed questions in it; the LLM interviewer gathers what it needs in the conversation.",
     "id": "FR-225",
     "priority": "must",
     "rationale": "User chose to drop them and let the LLM gather what it needs.",
-    "title": "Per-kind starting questions dropped",
-    "component": "Orchestration worker"
+    "title": "Per-kind starting questions dropped"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "POST /requirements/sessions takes only the repository, its branch and \"what needs to be done\" (task); it no longer accepts the kind and answers fields, and the web client's start form asks only for these three.",
     "id": "FR-226",
     "priority": "must",
     "rationale": "User chose: repository, branch and \"What needs to be done\"; remove the kind and answers fields (breaking).",
-    "title": "Session start takes repository, branch and the task",
-    "component": "Session services"
+    "title": "Session start takes repository, branch and the task"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "GET /requirements/intake is removed and answers 404.",
     "id": "FR-227",
     "priority": "must",
     "rationale": "User chose to remove the endpoint (breaking).",
-    "title": "Intake endpoint removed",
-    "component": "Session services"
+    "title": "Intake endpoint removed"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "A requirements session starts in a chosen repository and branch from \"what needs to be done\". An LLM interviewer then records the kind of task (new service, API change, bugfix or documentation) and the requirements while the user sends messages or answers its questions. A failed turn can be retried, and a session can be forked after any message while its flow has not completed or been cancelled.",
     "id": "FR-228",
     "priority": "must",
     "rationale": "Replaces FR-114: the user confirmed the session starts from the task alone and the kind is recorded in the interview.",
-    "title": "Specify a task in a requirements session",
-    "component": "Orchestration worker"
+    "title": "Specify a task in a requirements session"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When the task flow starts, it creates only the requirements child flow. When the requirements session is finalized, it creates the requirements review, architecture, API design and delivery child flows for a new service or an API change, the requirements review and delivery child flows for a bugfix, and the delivery child flow for a documentation change, according to the kind recorded at that moment.",
     "id": "FR-229",
     "priority": "must",
     "rationale": "Replaces FR-155: the user chose to create the other children only when the requirements are finalized.",
-    "title": "Child flows created at finalize per task kind",
-    "component": "Orchestration worker"
+    "title": "Child flows created at finalize per task kind"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The kind of task can be changed in the interview any number of times until the session is finalized, and the interview follows the kind's guidance from then on; finalizing a requirements session that has no kind recorded answers 409 with a detail saying the kind is missing.",
     "id": "FR-230",
     "priority": "must",
     "rationale": "User chose: the kind can change until finalize; finalize without a kind answers 409.",
-    "title": "Kind can change until finalize; finalize needs a kind",
-    "component": "Orchestration worker"
+    "title": "Kind can change until finalize; finalize needs a kind"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When a requirements session's document is written because the session was idle for a day, the document is written whether or not a kind is recorded, no requirements review runs, and the task flow creates no further child flows.",
     "id": "FR-231",
     "priority": "must",
     "rationale": "Replaces FR-152: the user chose to write the document as today and create no further children, with or without a kind.",
-    "title": "Idle session writes its document and creates no further stages",
-    "component": "Orchestration worker"
+    "title": "Idle session writes its document and creates no further stages"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "A pending child flow that will never run, such as an architecture stage whose skip was confirmed, closes with a \"skipped\" status, shown by GET /workflows and on the Flows page.",
     "id": "FR-232",
     "priority": "must",
     "rationale": "Replaces FR-135: after an idle session no later children exist to skip.",
-    "title": "Skipped status for children that will never run",
-    "component": "Orchestration worker"
+    "title": "Skipped status for children that will never run"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The top-level task flow stays open until every one of its child flows has closed, and then closes with the status of its delivery child (completed when the pull request was merged, cancelled when it was closed without merging); when its delivery child was skipped, or it has no delivery child because the requirements document was written after the session was idle for a day, the task flow closes as cancelled.",
     "id": "FR-233",
     "priority": "must",
     "rationale": "Replaces FR-136: the user chose that a task flow without a delivery child after an idle session closes as cancelled.",
-    "title": "Task flow closes with its delivery's status",
-    "component": "Orchestration worker"
+    "title": "Task flow closes with its delivery's status"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "The requirements session's panel on the Flows page shows the kind of task currently recorded, or \"not set yet\" while none is recorded, and shows the new kind after the interviewer records or changes it.",
     "id": "FR-234",
     "priority": "must",
     "rationale": "User chose to show the recorded kind or \"not set yet\".",
-    "title": "Recorded kind shown in the session panel",
-    "component": "Web client"
+    "title": "Recorded kind shown in the session panel"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "Forking a requirements, architecture or API design session starts a new top-level task flow of its own, which holds the forked session and links to the original task's earlier stages; the original task flow and its children are left unchanged. A forked architecture or API design session's task flow gets pending children for the stages after the forked one at once, while a forked requirements session's task flow starts with only its requirements child and creates the rest at finalize from the kind recorded then, like a new session.",
     "id": "FR-235",
     "priority": "must",
     "rationale": "Replaces FR-137: the user chose that a forked requirements session creates its later children at finalize, like a new session.",
-    "title": "A fork starts a new task flow",
-    "component": "Session services"
+    "title": "A fork starts a new task flow"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "Finalizing a session writes its requirements document, available for download once ready; when the session is finalized as a new service, API change or bugfix, the document is written only after the requirements review finds no contradictions or the user continues despite them. This review rule applies only to finalizing: a document written because the session was idle for a day is written without a review, whatever kind is recorded. A task on an existing service (API change, bugfix or documentation) is specified against the contract the repository holds in contracts/, which includes contracts/architecture.md; a repository without a readable contract, including one without contracts/architecture.md, cannot be finalized for one.",
     "id": "FR-236",
     "priority": "must",
     "rationale": "Replaces FR-154: resolving C-1, the user chose that the review rule applies only to finalizing, and an idle session's document is written without a review.",
-    "title": "Finalize requirements",
-    "component": "Orchestration worker"
+    "title": "Finalize requirements"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "When a signed-in user's access token expires during active use, the session is renewed with a new access token, so the user is not signed out and the request they were making is not lost.",
     "id": "FR-237",
     "priority": "must",
     "rationale": "The user's request: users should not be suddenly logged out.",
-    "title": "Refresh the access token on expiration",
-    "component": "Web client"
+    "title": "Refresh the access token on expiration"
   },
   {
     "category": "functional",
+    "component": "Auth module",
     "description": "Sign-in and first-account registration issue a short-lived access token together with a long-lived refresh token, and a new endpoint POST /auth/refresh exchanges a valid refresh token for a new access token.",
     "id": "FR-238",
     "priority": "should",
     "rationale": "The user chose this renewal mechanism.",
-    "title": "Refresh token issued at sign-in and exchanged at POST /auth/refresh",
-    "component": "Auth module"
+    "title": "Refresh token issued at sign-in and exchanged at POST /auth/refresh"
   },
   {
     "category": "functional",
+    "component": "Auth module",
     "description": "Every authenticated request updates its session's last activity time. A session whose last activity is older than the configured idle limit (default 7 days) can no longer be refreshed, and POST /auth/refresh rejects it with 401, so the user must sign in again.",
     "id": "FR-239",
     "priority": "should",
-    "title": "Configurable idle timeout, default 7 days",
-    "component": "Auth module"
+    "title": "Configurable idle timeout, default 7 days"
   },
   {
     "category": "functional",
+    "component": "Auth module",
     "description": "Once the configured absolute limit (default 30 days) has passed since the sign-in that started a session, the session can no longer be refreshed, however active the user is, and POST /auth/refresh responds with 401.",
     "id": "FR-240",
     "priority": "should",
-    "title": "Configurable absolute session limit, default 30 days",
-    "component": "Auth module"
+    "title": "Configurable absolute session limit, default 30 days"
   },
   {
     "category": "functional",
+    "component": "Auth module",
     "description": "Access tokens carry a session id claim. POST /auth/logout revokes the session that claim names, or the session of a refresh token an API client sends in the request body, and clears both the access token cookie and the refresh token cookie.",
     "id": "FR-241",
     "priority": "must",
-    "title": "Sign-out revokes the session identified by the access token",
-    "component": "Auth module"
+    "title": "Sign-out revokes the session identified by the access token"
   },
   {
     "category": "functional",
+    "component": "HTTP API",
     "description": "Both the web app, which uses the session cookie, and API clients, which send bearer tokens, can renew their access token through POST /auth/refresh.",
     "id": "FR-242",
     "priority": "should",
-    "title": "Refresh available to the web app and API clients",
-    "component": "HTTP API"
+    "title": "Refresh available to the web app and API clients"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "The web app calls POST /auth/refresh shortly before the access token's expires_at instead of returning to the sign-in form, and when an API request gets a 401 it refreshes once and retries that request a single time.",
     "id": "FR-243",
     "priority": "should",
-    "title": "Web app refreshes before expiry and retries on 401",
-    "component": "Web client"
+    "title": "Web app refreshes before expiry and retries on 401"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "When a refresh is rejected (idle limit, 30-day limit or revocation), the web app shows the sign-in form with a short \"session expired\" notice, and after the user signs in again it returns them to the page they were on.",
     "id": "FR-244",
     "priority": "should",
-    "title": "Session-expired notice and return to the previous page",
-    "component": "Web client"
+    "title": "Session-expired notice and return to the previous page"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "The web app runs at most one POST /auth/refresh at a time across all of its open tabs; other tabs and concurrent 401 retries wait for that refresh and use its result instead of starting their own.",
     "id": "FR-245",
     "priority": "should",
-    "title": "Single refresh at a time across tabs",
-    "component": "Web client"
+    "title": "Single refresh at a time across tabs"
   },
   {
     "category": "functional",
+    "component": "HTTP API",
     "description": "Every endpoint other than sign-in, registration, its status, sign-out, POST /connectors/github/events and POST /auth/refresh requires a valid, unexpired access token, sent as a bearer token or the session cookie, and answers 401 with WWW-Authenticate: Bearer otherwise. POST /auth/refresh authenticates by the refresh token alone, whether the access token is expired or missing.",
     "id": "FR-246",
     "priority": "must",
     "rationale": "Replaces the retired FR-43, adding POST /auth/refresh to its exceptions as the user decided.",
-    "title": "Require a signed-in user, with refresh as an exception",
-    "component": "HTTP API"
+    "title": "Require a signed-in user, with refresh as an exception"
   },
   {
     "category": "non_functional",
+    "component": "Auth module",
     "description": "Refresh tokens are tracked on the server, so that once a session is revoked, for example by signing out, POST /auth/refresh rejects its refresh token with 401.",
     "id": "NFR-10",
     "priority": "must",
     "rationale": "The user said server-side revocation is required, so a stolen refresh token stops working.",
-    "title": "Server-side revocation of refresh tokens",
-    "component": "Auth module"
+    "title": "Server-side revocation of refresh tokens"
   },
   {
     "category": "non_functional",
+    "component": "Auth module",
     "description": "Each successful POST /auth/refresh issues a new refresh token and invalidates the one presented. A just-replaced refresh token is still accepted for a short grace period (about 30 seconds). After that, presenting an already-used refresh token is rejected with 401 and revokes the whole session it belongs to.",
     "id": "NFR-11",
     "priority": "should",
-    "title": "Refresh token rotation with reuse detection and grace period",
-    "component": "Auth module"
+    "title": "Refresh token rotation with reuse detection and grace period"
   },
   {
     "category": "non_functional",
+    "component": "Auth module",
     "description": "Every authenticated request checks on the server that the session named by its access token is still active, and responds with 401 as soon as that session has been revoked, even if the access token has not yet expired.",
     "id": "NFR-12",
     "priority": "must",
     "rationale": "The user said every request must check that its session is still active, so an access token stops working immediately after sign-out.",
-    "title": "Every request checks that its session is active",
-    "component": "Auth module"
+    "title": "Every request checks that its session is active"
   },
   {
     "category": "non_functional",
+    "component": "Auth module",
     "description": "POST /auth/refresh counts every attempt, successful or not, per client address using the existing sliding-window attempt limiter. It has its own configurable limit, default 30 attempts per minute, kept separate from the sign-in limit. Once the limit is reached it responds with 429 and a Retry-After header.",
     "id": "NFR-13",
     "priority": "should",
-    "title": "Rate limit on POST /auth/refresh",
-    "component": "Auth module"
+    "title": "Rate limit on POST /auth/refresh"
   },
   {
     "category": "non_functional",
+    "component": "Auth module",
     "description": "Access tokens are HS256 JWTs signed with AUTH_JWT_SECRET (at least 32 characters) that expire after the configured access token lifetime. Without a usable secret, sign-in, refresh and authenticated endpoints answer 503.",
     "id": "NFR-14",
     "priority": "must",
     "rationale": "Keeps the parts of the retired NFR-3 that still hold; only the lifetime setting changes (TR-13).",
-    "title": "Signed, expiring access tokens",
-    "component": "Auth module"
+    "title": "Signed, expiring access tokens"
   },
   {
     "category": "technical",
+    "component": "Auth module",
     "description": "A new backend setting configures the access token's lifetime with a default of 15 minutes and replaces AUTH_TOKEN_TTL_HOURS, which is no longer used.",
     "id": "TR-13",
     "priority": "should",
     "rationale": "Replaces the retired NFR-3 (12-hour AUTH_TOKEN_TTL_HOURS default), as the user decided.",
-    "title": "New access token lifetime setting, default 15 minutes",
-    "component": "Auth module"
+    "title": "New access token lifetime setting, default 15 minutes"
   },
   {
     "category": "technical",
+    "component": "HTTP API",
     "description": "For the web app, login, registration and refresh set the refresh token in an HttpOnly, SameSite=Strict cookie scoped to the path /api/auth/refresh; for API clients, the same responses also return the refresh token in their JSON body, and POST /auth/refresh accepts it from either the cookie or the request body.",
     "id": "TR-14",
     "priority": "should",
-    "title": "Refresh token delivery per client type",
-    "component": "HTTP API"
+    "title": "Refresh token delivery per client type"
   },
   {
     "category": "technical",
+    "component": "Auth module",
     "description": "Access tokens without a session id claim, including all tokens issued before this change is deployed, are rejected with 401, so every user signs in again once after deployment.",
     "id": "TR-15",
     "priority": "should",
-    "title": "Tokens issued before deployment are rejected",
-    "component": "Auth module"
+    "title": "Tokens issued before deployment are rejected"
   },
   {
     "category": "technical",
+    "component": "Auth module",
     "description": "README.md and backend/.env.example describe every new or changed session setting with its default: the access token lifetime (15 minutes), the idle limit (7 days), the absolute session limit (30 days) and the refresh rate limit (30 per minute).",
     "id": "TR-16",
     "priority": "should",
-    "title": "Document the new session settings",
-    "component": "Auth module"
+    "title": "Document the new session settings"
   },
   {
     "category": "functional",
+    "component": "Requirements store",
     "description": "Project requirements are stored in the platform's Postgres database in addition to the repository's contracts/requirements.json, scoped to each task flow and linked to that flow's repository and branch.",
     "id": "FR-247",
     "priority": "must",
-    "title": "Store requirements in Postgres",
-    "component": "Requirements store"
+    "title": "Store requirements in Postgres"
   },
   {
     "category": "functional",
+    "component": "Requirements store",
     "description": "Each requirement stored in the database has a component that is either one of the architecture components defined in contracts/architecture.json or empty (null) when it is not assigned to a component yet.",
     "id": "FR-248",
     "priority": "must",
-    "title": "Group requirements by component",
-    "component": "Requirements store"
+    "title": "Group requirements by component"
   },
   {
     "category": "functional",
+    "component": "LLM adapters",
     "description": "An LLM tool, available to every agent in every stage, reads requirements from the database and returns both the requirements that already existed in the branch and those created during flows in the platform.",
     "id": "FR-249",
     "priority": "must",
-    "title": "LLM tool to read requirements",
-    "component": "LLM adapters"
+    "title": "LLM tool to read requirements"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "Delivery keeps writing requirements to the repository's contract files as it does today.",
     "id": "FR-250",
     "priority": "must",
-    "title": "Keep writing requirements to the repository",
-    "component": "Orchestration worker"
+    "title": "Keep writing requirements to the repository"
   },
   {
     "category": "functional",
+    "component": "Requirements store",
     "description": "When a new requirements flow starts, the requirements in the branch's repository contract are synced into the database; where the database and the repository differ, the repository's version overwrites the database's.",
     "id": "FR-251",
     "priority": "must",
-    "title": "Sync repository into database at flow start",
-    "component": "Requirements store"
+    "title": "Sync repository into database at flow start"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "When merge conflicts are resolved and requirements were changed or renumbered, a requirement is mapped automatically to its counterpart when it has the same ID with similar content, or the same title and description under a different ID; otherwise the user is asked which requirement it corresponds to through the delivery's existing question mechanism.",
     "id": "FR-252",
     "priority": "must",
-    "title": "Map changed requirements during conflict resolution",
-    "component": "Orchestration worker"
+    "title": "Map changed requirements during conflict resolution"
   },
   {
     "category": "functional",
+    "component": "Requirements store",
     "description": "Forking a session copies all requirements created in that session into the database for the fork.",
     "id": "FR-253",
     "priority": "must",
-    "title": "Forking copies created requirements",
-    "component": "Requirements store"
+    "title": "Forking copies created requirements"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "Every link to a requirement (such as the requirement lookups shown on hover or tap in conversations) resolves the requirement from the database instead of the session state or the checkout's contract files.",
     "id": "FR-254",
     "priority": "must",
-    "title": "Requirement links resolve from the database",
-    "component": "Session services"
+    "title": "Requirement links resolve from the database"
   },
   {
     "category": "functional",
+    "component": "LLM adapters",
     "description": "The requirements interviewer sets a requirement's component when it records or updates the requirement.",
     "id": "FR-255",
     "priority": "must",
-    "title": "Interviewer assigns the component",
-    "component": "LLM adapters"
+    "title": "Interviewer assigns the component"
   },
   {
     "category": "functional",
+    "component": "LLM adapters",
     "description": "When no architecture components exist yet for the flow, a recorded requirement's component is left empty (null).",
     "id": "FR-256",
     "priority": "must",
-    "title": "Empty component when none exist",
-    "component": "LLM adapters"
+    "title": "Empty component when none exist"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "Each requirement written to the repository's contracts/requirements.json carries a component field holding its component.",
     "id": "FR-257",
     "priority": "must",
-    "title": "Component field in requirements.json",
-    "component": "Orchestration worker"
+    "title": "Component field in requirements.json"
   },
   {
     "category": "functional",
+    "component": "Requirements store",
     "description": "The read-requirements tool filters by component, by requirement ID, or by free-text search, and never returns requirements belonging to another task flow.",
     "id": "FR-258",
     "priority": "must",
-    "title": "Read tool filters and flow isolation",
-    "component": "Requirements store"
+    "title": "Read tool filters and flow isolation"
   },
   {
     "category": "functional",
+    "component": "Requirements store",
     "description": "Every change to a flow's requirements (recorded, updated, removed, renumbered, retired or kept) is written to the database as soon as it happens.",
     "id": "FR-259",
     "priority": "must",
-    "title": "Write changes to the database immediately",
-    "component": "Requirements store"
+    "title": "Write changes to the database immediately"
   },
   {
     "category": "functional",
+    "component": "Requirements store",
     "description": "When a synced requirement from the repository has no component field, its component is inferred from the component responsibilities in contracts/architecture.json when possible, and is left empty (null) otherwise.",
     "id": "FR-260",
     "priority": "must",
-    "title": "Infer component for legacy requirements on sync",
-    "component": "Requirements store"
+    "title": "Infer component for legacy requirements on sync"
   },
   {
     "category": "functional",
+    "component": "LLM adapters",
     "description": "Once the architecture stage defines components, the architecture agent assigns every requirement whose component is empty (null) to one of those components.",
     "id": "FR-261",
     "priority": "must",
-    "title": "Architecture agent assigns requirements without a component",
-    "component": "LLM adapters"
+    "title": "Architecture agent assigns requirements without a component"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "The finalized architecture is given to the API design and to the delivery's coding agents, and is committed with the contract as both contracts/architecture.md and contracts/architecture.json (its components, data flows and technology choices) when the delivery is pushed. When an API change skips the stage, the repository's existing contracts/architecture.md and contracts/architecture.json are kept unchanged and are the architecture given to the API design and coding agents.",
     "id": "FR-262",
     "priority": "must",
     "rationale": "Replaces FR-85: user chose to add contracts/architecture.json alongside architecture.md so requirements can be grouped by its components.",
-    "title": "Architecture used downstream and committed (with architecture.json)",
-    "component": "Orchestration worker"
+    "title": "Architecture used downstream and committed (with architecture.json)"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "Onboarding produces for the repository the full contract in contracts/ (requirements.json, requirements.md, api.json, openapi.yaml, language.json, architecture.md and architecture.json, the architecture drafted by an LLM from the existing code), contract tests and a root Dockerfile, and the contract tests are verified to pass against the existing code built with that Dockerfile.",
     "id": "FR-263",
     "priority": "must",
     "rationale": "Replaces FR-93: user chose that onboarding also writes contracts/architecture.json.",
-    "title": "Onboarding produces the full contract including architecture.json",
-    "component": "Orchestration worker"
+    "title": "Onboarding produces the full contract including architecture.json"
   },
   {
     "category": "functional",
+    "component": "Orchestration worker",
     "description": "For an API change, the finalized architecture replaces both contracts/architecture.md and contracts/architecture.json when the delivery is pushed.",
     "id": "FR-264",
     "priority": "must",
     "rationale": "Extends FR-94 for the new contracts/architecture.json.",
-    "title": "API change replaces architecture.json too",
-    "component": "Orchestration worker"
+    "title": "API change replaces architecture.json too"
   },
   {
     "category": "functional",
+    "component": "Session services",
     "description": "The responses of GET for requirements, architecture, API design and onboarding sessions include a field listing every requirement a mentioned ID can refer to (recorded in the session, the existing service's and those retired by the task), each with its ID, title, description, priority, category, component (an architecture component name, or null when it has none) and whether it is retired.",
     "id": "FR-265",
     "priority": "must",
     "rationale": "Replaces FR-120: user chose that the session responses' requirements lookup field gains a component field.",
-    "title": "Lookup requirements in session responses, with component",
-    "component": "Session services"
+    "title": "Lookup requirements in session responses, with component"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "In requirements, architecture, API design and onboarding sessions and in chat conversations, the conversation is shown on top and the answer area with the message input at the bottom, under it, instead of in a column beside it. The conversation scrolls on its own while the answer area stays at the bottom of the panel's window, and opening a session or a chat scrolls the panel to the conversation. Before an interview session is open, its start form is shown first; a new chat shows the repository choice above the input, and a chat's attachment control is under the input.",
     "id": "FR-266",
     "priority": "must",
     "rationale": "User: move the input field to the bottom instead of being on the side. Updated: the user asked for the chat to use the same layout.",
-    "title": "Message input at the bottom of an interview or chat",
-    "component": "Web client"
+    "title": "Message input at the bottom of an interview or chat"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "Questions the interviewer asked, and the coding agents' open questions, are shown in a question form directly above the message input. While the interviewer's questions are open the message input is shown disabled, saying to answer the questions first, except while the requirements review's contradiction questions are open, which a message can replace.",
     "id": "FR-267",
     "priority": "must",
     "rationale": "User: if an LLM asks a question, the question appears above the input field. Code: the API refuses a message while the interviewer's questions are open, except the review's.",
-    "title": "Questions shown above the message input",
-    "component": "Web client"
+    "title": "Questions shown above the message input"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "When more than one question is open, each is a tab, like a browser's tabs, labelled with the start of its question and, when coding agents asked too, with who asked; one question is shown at a time and pressing a tab shows its question. The arrow keys move between the tabs. A chosen option or own answer is kept when switching, an answered question's tab is marked, and the form says how many of the questions are answered. A single question is shown without tabs.",
     "id": "FR-268",
     "priority": "must",
     "rationale": "User: if there are multiple questions, the user should be able to switch between them like browser tabs.",
-    "title": "Several questions shown as tabs",
-    "component": "Web client"
+    "title": "Several questions shown as tabs"
   },
   {
     "category": "functional",
+    "component": "Web client",
     "description": "Generating the document or finalizing the stage, skipping the architecture stage, starting a new session and retrieving a session by its ID are offered under the conversation's heading; starting a new session and retrieving one by ID are folded under \"Other sessions\" while a session is open.",
     "id": "FR-269",
     "priority": "must",
     "rationale": "Moved from the former left column so that the answer area at the bottom has room for the questions and the input; user confirmed the redone layout.",
-    "title": "Session actions under the conversation heading",
-    "component": "Web client"
+    "title": "Session actions under the conversation heading"
   },
   {
     "category": "functional",
@@ -2160,7 +2160,8 @@
     "id": "FR-274",
     "priority": "must",
     "rationale": "User: once execution started, remove the stale question; it made the phone view unreadable. User agreed to hide the disabled message input of a finished session too.",
-    "title": "No questions or message input once an interview is over"
+    "title": "No questions or message input once an interview is over",
+    "component": "Web client"
   },
   {
     "category": "functional",
@@ -2168,7 +2169,8 @@
     "id": "FR-275",
     "priority": "must",
     "rationale": "User: remove the \"Requirements interview\" title and description to make the panel compact.",
-    "title": "No page title or introduction in a flow panel"
+    "title": "No page title or introduction in a flow panel",
+    "component": "Web client"
   },
   {
     "category": "functional",
@@ -2176,16 +2178,17 @@
     "id": "FR-276",
     "priority": "must",
     "rationale": "User: move technical details into a popup opened from the header row, on the other side of \"All flows\", when there is no room.",
-    "title": "Session details behind a button in a narrow window"
+    "title": "Session details behind a button in a narrow window",
+    "component": "Web client"
   },
   {
     "category": "non_functional",
+    "component": "Web client",
     "description": "In a desktop browser window (1280×800, mouse), on a tablet (768×1024, touch) and on a phone (390×844, touch), when a session with open questions is opened, the message input and the send answers button are inside the visible window and not covered, without the user scrolling, and the answer area is below the conversation.",
     "id": "NFR-15",
     "priority": "must",
     "rationale": "Acceptance criterion of the bottom answer area (FR-266) for every window size the browser tests cover.",
-    "title": "Answer area inside the window when an interview opens",
-    "component": "Web client"
+    "title": "Answer area inside the window when an interview opens"
   },
   {
     "category": "functional",
@@ -2222,5 +2225,38 @@
     "priority": "must",
     "rationale": "User chose both chat and a panel selector, available until finalize but disabled while the interviewer answers, and able to set the first kind; the API stays as it is, so the selector sends a chat message.",
     "title": "Kind selector in the session panel"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "When a mouse press starts inside any modal window that closes on a backdrop click (the chat, interview/requirements, architecture, API design and onboarding panels, and the session Details dialog) and the button is released outside it on the backdrop, the modal window stays open.",
+    "id": "FR-277",
+    "priority": "must",
+    "rationale": "Selecting text or dragging inside a modal and releasing over the backdrop currently closes it and loses the user's context.",
+    "title": "Modals stay open when a press inside ends outside"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "When a mouse press starts on the backdrop of a modal window and the button is released inside the modal window, the modal window stays open.",
+    "id": "FR-278",
+    "priority": "must",
+    "title": "Modals stay open when a press on the backdrop ends inside"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "When a mouse press both starts and ends on the backdrop of a modal window that closes on a backdrop click, the modal window closes, as it does today.",
+    "id": "FR-279",
+    "priority": "must",
+    "title": "A full backdrop click still closes the modal"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "The rules for closing or keeping open a modal window on a press that starts or ends on its backdrop apply the same way to mouse, touch and pen input.",
+    "id": "FR-280",
+    "priority": "must",
+    "title": "Backdrop-close rules apply to all pointer input"
   }
 ]

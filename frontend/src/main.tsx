@@ -10,6 +10,7 @@ import Login, { userRecord, type User } from "./Login";
 import Users from "./Users";
 import Settings from "./Settings";
 import { PanelTools } from "./SessionDetails";
+import { useBackdropClose } from "./backdrop";
 import { errorMessage, failure, readBody } from "./api";
 import { APP_RETURN_PATH } from "./github";
 import { broadcast, installSessionRenewal, onSessionMessage, refreshSession } from "./session";
@@ -182,6 +183,8 @@ function Shell() {
     navigate(listSearch);
     setListRefresh((value) => value + 1);
   }
+  // A press that starts and ends on the backdrop closes the panel.
+  const backdrop = useBackdropClose(closePanel);
 
   useEffect(() => {
     const onPopState = () => show(window.location.search);
@@ -245,9 +248,7 @@ function Shell() {
       </nav>
       {shown === "flows" && <Flows search={listSearch} refreshKey={listRefresh} onNavigate={navigate} />}
       {shown === "flows" && panel && (
-        <div className="flow-panel-backdrop" onClick={(event) => {
-          if (event.target === event.currentTarget) closePanel();
-        }}>
+        <div className="flow-panel-backdrop" data-testid="flow-panel-backdrop" {...backdrop}>
           <section className="flow-panel" role="dialog" aria-modal="true"
             aria-label={panels.find(([item]) => item === panel)?.[1]}>
             <div className="flow-panel-bar">

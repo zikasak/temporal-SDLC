@@ -189,6 +189,69 @@
       ]
     },
     {
+      "entry": "/?mode=requirements&session_id=requirements-session-7d3e9a1c5b8f4e2a9d6c0b1f3e5a7c9d#backdrop",
+      "operations": [
+        "getAuthMe",
+        "getWorkflows",
+        "getRequirementsSessionsBySessionId"
+      ],
+      "elements": [
+        {
+          "testid": "flow-panel-backdrop"
+        },
+        {
+          "role": "dialog",
+          "name": "Requirements interview"
+        },
+        {
+          "role": "textbox",
+          "name": "Message"
+        }
+      ],
+      "actions": [],
+      "viewports": [
+        "desktop",
+        "tablet"
+      ]
+    },
+    {
+      "entry": "/?mode=requirements&session_id=requirements-session-7d3e9a1c5b8f4e2a9d6c0b1f3e5a7c9d#narrow-mouse",
+      "operations": [
+        "getAuthMe",
+        "getWorkflows",
+        "getRequirementsSessionsBySessionId"
+      ],
+      "elements": [
+        {
+          "role": "button",
+          "name": "Details"
+        }
+      ],
+      "actions": [
+        {
+          "target": {
+            "role": "button",
+            "name": "Details"
+          },
+          "input": "click",
+          "shows": [
+            {
+              "role": "dialog",
+              "name": "Details"
+            },
+            {
+              "role": "combobox",
+              "name": "Task kind"
+            }
+          ],
+          "operations": []
+        }
+      ],
+      "viewports": [
+        "narrowmouse"
+      ]
+    },
+    {
       "entry": "/?mode=architecture&session_id=architecture-session-1a2b3c4d5e6f40718293a4b5c6d7e8f9",
       "operations": [
         "getAuthMe",
