@@ -108,7 +108,9 @@ seam.
   actions, and optionally the `viewports` it is shown at (every viewport without them).
   An element only some window sizes have, such as the "Details" button that
   `SessionDetails` shows only below 760 px, is declared on a page of its own restricted
-  to those viewports; a route's viewports must be among its page's.
+  to those viewports; a route's viewports must be among its page's. A published page
+  is never restricted, so a view it already opens gets the new page at its entry plus a
+  fragment the client ignores (`/?mode=requirements&session_id=…#narrow`).
 - `fixtures/<operationId>[.<case>].json`: `{status, body}` responses the tests may
   answer them with.
 - `viewports.json`: the named viewports the suite runs in, written by the routing

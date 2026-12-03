@@ -910,6 +910,21 @@ def test_the_router_is_told_while_it_runs_of_elements_its_page_contract_does_not
     (browser / 'pages.json').write_text(json.dumps({'pages': [page, old_page]}))
     agent.validate_completion(tmp_path)
 
+    # A published page restricted to some viewports, which the host refuses: told while
+    # it runs, with the entry its view gets a page of its own at.
+    narrow = {**old_page, 'viewports': ['phone']}
+    (browser / 'pages.json').write_text(json.dumps({'pages': [page, narrow]}))
+    with pytest.raises(RuntimeError, match=re.escape(
+            'Page /?mode=api-design of parts/frontend/browser/pages.json lost published '
+            'viewports')) as raised:
+        agent.validate_completion(tmp_path)
+    assert 'such as /?mode=api-design#narrow' in str(raised.value)
+    (browser / 'pages.json').write_text(json.dumps({'pages': [
+        page, old_page, {**narrow, 'entry': '/?mode=api-design#narrow'}]}))
+    with pytest.raises(RuntimeError, match=re.escape(
+            'no route uses: page /?mode=api-design#narrow')):
+        agent.validate_completion(tmp_path)
+
 
 def test_a_mismatch_names_the_differing_symbols_first_and_what_a_stub_lacks_before_the_rest():
     from app.routing.components import describe_differences

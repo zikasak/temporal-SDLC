@@ -427,6 +427,7 @@ def _check_routing(root: Path, seam_modules: bool) -> None:
                 unmatched.setdefault(components, []).append(
                     f'{module.strip()[:200]} (seam of {requirement})')
     for part, items in browser_routes.items():
+        _check_published_viewports(root, part)
         _check_unrouted(root, part, items)
     if unmatched and seam_modules:
         problems = []
@@ -527,6 +528,29 @@ def _pages(file: Path) -> dict[str, dict[str, Any]]:
     listed = data.get('pages') if isinstance(data, dict) else None
     return {page['entry']: page for page in listed or []
             if isinstance(page, dict) and isinstance(page.get('entry'), str)}
+
+
+def _check_published_viewports(root: Path, part: str) -> None:
+    """No published page is shown at fewer viewports than published, which the host
+    refuses (app.routing.browser.lost_viewports, whose words this repeats, as the agent's
+    image does not hold that module): told while the agent runs, it costs no rejection."""
+    pages = _pages(root / PARTS / part / BROWSER / 'pages.json')
+    published = _pages(root / 'repository' / 'contracts' / PARTS / part / BROWSER / 'pages.json')
+    for entry, before in published.items():
+        page = pages.get(entry)
+        if page is None:
+            continue
+        shown, kept = before.get('viewports'), page.get('viewports')
+        if isinstance(kept, list) and (not isinstance(shown, list)
+                                       or any(name not in kept for name in shown)):
+            raise RuntimeError(
+                f'Page {entry} of {PARTS}/{part}/{BROWSER}/pages.json lost published '
+                'viewports: a published page is shown at no fewer viewports, so keep its '
+                '`viewports` as published and declare what only some viewports show on a '
+                'new page with those `viewports` and an entry of its own. For the same view, '
+                'open the same path with a fragment or query parameter the client ignores, '
+                f'such as {entry.split("#")[0]}#narrow, and name that entry in the routes '
+                'that use the new page.')
 
 
 def _check_unrouted(root: Path, part: str, items: list[dict[str, Any]]) -> None:
