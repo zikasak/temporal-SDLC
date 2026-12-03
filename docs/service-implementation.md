@@ -855,7 +855,9 @@ flowchart LR
    schemas are read as JSON Schema's null type), every operation exists and has a
    default fixture, viewports are lowercase names of 280–3840 × 400–2160 at scale 1–3,
    every route's page, viewports and roles are declared, every new viewport is named by
-   a route, and a published page, element, action, fixture or viewport is only extended.
+   a route, and a published page, element, action, fixture or viewport is only extended:
+   a page is shown at no fewer viewports, so what only some show goes on a new page at
+   the same view's entry plus a fragment the client ignores (such as `#narrow`).
    The trusted conformance runner (`app/languages/typescript/browser_contract/`) builds
    the part with `npm ci --ignore-scripts` and `vite build` on the pinned Playwright
    image and opens every page at every viewport without a network, answering the API from

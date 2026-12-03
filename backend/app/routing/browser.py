@@ -144,6 +144,24 @@ def _page_viewports(value: Any, entry: str) -> list[str] | None:
     return list(value)
 
 
+def lost_viewports(entry: str) -> str:
+    """Why a published page may not be restricted to fewer viewports, and what to do
+    instead: the same view opened at another entry, such as with a fragment."""
+    return (f'Page {entry} lost published viewports: a published page is shown at no fewer '
+            'viewports, so keep its `viewports` as published and declare what only some '
+            'viewports show on a new page with those `viewports` and an entry of its own. '
+            'For the same view, open the same path with a fragment or query parameter the '
+            f'client ignores, such as {entry.split("#")[0]}#narrow, and name that entry in '
+            'the routes that use the new page')
+
+
+def lost_published_viewports(published: list[str] | None, kept: list[str] | None) -> bool:
+    """Whether a page shown at the `published` viewports (None: every one) is now shown
+    at fewer, as `kept`."""
+    return kept is not None and (published is None
+                                 or any(name not in kept for name in published))
+
+
 def page_viewports(page: dict[str, Any], viewports: dict[str, Any]) -> list[str]:
     """The names of the viewports at which a page is shown and checked."""
     return page['viewports'] if page.get('viewports') is not None else list(viewports)
@@ -424,12 +442,8 @@ def _kept(published: dict[str, Any], read: dict[str, Any]) -> None:
             raise PageContractError(f'The published page {entry} was removed')
         # A page may be shown at more viewports, never at fewer: restricted now where it
         # was shown at every one, or no longer at one it was restricted to.
-        if kept['viewports'] is not None and (
-                page['viewports'] is None
-                or any(name not in kept['viewports'] for name in page['viewports'])):
-            raise PageContractError(f'Page {entry} lost published viewports; declare what only '
-                                    'some viewports show on a new page, with an entry of '
-                                    'its own and those `viewports`')
+        if lost_published_viewports(page['viewports'], kept['viewports']):
+            raise PageContractError(lost_viewports(entry))
         for key in ('operations', 'elements'):
             lost = [item for item in page[key] if item not in kept[key]]
             if lost:

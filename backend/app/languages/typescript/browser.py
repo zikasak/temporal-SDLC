@@ -43,8 +43,11 @@ the client's code, and tests the page as a user would, through the elements it d
   an element the client shows only at some window sizes (such as a button that only a
   narrow window has, per a @media rule or a matchMedia query) goes in a page of its own
   with those `viewports`, never in a page shown at every viewport. A published page
-  without `viewports` may not get them (declare a new page, with an entry of its own,
-  instead); one with them may gain names or drop the list, never lose a name. An ELEMENT is
+  without `viewports` may not get them; one with them may gain names or drop the list,
+  never lose a name. So declare such an element on a new page with an entry of its own:
+  for the view a published page already opens, that page's entry with a fragment or a
+  query parameter the client ignores (such as "/?mode=x#narrow" beside "/?mode=x"), and
+  name that entry in the routes that use the new page. An ELEMENT is
   {"role": "<ARIA role>", "name": "<accessible name>"} (the name optional) or
   {"testid": "<data-testid>"}: how a test finds it.
 - fixtures/<operationId>.json, and fixtures/<operationId>.<case>.json for other cases of

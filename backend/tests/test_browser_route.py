@@ -259,9 +259,17 @@ def test_a_published_page_is_shown_at_more_viewports_never_at_fewer(tmp_path, vi
         fixtures={**FIXTURES, 'getMe.admin.json': {'status': 200, 'body': {'login': 'root'}}}),
      None),
     (contract_files(pages=_pages(elements=[])), 'Page /rooms/1 lost published elements'),
-    # A page shown at every viewport may not be restricted to some.
+    # A page shown at every viewport may not be restricted to some, and is told how its
+    # view gets a page of its own.
     (contract_files(pages=_pages(viewports=['desktop'])),
      'Page /rooms/1 lost published viewports'),
+    (contract_files(pages=_pages(viewports=['desktop'])), 'such as /rooms/1#narrow'),
+    # What only some viewports show is declared on a new page, at the same view.
+    (contract_files(pages={**PAGES, 'pages': [
+        *PAGES['pages'], {**PAGES['pages'][0], 'entry': '/rooms/1#narrow',
+                          'elements': [{'role': 'button', 'name': 'Details'}],
+                          'actions': [], 'viewports': ['narrow']}]}),
+     None),
     (contract_files(pages={**PAGES, 'pages': [{'entry': '/', 'operations': ['getMe']}]}),
      'The published page /rooms/1 was removed'),
     (contract_files(pages=_pages(actions=[])), 'The published action reveal'),
