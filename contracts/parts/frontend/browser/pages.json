@@ -51,10 +51,6 @@
         },
         {
           "testid": "requirements-spoiler-toggle"
-        },
-        {
-          "role": "combobox",
-          "name": "Task kind"
         }
       ],
       "actions": [
@@ -135,6 +131,61 @@
           ],
           "operations": []
         }
+      ]
+    },
+    {
+      "entry": "/?mode=requirements&session_id=requirements-session-7d3e9a1c5b8f4e2a9d6c0b1f3e5a7c9d#wide",
+      "operations": [
+        "getAuthMe",
+        "getWorkflows",
+        "getRequirementsSessionsBySessionId"
+      ],
+      "elements": [
+        {
+          "role": "combobox",
+          "name": "Task kind"
+        }
+      ],
+      "viewports": [
+        "desktop",
+        "tablet"
+      ]
+    },
+    {
+      "entry": "/?mode=requirements&session_id=requirements-session-7d3e9a1c5b8f4e2a9d6c0b1f3e5a7c9d#narrow",
+      "operations": [
+        "getAuthMe",
+        "getWorkflows",
+        "getRequirementsSessionsBySessionId"
+      ],
+      "elements": [
+        {
+          "role": "button",
+          "name": "Details"
+        }
+      ],
+      "actions": [
+        {
+          "target": {
+            "role": "button",
+            "name": "Details"
+          },
+          "input": "tap",
+          "shows": [
+            {
+              "role": "dialog",
+              "name": "Details"
+            },
+            {
+              "role": "combobox",
+              "name": "Task kind"
+            }
+          ],
+          "operations": []
+        }
+      ],
+      "viewports": [
+        "phone"
       ]
     },
     {

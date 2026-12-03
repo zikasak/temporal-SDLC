@@ -14,13 +14,17 @@ const KINDS: Record<string, RegExp> = {
   docs: /^\W*doc/i,
 };
 
-/** Open the requirements session with the session fixture `name` (the default without one). */
+/** Open the requirements session with the session fixture `name` (the default without one)
+ * and the panel's session details: a phone shows them only in the dialog its Details
+ * button opens. */
 async function openSession(page: Page, name?: string): Promise<Locator> {
   await fixture(page, 'getAuthMe');
   await fixture(page, 'getWorkflows');
   await fixture(page, 'getRequirementsSessionsBySessionId', name);
   await fixture(page, 'postRequirementsSessionsBySessionIdMessages');
-  await page.goto(ENTRY);
+  const phone = test.info().project.name === 'phone';
+  await page.goto(`${ENTRY}#${phone ? 'narrow' : 'wide'}`);
+  if (phone) await page.getByRole('button', { name: 'Details', exact: true }).tap();
   const selector = page.getByRole('combobox', { name: 'Task kind', exact: true });
   await expect(selector).toBeVisible();
   return selector;
