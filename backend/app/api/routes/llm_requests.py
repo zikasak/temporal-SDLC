@@ -185,8 +185,9 @@ async def fork_request(request_id: str, body: ForkBody):
 async def retrieve_llm_request(request_id: str):
     _check_request_id(request_id)
     try:
-        record = await get_llm_request(request_id)
-        return {key: value for key, value in record.items() if key != "session_id"}
+        # session_id names the chat's repository checkout, which mentions read
+        # (GET /mentions/{session_id}).
+        return await get_llm_request(request_id)
     except Exception as exc:
         raise http_error(exc) from exc
 

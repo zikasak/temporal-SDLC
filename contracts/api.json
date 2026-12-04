@@ -1094,7 +1094,8 @@
       "path": "/llm/requests/{request_id}",
       "request_schema": null,
       "requirement_ids": [
-        "FR-16"
+        "FR-16",
+        "FR-298"
       ],
       "response_array": false,
       "response_schema": "LLMRequest",
@@ -3687,6 +3688,13 @@
           "array": false,
           "name": "parent_request_id",
           "required": false,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The chat's session: the ID of its first request, or of the fork that started it. Its repository checkout is what GET /mentions/{session_id} lists.",
+          "name": "session_id",
+          "required": true,
           "type": "string"
         },
         {

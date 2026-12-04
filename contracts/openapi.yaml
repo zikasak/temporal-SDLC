@@ -2081,6 +2081,7 @@ paths:
                 $ref: '#/components/schemas/Error'
       x-requirements:
       - FR-16
+      - FR-298
   /llm/requests/{request_id}/documents/{document_id}:
     get:
       operationId: getLlmRequestsByRequestIdDocumentsByDocumentId
@@ -5663,6 +5664,11 @@ components:
             $ref: '#/components/schemas/Message'
         parent_request_id:
           type: string
+        session_id:
+          type: string
+          description: 'The chat''s session: the ID of its first request, or of the
+            fork that started it. Its repository checkout is what GET /mentions/{session_id}
+            lists.'
         generated_documents:
           type: array
           items:
@@ -5673,6 +5679,7 @@ components:
       - request_id
       - status
       - messages
+      - session_id
       - generated_documents
     WorkflowExecution:
       type: object

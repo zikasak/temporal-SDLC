@@ -28,7 +28,7 @@ function picker(page: Page): Locator {
 }
 
 test.describe('the mention picker', () => {
-  test('opens on @ above the input and narrows as the user types',
+  test('opens on an at sign above the input and narrows as the user types',
     { tag: ['@desktop', '@tablet', '@phone'] }, async ({ page }) => {
       // requirement: FR-298, TR-20
       const answer = await openInterview(page, 'nokind');

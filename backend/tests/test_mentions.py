@@ -239,3 +239,24 @@ async def test_mentions_require_a_signed_in_user(checkout):
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
         response = await client.get(f'/mentions/{SESSION}')
     assert response.status_code == 401
+
+
+async def test_a_chat_request_names_its_session_for_mentions(monkeypatch):
+    """A follow-up request of a chat continues its first request's session, whose
+    checkout the mentions read: the client learns it from the request."""
+    from app.api.routes import llm_requests
+
+    follow_up = 'llm-request-' + 'c' * 32
+
+    async def get_llm_request(request_id):
+        return {'request_id': request_id, 'status': 'running', 'result': None, 'error': None,
+                'messages': [], 'parent_request_id': CHAT, 'session_id': CHAT,
+                'generated_documents': [], 'repository': None}
+
+    monkeypatch.setattr(llm_requests, 'get_llm_request', get_llm_request)
+    app = FastAPI()
+    app.include_router(llm_requests.router)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
+        response = await client.get(f'/llm/requests/{follow_up}')
+    assert response.status_code == 200
+    assert response.json()['session_id'] == CHAT
