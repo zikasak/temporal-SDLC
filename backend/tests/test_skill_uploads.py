@@ -86,3 +86,13 @@ def test_uploads_are_limited_to_5_mb():
     assert parse_upload('SKILL.md', at_limit).name == 'deploy'
     with pytest.raises(SkillTooLarge, match='at most 5 MB'):
         parse_upload('SKILL.md', at_limit + b' ')
+
+
+@pytest.mark.parametrize('entries', [
+    {'SKILL.md': SKILL_MD, 'notes:v2.md': b'x'},
+    {'SKILL.md': SKILL_MD, 'deploy/notes:v2.md': b'x'},
+    {'skill/SKILL.md': SKILL_MD, 'skill/deploy/notes:v2.md': b'x'},
+])
+def test_an_archive_with_a_colon_anywhere_in_a_path_is_rejected(entries):
+    with pytest.raises(SkillError, match='notes:v2.md'):
+        parse_upload('skill.zip', _zip(entries))

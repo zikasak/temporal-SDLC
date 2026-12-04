@@ -34,9 +34,13 @@ def _is_zip(filename: str, data: bytes) -> bool:
 
 
 def _relative(name: str) -> PurePosixPath:
-    """An archive entry's path; SkillError when it points outside the archive."""
+    """An archive entry's path; SkillError when it points outside the archive or holds
+    ':' anywhere (such files could never be listed or read by the skill tools)."""
     if '\\' in name or name.startswith('/') or ':' in name.split('/', 1)[0]:
         raise SkillError(f'The archive holds a path outside the skill folder: {name}')
+    if ':' in name:
+        raise SkillError(f"The archive holds a path with ':', which skill file paths may "
+                         f'not contain: {name}')
     path = PurePosixPath(name)
     if '..' in path.parts or path.is_absolute():
         raise SkillError(f'The archive holds a path outside the skill folder: {name}')
