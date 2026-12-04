@@ -232,3 +232,35 @@ def test_a_corrupt_snapshot_index_yields_no_skills(tmp_path):
         {'skills': [{'name': 'x', 'description': 'y', 'dir': '../escape'}, 'junk'],
          'agents_md': ''}))
     assert files.read_snapshot(tmp_path) == ([], None)
+
+
+def _colon_skill(tmp_path: Path) -> Path:
+    root = _skill(tmp_path / 'deploy')
+    (root / 'notes:v2.md').write_text('colon')
+    (root / 'a:b').mkdir()
+    (root / 'a:b' / 'x.md').write_text('nested colon')
+    (root / 'ref').mkdir()
+    (root / 'ref' / 'notes.md').write_text('notes')
+    return root
+
+
+def test_files_with_a_colon_in_their_path_are_not_listed_and_every_listed_file_reads(tmp_path):
+    root = _colon_skill(tmp_path)
+    skills = [Skill('deploy', 'Deploy the service', root)]
+    assert files.skill_files(root) == ['SKILL.md', 'ref/notes.md']
+    text = files.read_text(skills, 'deploy')
+    listed = text.rsplit(f'{files.READ_FILE_TOOL}: ', 1)[1].rstrip(']').split(', ')
+    assert listed == ['ref/notes.md']
+    assert 'notes:v2.md' not in text and 'a:b' not in text
+    for path in listed:
+        assert files.read_file_text(skills, 'deploy', path) == (root / path).read_text()
+
+
+def test_the_workspace_copy_holds_exactly_the_listed_files(tmp_path):
+    root = _colon_skill(tmp_path)
+    workspace = tmp_path / 'workspace'
+    files.write_snapshot(workspace, [Skill('deploy', 'Deploy the service', root)], None)
+    copy = workspace / files.SNAPSHOT_DIR / '0'
+    copied = sorted(path.relative_to(copy).as_posix() for path in copy.rglob('*')
+                    if path.is_file())
+    assert copied == sorted(files.skill_files(root)) == ['SKILL.md', 'ref/notes.md']

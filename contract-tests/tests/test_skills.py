@@ -238,6 +238,30 @@ def test_invalid_upload_is_rejected_and_nothing_is_saved(admin, case):
     assert name not in listed_names(admin)
 
 
+def test_upload_with_a_colon_in_a_path_is_rejected_at_any_depth(admin):
+    # requirement: FR-297
+    cases = {
+        "top-level": "notes:v2.md",
+        "nested": "deploy/notes:v2.md",
+    }
+    results = {}
+    try:
+        for label, path in cases.items():
+            name = unique_name("colon")
+            archive = zip_of({"SKILL.md": skill_md(name, "Holds a colon in a path."),
+                              path: b"# Notes v2\n"})
+            response = admin.post("/skills", files=zip_upload(archive), data=form(["chat"]))
+            results[label] = (name, response)
+        for label, (name, response) in results.items():
+            assert response.status_code == 422, (label, response.text)
+            assert_detail(response)
+            assert name not in listed_names(admin), label
+    finally:
+        for name, response in results.values():
+            if response.status_code == 201:
+                admin.delete(f"/skills/{response.json()['skill_id']}")
+
+
 def test_upload_larger_than_5_mb_is_rejected_and_nothing_is_saved(admin):
     name = unique_name("big")
     archive = zip_of({"SKILL.md": skill_md(name, "Too big."),
