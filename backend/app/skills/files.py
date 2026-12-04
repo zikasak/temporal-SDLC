@@ -158,17 +158,25 @@ def merge(local: Sequence[Skill], global_skills: Sequence[Skill]) -> list[Skill]
 
 
 def skill_files(root: Path) -> list[str]:
-    """Paths of the regular files in a skill's folder, relative to it, SKILL.md first."""
+    """Paths of the regular files in a skill's folder, relative to it, SKILL.md first. A
+    file whose relative path contains ':' anywhere (in its name or any folder above it),
+    or that read_skill_file could not read back by its path, is left out."""
     found: list[str] = []
     try:
         for current, directories, files in os.walk(root):
             directories[:] = sorted(name for name in directories if name not in SKIPPED_DIRS
+                                    and ':' not in name
                                     and not (Path(current) / name).is_symlink())
             for name in sorted(files):
+                if ':' in name:
+                    continue
                 path = Path(current) / name
                 if path.is_symlink() or not path.is_file():
                     continue
-                found.append(path.relative_to(root).as_posix())
+                relative = path.relative_to(root).as_posix()
+                if ':' in relative or _inside(root, relative) != path:
+                    continue
+                found.append(relative)
                 if len(found) >= MAX_SKILL_FILES:
                     break
             if len(found) >= MAX_SKILL_FILES:

@@ -2420,5 +2420,41 @@
     "priority": "should",
     "rationale": "User chose: update README.md and docs/service-implementation.md.",
     "title": "Document skills and AGENTS.md support"
+  },
+  {
+    "category": "functional",
+    "component": "Skills",
+    "description": "A file in a skill's folder whose relative path contains ':' anywhere (in its name or in any folder above it) is left out of the file list read_skill returns, and every file that read_skill lists can be read with read_skill_file.",
+    "id": "FR-295",
+    "priority": "must",
+    "rationale": "Bug: notes:v2.md was listed as readable but read_skill_file refused it. User chose to refuse such files everywhere.",
+    "title": "Skill files with ':' in their path are not listed"
+  },
+  {
+    "category": "functional",
+    "component": "Skills",
+    "description": "The skills copy written into an agent's workspace contains every file of a skill that read_skill lists and no file whose relative path contains ':'.",
+    "id": "FR-296",
+    "priority": "must",
+    "rationale": "Bug: write_snapshot silently dropped such files while they were still listed. User chose not to list or copy them.",
+    "title": "Workspace skill copy matches the listed files"
+  },
+  {
+    "category": "functional",
+    "component": "Skills",
+    "description": "A global skill upload whose archive holds an entry with ':' anywhere in its path (top level such as notes:v2.md or nested such as deploy/notes:v2.md) is answered with 422 and a detail, and nothing is saved.",
+    "id": "FR-297",
+    "priority": "must",
+    "rationale": "Bug: top-level notes:v2.md was rejected but deploy/notes:v2.md accepted. User: uploads must follow the same rule at every depth.",
+    "title": "Uploads with ':' in a path rejected at any depth"
+  },
+  {
+    "category": "technical",
+    "component": "Skills",
+    "description": "Automated tests that fail before the fix and pass after it check that every file read_skill lists is readable with read_skill_file (with a skill holding notes:v2.md), that the workspace copy has exactly the listed files, and that uploads holding notes:v2.md at the top level or in deploy/ are both rejected.",
+    "id": "TR-19",
+    "priority": "must",
+    "rationale": "User asked for the reported test plus tests for the workspace copy and uploads.",
+    "title": "Regression tests for ':' in skill file paths"
   }
 ]
