@@ -23,6 +23,7 @@ import {
 } from "./RequirementsReview";
 import { flowStepsLink, rememberSessionId, urlParam } from "./url";
 import { SpoilerSection } from "./Spoiler";
+import { UserMessage } from "./MentionChip";
 
 type SessionStatus = "preparing" | "interviewing" | "turn_running" | "finalizing" | "completed" | "failed";
 type Category = "functional" | "non_functional" | "technical";
@@ -546,7 +547,8 @@ export default function Requirements() {
         <OpenQuestionsForm questions={session && asked.length > 0 ? asked : []}
           questionsKey={session?.messages.length ?? 0}
           questionsDisabled={!(session && asked.length > 0) || !canCompose}
-          progress={session?.delivery} submitting={submitting} onSubmit={sendOpenAnswers} />
+          progress={session?.delivery} submitting={submitting} onSubmit={sendOpenAnswers}
+          mentionSession={session?.session_id} />
       ) : null}
 
       {session ? (!finished && (
@@ -558,6 +560,7 @@ export default function Requirements() {
             </p>
           )}
           <Composer id="requirements-message" message={message} onChange={setMessage}
+            mentionSession={session?.session_id}
             disabled={!canMessage} submitting={submitting} sendLabel="Send" onSubmit={sendMessage}
             placeholder={asked.length > 0 && !session.review.questions_open
               ? "Answer the questions above first…"
@@ -711,7 +714,7 @@ export default function Requirements() {
                         <AskedQuestions questions={item.questions} />
                       </div>
                     ) : (
-                      <p className="turn-content">{item.content}</p>
+                      <UserMessage text={item.content} session={session?.session_id} />
                     )}
                     <ForkButton
                       role={item.role}

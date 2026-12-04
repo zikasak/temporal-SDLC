@@ -1,0 +1,29 @@
+{
+  "status": 200,
+  "body": {
+    "commit": "3f9a2c1b7d4e6f8091a2b3c4d5e6f708192a3b4c",
+    "files": [
+      ".agents/skills/review/SKILL.md",
+      ".agents/skills/review/checklist.md",
+      "README.md",
+      "backend/app/config.py",
+      "backend/app/main.py",
+      "docs/My notes.md",
+      "docs/api.md",
+      "frontend/src/App.tsx"
+    ],
+    "truncated": false,
+    "skills": [
+      {
+        "name": "review",
+        "description": "How changes to this repository are reviewed.",
+        "source": "local"
+      },
+      {
+        "name": "style",
+        "description": "The house style for Python code.",
+        "source": "global"
+      }
+    ]
+  }
+}

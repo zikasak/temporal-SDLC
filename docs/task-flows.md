@@ -111,3 +111,46 @@ Executions started before task flows existed keep their old shape (stages under 
 before. Top-level `OnboardingWorkflow`s from before onboardings ran under task flows are
 cancelled once when the API starts (`cancel_old_shape_onboardings`); they stay listed and
 readable.
+
+## Mentions
+
+While answering an interview (requirements, onboarding, API design or architecture), in
+an answer of one's own to the interviewer's questions, and in a chat that works in a
+repository (from its second message, once the repository is checked out), typing `@`
+opens a picker over the session repository's files and folders and the skills the
+session's model gets. It matches fuzzily in the browser (`@leeoniya/ufuzzy`) and shows
+skills, then folders, then files, at most 50. Choosing one inserts a mention:
+
+| Mentions | Written as |
+| --- | --- |
+| A file | `@backend/app/config.py` |
+| A folder | `@backend/app/github/` (ending in a slash) |
+| A skill | `@skill:review` |
+| A path or name holding whitespace | quoted in backticks: ``@`docs/My notes.md` ``, ``@skill:`code review` `` |
+
+A mention starts the text or follows whitespace or `(`. Only the text is sent. The system
+message of the interviewers and the repository chat (`app/tools/repository.MENTIONS`)
+explains the syntax and tells the model to read what is mentioned (`read_file`,
+`list_files`, `read_skill`) before it replies. No file content goes into the conversation.
+
+In the conversation, a mention that names something in the session's index is a chip. A
+chip opens a read-only viewer: a file's text at the checked-out commit, a folder's
+entries, or a skill's `SKILL.md` and file list. Anything else stays plain text.
+
+The API reads the session's checkout from the disk it shares with the workers
+(`app/mentions/index.py`):
+
+- `GET /mentions/{session_id}` lists the checked-out commit, the regular files it
+  tracks (`git ls-files`, without links or submodules; at most 50000, with `truncated`
+  beyond that), and the session's skills. The file list is cached per commit. The skills
+  are the local ones plus the global ones of the session's stage: `requirements` for a
+  requirements session, `api_design` for onboarding, architecture and API design
+  sessions, and `chat` for a chat (keyed by the chat's `session_id`).
+- `GET /mentions/{session_id}/file?path=` reads only paths the index lists. It returns
+  at most 256 KiB, and no content for a binary file.
+- `GET /mentions/{session_id}/skills/{name}` reads a skill of the session.
+
+The first two answer 409 while the session has no checkout on this host. Without a
+checkout, the third still reads the global skills. All three answer 404 for an ID of no
+such session. Server-side filtering for repositories larger than the 50000-file index is
+left for later.

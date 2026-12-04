@@ -25,6 +25,7 @@ import {
 } from "./RequirementsReview";
 import { flowStepsLink, rememberSessionId, urlParam } from "./url";
 import { SpoilerSection } from "./Spoiler";
+import { UserMessage } from "./MentionChip";
 
 type OnboardingStatus =
   | "preparing"
@@ -509,7 +510,8 @@ export default function Onboarding() {
         <OpenQuestionsForm questions={interviewerAsks ? asked : []}
           questionsKey={session?.messages.length ?? 0}
           questionsDisabled={!interviewerAsks || !canCompose}
-          progress={session?.delivery} submitting={submitting} onSubmit={sendOpenAnswers} />
+          progress={session?.delivery} submitting={submitting} onSubmit={sendOpenAnswers}
+          mentionSession={session?.session_id} />
       ) : null}
 
       {session?.status === "awaiting_confirmation" ? (
@@ -549,6 +551,7 @@ export default function Onboarding() {
             </p>
           )}
           <Composer id="onboarding-message" message={message} onChange={setMessage}
+            mentionSession={session?.session_id}
             disabled={!canMessage} submitting={submitting} onSubmit={sendMessage}
             placeholder={asked.length > 0 && !session.review.questions_open
               ? "Answer the questions above first…"
@@ -680,7 +683,7 @@ export default function Onboarding() {
                         <AskedQuestions questions={item.questions} />
                       </div>
                     ) : (
-                      <p className="turn-content">{item.content}</p>
+                      <UserMessage text={item.content} session={session?.session_id} />
                     )}
                     <ForkButton role={item.role} disabled={!canFork}
                       onFork={() => void forkSession(index)} />

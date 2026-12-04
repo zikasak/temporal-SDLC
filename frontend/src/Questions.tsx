@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { MentionTextarea } from "./MentionPicker";
 import { RequirementText } from "./RequirementLookup";
 
 /** A question the model asked with ask_user: the user picks an option or writes their own. */
@@ -36,11 +37,13 @@ export function AskedQuestions({ questions }: { questions: Question[] }) {
 }
 
 /** One choice per question, each an option or the user's own answer under "Other". */
-export function QuestionForm({ questions, disabled, submitting, label = "Send answers", onSubmit }: {
+export function QuestionForm({ questions, disabled, submitting, label = "Send answers", onSubmit, mentionSession }: {
   questions: Question[];
   disabled: boolean;
   submitting: boolean;
   label?: string;
+  /** The session whose files, folders and skills an answer of one's own can mention. */
+  mentionSession?: string;
   onSubmit: (answers: string[]) => Promise<boolean>;
 }) {
   const [choices, setChoices] = useState<Choice[]>(() => questions.map(() => noChoice));
@@ -62,7 +65,7 @@ export function QuestionForm({ questions, disabled, submitting, label = "Send an
         answered: Boolean(answers[index]),
         content: (
           <QuestionField name={`question-${index}`} question={item} disabled={disabled}
-            value={choices[index]}
+            value={choices[index]} mentionSession={mentionSession}
             onChange={(choice) => setChoices(choices.map((old, position) => (position === index ? choice : old)))} />
         ),
       }))} />
@@ -154,12 +157,14 @@ export function choiceAnswer(choice: Choice) {
 }
 
 /** One question with its options and "Other"; the parent holds the choice. */
-export function QuestionField({ name, question, value, disabled, onChange }: {
+export function QuestionField({ name, question, value, disabled, onChange, mentionSession }: {
   name: string;
   question: Question;
   value: Choice;
   disabled: boolean;
   onChange: (choice: Choice) => void;
+  /** The session whose files, folders and skills the answer under "Other" can mention. */
+  mentionSession?: string;
 }) {
   return (
     <fieldset disabled={disabled}>
@@ -177,10 +182,10 @@ export function QuestionField({ name, question, value, disabled, onChange }: {
         <span>Other</span>
       </label>
       {value.option === OTHER && (
-        <textarea className="question-other" rows={3} maxLength={MAX_ANSWER_CHARS} autoFocus
+        <MentionTextarea className="question-other" rows={3} maxLength={MAX_ANSWER_CHARS} autoFocus
           aria-label={`Your answer to: ${question.question}`} value={value.other}
-          placeholder="Write your own answer…"
-          onChange={(event) => onChange({ ...value, other: event.target.value })} />
+          placeholder="Write your own answer…" mentionSession={mentionSession}
+          onValueChange={(other) => onChange({ ...value, other })} />
       )}
     </fieldset>
   );

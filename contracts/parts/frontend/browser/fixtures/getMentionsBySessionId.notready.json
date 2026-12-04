@@ -1,0 +1,6 @@
+{
+  "status": 409,
+  "body": {
+    "detail": "The repository is not checked out yet"
+  }
+}

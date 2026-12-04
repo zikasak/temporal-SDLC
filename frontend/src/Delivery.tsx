@@ -546,8 +546,11 @@ const interviewerGroup = "interviewer";
  * Each agent waits, paused, for its own answers. One submit sends every fully answered
  * group, each on its own. Requirement IDs are explained by the page's lookup requirements,
  * those of the session the delivery belongs to. */
-export function OpenQuestionsForm({ questions, questionsKey, questionsDisabled, progress, submitting, onSubmit }: {
+export function OpenQuestionsForm({ questions, questionsKey, questionsDisabled, progress, submitting, onSubmit, mentionSession }: {
   questions: Question[];
+  /** The session whose files, folders and skills an answer to the interviewer can
+   * mention; the coding agents' questions take no mentions. */
+  mentionSession?: string;
   /** Changes whenever the interviewer asks anew, so that old choices are dropped. */
   questionsKey: string | number;
   questionsDisabled: boolean;
@@ -630,6 +633,7 @@ export function OpenQuestionsForm({ questions, questionsKey, questionsDisabled, 
           )}
           <QuestionField name={`${group.key}-question-${index}`} question={item}
             disabled={group.disabled} value={current[index]}
+            mentionSession={group.stage === null ? mentionSession : undefined}
             onChange={(choice) => setChoice(group, index, choice)} />
         </div>
       ),

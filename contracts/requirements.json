@@ -2456,5 +2456,77 @@
     "priority": "must",
     "rationale": "User asked for the reported test plus tests for the workspace copy and uploads.",
     "title": "Regression tests for ':' in skill file paths"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "In the message input of a requirements, onboarding, API design or architecture interview, in the answer of one's own to the interviewer's questions, and in the message input of a chat that works in a repository once its first request was sent, typing @ at the start of a word opens a list of the session repository's files and folders and of the skills the session's model gets, matched fuzzily against what follows the @ as the user types. Up and down move through the list, Enter, Tab or a click inserts the chosen mention followed by a space, Escape closes the list and Ctrl or Cmd+Enter still sends. While the repository is not checked out yet the list says so.",
+    "id": "FR-298",
+    "priority": "must",
+    "rationale": "User asked to mention specific files during the interview; chose the interview inputs, the answer of their own to questions and the repository chat.",
+    "title": "Mention picker in interviews and repository chats"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "A mention is written as @path for a file, @path/ (ending in a slash) for a folder and @skill:name for a skill; a path or name holding whitespace is quoted in backticks after the @ (@`docs/My notes.md`, @skill:`code review`). A mention starts the text or follows whitespace or an opening parenthesis, so an e-mail address is no mention.",
+    "id": "FR-299",
+    "priority": "must",
+    "rationale": "One syntax the picker writes, the conversation shows and the model is told about.",
+    "title": "Mention syntax"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "In the conversation, a mention in the user's message that names a file, folder or skill of the session is shown as a chip; one that names nothing, such as a file a later checkout removed, stays plain text. Opening a chip shows, read-only in a modal window, a file's text at the checked-out commit, a folder's subfolders and files (each of which opens in turn), or a skill's SKILL.md and the list of its files.",
+    "id": "FR-300",
+    "priority": "must",
+    "rationale": "User chose clickable chips with a read-only viewer.",
+    "title": "Mentions shown as chips that open a viewer"
+  },
+  {
+    "category": "functional",
+    "component": "LLM adapters",
+    "description": "The system message of the requirements, onboarding, API design and architecture interviewers and of a chat that works in a repository explains the mention syntax and tells the model to read a mentioned file with read_file, a folder with list_files and a skill with read_skill before it replies to or asks about the message. Only the path or name is sent; no file content is added to the conversation.",
+    "id": "FR-301",
+    "priority": "must",
+    "rationale": "User chose to send the path only and let the model read it.",
+    "title": "Model reads what is mentioned"
+  },
+  {
+    "category": "functional",
+    "component": "HTTP API",
+    "description": "GET /mentions/{session_id}, for a requirements, onboarding, architecture or API design session or a chat session, lists the commit the session's repository is checked out at, the paths of the regular files that commit tracks (no links or submodules) sorted, at most 50000 with truncated set when there are more, and the skills the session's model gets: the repository's local skills and the global skills selected for the session's stage (requirements for a requirements session, api_design for the others, chat for a chat), a local skill hiding a global one of the same name. It answers 409 while the session has no checkout and 404 for an ID of no such session.",
+    "id": "FR-302",
+    "priority": "must",
+    "rationale": "Files, folders and both local and global skills can be mentioned, as the user asked.",
+    "title": "List what a session can mention"
+  },
+  {
+    "category": "functional",
+    "component": "HTTP API",
+    "description": "GET /mentions/{session_id}/file?path= returns a file the session's index lists as its checkout holds it, and GET /mentions/{session_id}/skills/{name} returns the SKILL.md and the file list of a skill the session's model gets; a chat without a repository still reads its global skills.",
+    "id": "FR-303",
+    "priority": "must",
+    "rationale": "The chips open a read-only viewer.",
+    "title": "Read a mentioned file or skill"
+  },
+  {
+    "category": "non_functional",
+    "component": "HTTP API",
+    "description": "The file viewer answers 404 for any path its session's index does not list, such as one leaving the checkout, a link, a submodule, a folder or an untracked file. It returns at most the first 256 KiB of a file, cut without splitting a character, with truncated and the file's size, and returns no content for a file with a NUL byte in its first 8 KiB, marked binary.",
+    "id": "NFR-18",
+    "priority": "must",
+    "rationale": "Repository content is untrusted and may be large.",
+    "title": "Mention viewer reads only listed files"
+  },
+  {
+    "category": "technical",
+    "component": "Web client",
+    "description": "The mention picker matches with the @leeoniya/ufuzzy library in the browser over the index fetched once per session, fetched again after a minute or when it was not ready; a name match comes before a match elsewhere in the path, and the list shows skills, then folders, then files, at most 50.",
+    "id": "TR-20",
+    "priority": "must",
+    "rationale": "User approved adding the library; server-side filtering for larger repositories is left for later.",
+    "title": "Fuzzy matching in the browser"
   }
 ]

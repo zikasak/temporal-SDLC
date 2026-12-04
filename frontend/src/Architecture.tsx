@@ -16,6 +16,7 @@ import {
 } from "./session-record";
 import { flowStepsLink, rememberSessionId, urlParam } from "./url";
 import { SpoilerSection } from "./Spoiler";
+import { UserMessage } from "./MentionChip";
 
 type SessionStatus =
   | "preparing" | "drafting" | "interviewing" | "turn_running" | "finalizing" | "completed"
@@ -394,11 +395,13 @@ export default function Architecture() {
 
       {session && asked.length > 0 && (
         <QuestionForm key={session.messages.length} questions={asked}
-          disabled={!canCompose} submitting={submitting} onSubmit={answerQuestions} />
+          disabled={!canCompose} submitting={submitting} onSubmit={answerQuestions}
+          mentionSession={session.session_id} />
       )}
 
       {session ? (
         <Composer id="architecture-message" message={message} onChange={setMessage}
+            mentionSession={session?.session_id}
           disabled={!canCompose || asked.length > 0} submitting={submitting} onSubmit={sendMessage}
           sendLabel={session.skip_proposal ? "Decline and send" : "Send"}
           placeholder={asked.length > 0 ? "Answer the questions above first…"
@@ -507,7 +510,7 @@ export default function Architecture() {
                         <AskedQuestions questions={item.questions} />
                       </div>
                     ) : (
-                      <p className="turn-content">{item.content}</p>
+                      <UserMessage text={item.content} session={session?.session_id} />
                     )}
                     {canFork && (
                       <ForkButton role={item.role} disabled={submitting}

@@ -1094,7 +1094,8 @@
       "path": "/llm/requests/{request_id}",
       "request_schema": null,
       "requirement_ids": [
-        "FR-16"
+        "FR-16",
+        "FR-298"
       ],
       "response_array": false,
       "response_schema": "LLMRequest",
@@ -2407,6 +2408,112 @@
       "response_status": 200,
       "summary": "List workflow executions",
       "tag": "workflows"
+    },
+    {
+      "description": "What the session's user can mention: the files its repository checkout tracks and the skills its model gets. 409 while the session has no repository checkout on the server.",
+      "error_statuses": [
+        401,
+        404,
+        409,
+        503
+      ],
+      "method": "GET",
+      "parameters": [
+        {
+          "description": "A requirements-session-, onboarding-session-, architecture-session- or api-design-session- ID, or a chat's session ID (llm-request-), each followed by 32 hex digits.",
+          "location": "path",
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "path": "/mentions/{session_id}",
+      "request_schema": null,
+      "requirement_ids": [
+        "FR-298",
+        "FR-302",
+        "TR-20"
+      ],
+      "response_array": false,
+      "response_schema": "MentionIndex",
+      "response_status": 200,
+      "summary": "List what a session can mention",
+      "tag": "mentions"
+    },
+    {
+      "description": "A file the session's mention index lists, as its checkout holds it; 404 for any other path.",
+      "error_statuses": [
+        401,
+        404,
+        409,
+        422,
+        503
+      ],
+      "method": "GET",
+      "parameters": [
+        {
+          "description": "A requirements-session-, onboarding-session-, architecture-session- or api-design-session- ID, or a chat's session ID (llm-request-), each followed by 32 hex digits.",
+          "location": "path",
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "description": "The path relative to the repository root, as the index lists it; 1 to 4096 characters.",
+          "location": "query",
+          "name": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "path": "/mentions/{session_id}/file",
+      "request_schema": null,
+      "requirement_ids": [
+        "FR-300",
+        "FR-303",
+        "NFR-18"
+      ],
+      "response_array": false,
+      "response_schema": "MentionedFile",
+      "response_status": 200,
+      "summary": "Read a mentioned file",
+      "tag": "mentions"
+    },
+    {
+      "description": "A skill the session's model gets: its SKILL.md and its files. A chat without a repository reads its global skills.",
+      "error_statuses": [
+        401,
+        404,
+        503
+      ],
+      "method": "GET",
+      "parameters": [
+        {
+          "description": "A requirements-session-, onboarding-session-, architecture-session- or api-design-session- ID, or a chat's session ID (llm-request-), each followed by 32 hex digits.",
+          "location": "path",
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "description": "The skill name, as the index lists it.",
+          "location": "path",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "path": "/mentions/{session_id}/skills/{name}",
+      "request_schema": null,
+      "requirement_ids": [
+        "FR-300",
+        "FR-303"
+      ],
+      "response_array": false,
+      "response_schema": "MentionedSkill",
+      "response_status": 200,
+      "summary": "Read a mentioned skill",
+      "tag": "mentions"
     }
   ],
   "info": {
@@ -3581,6 +3688,13 @@
           "array": false,
           "name": "parent_request_id",
           "required": false,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The chat's session: the ID of its first request, or of the fork that started it. Its repository checkout is what GET /mentions/{session_id} lists.",
+          "name": "session_id",
+          "required": true,
           "type": "string"
         },
         {
@@ -5140,6 +5254,164 @@
           "array": true,
           "description": "The LLM workflow types the skill applies to, replacing the current selection; an unknown workflow type answers 422. An empty list is allowed: the skill is kept but reaches no agent.",
           "name": "workflow_types",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "MentionSkill",
+      "description": "A skill the session's model gets, as the mention picker lists it.",
+      "properties": [
+        {
+          "array": false,
+          "description": "The name from its SKILL.md frontmatter.",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The description from its SKILL.md frontmatter.",
+          "name": "description",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "local for the repository's .agents/skills, global for one uploaded through the web client.",
+          "name": "source",
+          "required": true,
+          "type": "string",
+          "enum": [
+            "local",
+            "global"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "MentionIndex",
+      "description": "What the user of a session can mention: the files of its repository checkout and the skills its model gets.",
+      "properties": [
+        {
+          "array": false,
+          "description": "The commit the session repository is checked out at.",
+          "name": "commit",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": true,
+          "description": "Paths, relative to the repository root, of the regular files the commit tracks, sorted; folders are the paths they are in.",
+          "name": "files",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "Whether the repository has more files than the 50000 listed.",
+          "name": "truncated",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "array": true,
+          "description": "The skills the session's model gets, ordered by name.",
+          "name": "skills",
+          "required": true,
+          "type": "MentionSkill"
+        }
+      ]
+    },
+    {
+      "name": "MentionedFile",
+      "description": "A file of a session's repository checkout, for the read-only viewer.",
+      "properties": [
+        {
+          "array": false,
+          "description": "Its path relative to the repository root.",
+          "name": "path",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The commit the repository is checked out at.",
+          "name": "commit",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "Its text, at most its first 256 KiB; empty for a binary file.",
+          "name": "content",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "Whether it holds a NUL byte in its first 8 KiB; its content is then not sent.",
+          "name": "binary",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "array": false,
+          "description": "Whether only its first 256 KiB are sent.",
+          "name": "truncated",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "array": false,
+          "description": "Its size in bytes.",
+          "name": "size",
+          "required": true,
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "name": "MentionedSkill",
+      "description": "A skill the session's model gets, for the read-only viewer.",
+      "properties": [
+        {
+          "array": false,
+          "description": "The name from its SKILL.md frontmatter.",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The description from its SKILL.md frontmatter.",
+          "name": "description",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "local or global.",
+          "name": "source",
+          "required": true,
+          "type": "string",
+          "enum": [
+            "local",
+            "global"
+          ]
+        },
+        {
+          "array": false,
+          "description": "Its SKILL.md, at most its first 64 KiB.",
+          "name": "content",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": true,
+          "description": "Paths of the skill's files relative to its folder, SKILL.md first.",
+          "name": "files",
           "required": true,
           "type": "string"
         }
