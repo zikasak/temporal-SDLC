@@ -4652,6 +4652,175 @@ paths:
       - FR-232
       - FR-233
       - FR-235
+  /mentions/{session_id}:
+    get:
+      operationId: getMentionsBySessionId
+      summary: List what a session can mention
+      description: 'What the session''s user can mention: the files its repository
+        checkout tracks and the skills its model gets. 409 while the session has no
+        repository checkout on the server.'
+      tags:
+      - mentions
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: A requirements-session-, onboarding-session-, architecture-session-
+          or api-design-session- ID, or a chat's session ID (llm-request-), each followed
+          by 32 hex digits.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MentionIndex'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-requirements:
+      - FR-298
+      - FR-302
+      - TR-20
+  /mentions/{session_id}/file:
+    get:
+      operationId: getMentionsBySessionIdFile
+      summary: Read a mentioned file
+      description: A file the session's mention index lists, as its checkout holds
+        it; 404 for any other path.
+      tags:
+      - mentions
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: A requirements-session-, onboarding-session-, architecture-session-
+          or api-design-session- ID, or a chat's session ID (llm-request-), each followed
+          by 32 hex digits.
+      - name: path
+        in: query
+        required: true
+        schema:
+          type: string
+        description: The path relative to the repository root, as the index lists
+          it; 1 to 4096 characters.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MentionedFile'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-requirements:
+      - FR-300
+      - FR-303
+      - NFR-18
+  /mentions/{session_id}/skills/{name}:
+    get:
+      operationId: getMentionsBySessionIdSkillsByName
+      summary: Read a mentioned skill
+      description: 'A skill the session''s model gets: its SKILL.md and its files.
+        A chat without a repository reads its global skills.'
+      tags:
+      - mentions
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: A requirements-session-, onboarding-session-, architecture-session-
+          or api-design-session- ID, or a chat's session ID (llm-request-), each followed
+          by 32 hex digits.
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The skill name, as the index lists it.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MentionedSkill'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-requirements:
+      - FR-300
+      - FR-303
 security:
 - bearer: []
 components:
@@ -6776,6 +6945,115 @@ components:
             is allowed: the skill is kept but reaches no agent.'
       required:
       - workflow_types
+    MentionSkill:
+      type: object
+      description: A skill the session's model gets, as the mention picker lists it.
+      properties:
+        name:
+          type: string
+          description: The name from its SKILL.md frontmatter.
+        description:
+          type: string
+          description: The description from its SKILL.md frontmatter.
+        source:
+          type: string
+          enum:
+          - local
+          - global
+          description: local for the repository's .agents/skills, global for one uploaded
+            through the web client.
+      required:
+      - name
+      - description
+      - source
+    MentionIndex:
+      type: object
+      description: 'What the user of a session can mention: the files of its repository
+        checkout and the skills its model gets.'
+      properties:
+        commit:
+          type: string
+          description: The commit the session repository is checked out at.
+        files:
+          type: array
+          items:
+            type: string
+          description: Paths, relative to the repository root, of the regular files
+            the commit tracks, sorted; folders are the paths they are in.
+        truncated:
+          type: boolean
+          description: Whether the repository has more files than the 50000 listed.
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/MentionSkill'
+          description: The skills the session's model gets, ordered by name.
+      required:
+      - commit
+      - files
+      - truncated
+      - skills
+    MentionedFile:
+      type: object
+      description: A file of a session's repository checkout, for the read-only viewer.
+      properties:
+        path:
+          type: string
+          description: Its path relative to the repository root.
+        commit:
+          type: string
+          description: The commit the repository is checked out at.
+        content:
+          type: string
+          description: Its text, at most its first 256 KiB; empty for a binary file.
+        binary:
+          type: boolean
+          description: Whether it holds a NUL byte in its first 8 KiB; its content
+            is then not sent.
+        truncated:
+          type: boolean
+          description: Whether only its first 256 KiB are sent.
+        size:
+          type: integer
+          description: Its size in bytes.
+      required:
+      - path
+      - commit
+      - content
+      - binary
+      - truncated
+      - size
+    MentionedSkill:
+      type: object
+      description: A skill the session's model gets, for the read-only viewer.
+      properties:
+        name:
+          type: string
+          description: The name from its SKILL.md frontmatter.
+        description:
+          type: string
+          description: The description from its SKILL.md frontmatter.
+        source:
+          type: string
+          enum:
+          - local
+          - global
+          description: local or global.
+        content:
+          type: string
+          description: Its SKILL.md, at most its first 64 KiB.
+        files:
+          type: array
+          items:
+            type: string
+          description: Paths of the skill's files relative to its folder, SKILL.md
+            first.
+      required:
+      - name
+      - description
+      - source
+      - content
+      - files
     Error:
       type: object
       properties:

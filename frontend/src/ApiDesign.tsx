@@ -21,6 +21,7 @@ import {
   baseSessionRecord, forkedFrom, lookupRequirements, sessionMessages, taskFlowId,
 } from "./session-record";
 import { flowStepsLink, rememberSessionId, urlParam } from "./url";
+import { UserMessage } from "./MentionChip";
 
 type SessionStatus = "preparing" | "interviewing" | "turn_running" | "finalizing" | "completed" | "failed";
 
@@ -400,11 +401,13 @@ export default function ApiDesign() {
         <OpenQuestionsForm questions={session && asked.length > 0 ? asked : []}
           questionsKey={session?.messages.length ?? 0}
           questionsDisabled={!(session && asked.length > 0) || !canCompose}
-          progress={session} submitting={submitting} onSubmit={sendOpenAnswers} />
+          progress={session} submitting={submitting} onSubmit={sendOpenAnswers}
+          mentionSession={session?.session_id} />
       ) : null}
 
       {session ? (!finished && (
         <Composer id="design-message" message={message} onChange={setMessage}
+            mentionSession={session?.session_id}
           disabled={!canCompose || asked.length > 0} submitting={submitting} onSubmit={sendMessage}
           placeholder={asked.length > 0 ? "Answer the questions above first…" : "Answer or change the design…"} />
       )) : (
@@ -523,7 +526,7 @@ export default function ApiDesign() {
                         <AskedQuestions questions={item.questions} />
                       </div>
                     ) : (
-                      <p className="turn-content">{item.content}</p>
+                      <UserMessage text={item.content} session={session?.session_id} />
                     )}
                     <ForkButton
                       role={item.role}

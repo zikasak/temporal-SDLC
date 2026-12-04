@@ -1,4 +1,5 @@
 import { useEffect, useRef, type FormEvent, type ReactNode } from "react";
+import { MentionTextarea } from "./MentionPicker";
 
 /** The answer area of an interview, at the bottom under the conversation. When a session
  * opens, the panel is scrolled to the interview, so that the conversation and the answer
@@ -27,6 +28,7 @@ const MAX_MESSAGE_CHARS = 10000;
  * asked. Ctrl+Enter or ⌘+Enter sends, as the button does. */
 export function Composer({
   id, message, onChange, disabled, submitting, placeholder, sendLabel = "Send", canSend = true, onSubmit, children,
+  mentionSession,
 }: {
   id: string;
   message: string;
@@ -40,6 +42,9 @@ export function Composer({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   /** Shown under the input, such as an attachment control. */
   children?: ReactNode;
+  /** The session whose repository files, folders and skills "@" mentions; none turns
+   * mentions off, as before the repository is checked out. */
+  mentionSession?: string;
 }) {
   const blocked = disabled || !canSend || !message.trim();
   return (
@@ -49,8 +54,8 @@ export function Composer({
     }}>
       <div className="composer-row">
         <label htmlFor={id} className="visually-hidden">Message</label>
-        <textarea id={id} value={message} rows={2} maxLength={MAX_MESSAGE_CHARS} placeholder={placeholder}
-          disabled={disabled} onChange={(event) => onChange(event.target.value)}
+        <MentionTextarea id={id} value={message} rows={2} maxLength={MAX_MESSAGE_CHARS} placeholder={placeholder}
+          disabled={disabled} onValueChange={onChange} mentionSession={mentionSession}
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
               event.preventDefault();

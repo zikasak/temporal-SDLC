@@ -1,0 +1,26 @@
+{
+  "status": 200,
+  "body": {
+    "session_id": "requirements-session-7d3e9a1c5b8f4e2a9d6c0b1f3e5a7c9d",
+    "status": "interviewing",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Add a field to the settings in @backend/app/config.py, keep the notes in @docs/ up to date (see @`docs/My notes.md`) and follow @skill:review."
+      },
+      {
+        "role": "assistant",
+        "content": "What should the field hold?"
+      }
+    ],
+    "requirements": [],
+    "retired": [],
+    "lookup_requirements": [],
+    "review": {
+      "status": "not_started",
+      "round": 0,
+      "contradictions": [],
+      "questions_open": false
+    }
+  }
+}

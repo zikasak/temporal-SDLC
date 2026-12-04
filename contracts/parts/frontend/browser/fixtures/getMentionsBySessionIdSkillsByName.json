@@ -1,0 +1,13 @@
+{
+  "status": 200,
+  "body": {
+    "name": "review",
+    "description": "How changes to this repository are reviewed.",
+    "source": "local",
+    "content": "---\nname: review\ndescription: How changes to this repository are reviewed.\n---\n\n# Review\n\nRead the diff, then the tests, then the checklist.\n",
+    "files": [
+      "SKILL.md",
+      "checklist.md"
+    ]
+  }
+}

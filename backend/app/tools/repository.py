@@ -8,13 +8,22 @@ from app.agent_workflows.runtime import workspace_tools
 from app.github.models import RepositorySelection
 
 READ_ONLY = ('list_files', 'search_files', 'read_file')
+# How the user's messages mention the repository's files and folders and the skills
+# (docs/task-flows.md#mentions); the model reads what they mention itself.
+MENTIONS = (
+    "\nThe user's messages can mention what they refer to: @path names a repository "
+    "file, @path/ (ending in a slash) a folder, and @skill:name a skill; a mention with "
+    "spaces is quoted in backticks after the @, as @`docs/My notes.md`. Before you "
+    "reply to or ask about a message that mentions something, read it: a file with "
+    "read_file, a folder with list_files, a skill with read_skill."
+)
 GUIDANCE = (
     "\nThe project's Git repository is checked out for you. Before asking about or "
     "proposing anything its existing code may already settle, inspect it with "
     "list_files, search_files and read_file; paths are relative to the repository "
     "root, and these are the only files you can read. Rely on what the files show, "
     "never on guesses about their contents."
-)
+) + MENTIONS
 
 
 def chat_guidance(repository: RepositorySelection, available: bool) -> str:
@@ -36,7 +45,7 @@ def chat_guidance(repository: RepositorySelection, available: bool) -> str:
         "paste what the repository already holds. Paths are relative to the "
         "repository root, and these are the only repository files you can read; you "
         "cannot change them. Rely on what the files show, never on guesses about "
-        "their contents."
+        "their contents." + MENTIONS
     )
 
 

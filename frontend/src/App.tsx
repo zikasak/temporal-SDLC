@@ -7,6 +7,7 @@ import RepositoryPicker, { RepositorySummary } from "./RepositoryPicker";
 import { SessionDetails } from "./SessionDetails";
 import { repositorySelection, selectionInput, type RepositorySelection } from "./github";
 import { markdownComponents, remarkPlugins } from "./markdown";
+import { UserMessage } from "./MentionChip";
 
 type RequestStatus =
   | "running"
@@ -42,6 +43,8 @@ type RequestRecord = {
   parent_request_id: string | null;
   generated_documents: GeneratedDocument[];
   repository: RepositorySelection | null;
+  /** The chat's session, whose repository checkout mentions name; null when unknown. */
+  session_id: string | null;
 };
 
 type Submission = {
@@ -161,6 +164,7 @@ function requestRecord(value: unknown): RequestRecord {
     messages: messages as ConversationMessage[],
     generated_documents: generatedDocuments as GeneratedDocument[],
     repository: repositorySelection("repository" in value ? value.repository : null),
+    session_id: "session_id" in value && typeof value.session_id === "string" ? value.session_id : null,
     parent_request_id:
       "parent_request_id" in value && typeof value.parent_request_id === "string"
         ? value.parent_request_id
@@ -300,6 +304,8 @@ export default function App() {
           error: null,
           messages: pendingMessages,
           repository,
+          // A reply continues its parent's session; a fork or a new chat gets its own.
+          session_id: forkAfterIndex === null ? fallbackRecord?.session_id ?? null : null,
           parent_request_id: parentRequestId,
           generated_documents:
             forkAfterIndex === null ? fallbackRecord?.generated_documents ?? [] : [],
@@ -371,6 +377,7 @@ export default function App() {
           error: null,
           messages: kept,
           repository: record.repository,
+          session_id: null,
           parent_request_id: record.request_id,
           generated_documents: [],
         },
@@ -558,7 +565,7 @@ export default function App() {
                         </Markdown>
                       </div>
                     ) : (
-                      <p className="turn-content">{item.content}</p>
+                      <UserMessage text={item.content} session={record?.repository ? record.session_id : null} />
                     )}
                     {item.attachment && (
                       <div className="turn-attachment">
@@ -704,6 +711,7 @@ export default function App() {
             submitting={view.kind === "submitting"} onSubmit={submitMessage}
             canSend={!fileError && !(!record && Boolean(repositoryChoice && !repositoryChoice.branch))}
             placeholder={record ? "Write a follow-up…" : "What would you like to ask?"}
+            mentionSession={record?.repository ? record.session_id ?? undefined : undefined}
             sendLabel={isForking ? "Start branch" : record ? "Send reply" : "Send message"}>
                 <div className="attachment-control">
                   <input

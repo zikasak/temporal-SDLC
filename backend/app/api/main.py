@@ -12,8 +12,8 @@ from app.api.errors import (
     TemporalUnavailableError, request_validation_response, temporal_unavailable_response,
 )
 from app.api.routes import (
-    api_design, architecture, auth, github, llm_requests, onboarding, requirements, settings,
-    skills, workflows,
+    api_design, architecture, auth, github, llm_requests, mentions, onboarding, requirements,
+    settings, skills, workflows,
 )
 from app.auth.sessions import ensure_schema as ensure_session_schema
 from app.auth.storage import ensure_schema as ensure_auth_schema
@@ -91,7 +91,7 @@ app.include_router(auth.router)
 app.include_router(github.events_router)
 # Everything else requires a signed-in user.
 for route_module in (llm_requests, requirements, architecture, api_design, onboarding, workflows,
-                     github, settings, skills):
+                     github, settings, skills, mentions):
     app.include_router(route_module.router, dependencies=[Depends(auth.require_user)])
 
 
