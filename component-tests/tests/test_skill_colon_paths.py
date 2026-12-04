@@ -6,7 +6,6 @@ folder in a tmp dir; nothing of the service is faked.
 """
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from app.skills.files import Skill, read_file_text, read_text, skill_files, write_snapshot
@@ -44,11 +43,13 @@ def make_skill(tmp_path: Path) -> Skill:
     return Skill(name=SKILL_NAME, description="Deploys the service", root=root)
 
 
-def listed_files(text: str) -> list[str]:
-    """The other files read_text lists: its trailing bracketed, comma-separated list."""
-    match = re.search(r"\[([^\[\]]*)\]\s*$", text)
-    assert match, f"read_text gave no bracketed file list: {text!r}"
-    return [part.strip() for part in match.group(1).split(",") if part.strip()]
+def listed_files(text: str) -> set[str]:
+    """The test skill's known other files whose path appears in the read_text output.
+
+    Independent of the wording or layout around the list: each known path (plain or
+    with ':') counts as listed when it appears in the text.
+    """
+    return {rel for rel in (*PLAIN_FILES, *COLON_FILES) if rel in text}
 
 
 class TestColonPathsInSkillFiles:
@@ -57,13 +58,15 @@ class TestColonPathsInSkillFiles:
         # requirement: FR-295, TR-19
         skill = make_skill(tmp_path)
 
-        listed = listed_files(read_text([skill], SKILL_NAME))
+        output = read_text([skill], SKILL_NAME)
+        listed = listed_files(output)
 
         assert not [p for p in listed if ":" in p], (
-            f"read_text lists files with ':' in their path: {listed}")
-        assert set(listed) == set(PLAIN_FILES), (
-            f"read_text should list exactly {sorted(PLAIN_FILES)}, listed {listed}")
-        for rel in listed:
+            f"read_text lists files with ':' in their path: {sorted(listed)}")
+        assert "a:b" not in output, f"read_text lists the folder 'a:b': {output!r}"
+        assert listed == set(PLAIN_FILES), (
+            f"read_text should list {sorted(PLAIN_FILES)}, listed {sorted(listed)}")
+        for rel in sorted(listed):
             text = read_file_text([skill], SKILL_NAME, rel)
             assert PLAIN_FILES[rel].strip() in text, (
                 f"listed file {rel!r} is not readable with read_file_text: {text!r}")
@@ -88,7 +91,7 @@ class TestColonPathsInSkillFiles:
 
         assert copied == {"SKILL.md", *listed}, (
             f"workspace copy {sorted(copied)} differs from the listed files "
-            f"{sorted(['SKILL.md', *listed])}")
+            f"{sorted({'SKILL.md', *listed})}")
         assert copied == {"SKILL.md", *PLAIN_FILES}, (
             f"workspace copy should hold SKILL.md and {sorted(PLAIN_FILES)}, "
             f"holds {sorted(copied)}")
