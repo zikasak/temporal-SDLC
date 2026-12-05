@@ -319,6 +319,8 @@ export default function Settings() {
                         <option value={level} key={level}>{level === "default" ? "Model default" : level === "xhigh" ? "Extra high" : level.charAt(0).toUpperCase() + level.slice(1)}</option>
                       ))}
                     </select>
+                    {item.adapter === "openai" && model && levels.length === 1 &&
+                      <span className="settings-field-hint">Levels not reported</span>}
                   </label>
                   <label htmlFor={`${key}-compaction`}><span className="settings-field-label">Compact at (tokens)</span>
                     {item.adapter === "claude" ? (
@@ -347,7 +349,7 @@ export default function Settings() {
               </fieldset>
             );
           })}
-          <p className="settings-hint">Models and thinking levels come from the selected provider. Model default leaves reasoning unchanged. Workflows without model calls have no model settings.</p>
+          <p className="settings-hint">Models and thinking levels come from the selected provider; an OpenAI endpoint's levels are those its model list reports for each model, and only Model default where it reports none. Model default leaves reasoning unchanged. Workflows without model calls have no model settings.</p>
           <p className="settings-hint">With the openai adapter, Pi summarizes the oldest part of a conversation once its context reaches the compaction threshold, since the endpoint does not report its model's context window. Choose a value below that window that leaves room for its reply; 0 compacts only once the endpoint refuses a context as too long. Pi's own providers and Claude compact by their models' context windows.</p>
           <div className="settings-heading">
             <h2>Agent inputs</h2>

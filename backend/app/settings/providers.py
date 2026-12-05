@@ -9,6 +9,7 @@ import os
 import tempfile
 import time
 from collections.abc import Iterable
+from typing import Any
 from urllib.parse import urlparse
 
 import httpx
@@ -45,6 +46,71 @@ class ProviderDiscoveryError(RuntimeError):
 CONTEXT_WINDOW_FIELDS = ('context_length', 'max_model_len')
 
 
+# Pi's thinking levels an endpoint's models can be run with (app/llm/pi.py passes the
+# chosen one as --thinking), in Pi's order. 'off' is sent as reasoning effort 'none'.
+ENDPOINT_THINKING_LEVELS = ('off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max')
+# The endpoint's own names of those levels, where they differ from Pi's.
+ENDPOINT_LEVEL_NAMES = {'none': 'off'}
+# Fields in which OpenAI-compatible servers list a model's reasoning efforts: the Codex
+# model catalog's, then names other proxies use. Entries are effort names or objects
+# naming one in `effort`, `level` or `id`.
+THINKING_LEVEL_FIELDS = ('supported_reasoning_levels', 'supported_reasoning_efforts',
+                         'reasoning_efforts', 'reasoning_levels', 'thinking_levels')
+# A model that only reports it can reason gets the efforts every OpenAI-compatible server
+# with reasoning accepts.
+REASONING_LEVELS = ('low', 'medium', 'high')
+
+
+def _reported_levels(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    levels = set()
+    for entry in value:
+        if isinstance(entry, dict):
+            entry = next((entry[key] for key in ('effort', 'level', 'id')
+                          if isinstance(entry.get(key), str)), None)
+        if isinstance(entry, str):
+            name = entry.strip().lower()
+            levels.add(ENDPOINT_LEVEL_NAMES.get(name, name))
+    return [level for level in ENDPOINT_THINKING_LEVELS if level in levels]
+
+
+def _reasons(item: dict) -> bool | None:
+    """Whether the entry reports that its model reasons: OpenRouter's
+    `supported_parameters`, Gemini's `thinking`, a `supports_reasoning` flag or a
+    `capabilities` object or list; None when it reports nothing about it."""
+    parameters = item.get('supported_parameters')
+    if isinstance(parameters, list):
+        return 'reasoning' in parameters or 'reasoning_effort' in parameters
+    for key in ('supports_reasoning', 'thinking', 'reasoning'):
+        if isinstance(item.get(key), bool):
+            return item[key]
+    capabilities = item.get('capabilities')
+    if isinstance(capabilities, list):
+        return 'reasoning' in capabilities or 'thinking' in capabilities
+    if isinstance(capabilities, dict):
+        for key in ('reasoning', 'thinking', 'supports_reasoning'):
+            if isinstance(capabilities.get(key), bool):
+                return capabilities[key]
+    return None
+
+
+def _thinking_levels(item: dict) -> list[str]:
+    """The thinking levels an endpoint's /models entry reports for its model; only
+    'default' when it reports none. A model's name never implies any."""
+    levels: list[str] = []
+    for source in (item, item.get('capabilities')):
+        if isinstance(source, dict):
+            for field in THINKING_LEVEL_FIELDS:
+                if levels := _reported_levels(source.get(field)):
+                    break
+        if levels:
+            break
+    if not levels and _reasons(item):
+        levels = list(REASONING_LEVELS)
+    return ['default', *levels]
+
+
 def _window(item: dict, *fields: str) -> int | None:
     for field in fields:
         value = item.get(field)
@@ -68,7 +134,8 @@ async def _openai_models(endpoint: OpenAIEndpoint) -> list[ModelOption]:
                 body = response.json()
                 models.extend(ModelOption(id=item['name'].removeprefix('models/'),
                                           label=item.get('displayName') or item['name'],
-                                          context_window=_window(item, 'inputTokenLimit'))
+                                          context_window=_window(item, 'inputTokenLimit'),
+                                          thinking_levels=_thinking_levels(item))
                               for item in body['models']
                               if 'generateContent' in item.get('supportedGenerationMethods', []))
                 if not body.get('nextPageToken'):
@@ -77,7 +144,8 @@ async def _openai_models(endpoint: OpenAIEndpoint) -> list[ModelOption]:
         response = await client.get(models_url(base_url), headers=authorization(api_key))
         response.raise_for_status()
         return [ModelOption(id=item['id'], label=item['id'],
-                            context_window=_window(item, *CONTEXT_WINDOW_FIELDS))
+                            context_window=_window(item, *CONTEXT_WINDOW_FIELDS),
+                            thinking_levels=_thinking_levels(item))
                 for item in response.json()['data']]
 
 
@@ -228,7 +296,9 @@ async def get_provider_options(adapters: Iterable[Adapter] | None = None, *,
                 label=label, models=models,
                 error=None if models else f'{label} reported no available models.',
                 hint=('This endpoint does not report supported thinking levels; only Model default is available.'
-                      if adapter == 'openai' else None))
+                      if adapter == 'openai' and models
+                      and all(item.thinking_levels == ['default'] for item in models)
+                      else None))
         except ProviderDiscoveryError as exc:
             return adapter, ProviderOptions(label=label, error=str(exc))
         except TimeoutError:
