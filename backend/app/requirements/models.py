@@ -40,7 +40,8 @@ TASK_KINDS: dict[str, str] = {
 # code is the implementation's author's, the tests the unit tests' author's.
 MaintenanceConcerns = Literal["code", "tests", "both"]
 MAINTENANCE_CONCERNS: dict[str, str] = {
-    "code": "the code, its CI, build or dependencies, not the repository's own tests",
+    "code": ("the code, its CI, build or dependencies; the repository's own tests change "
+             "only where the code change breaks them"),
     "tests": "only the repository's own unit and integration tests",
     "both": "the code and the repository's own tests",
 }

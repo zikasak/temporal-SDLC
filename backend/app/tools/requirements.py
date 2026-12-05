@@ -233,8 +233,9 @@ def build(ctx: RequirementsContext) -> list[BaseTool]:
         obvious. The code and the repository's own tests are changed by separate authors
         that never see each other's files, so the answer decides who works on the task.
 
-        concerns: code (the code, its CI, build or dependencies, not the repository's own
-            tests), tests (only the repository's own unit and integration tests), or both.
+        concerns: code (the code, its CI, build or dependencies; the repository's own
+            tests change only where the code change breaks them), tests (only the
+            repository's own unit and integration tests; the code stays as it is), or both.
         """
         try:
             ctx.set_concerns(concerns)

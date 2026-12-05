@@ -487,6 +487,11 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
             # A failed codegen never started either authoring branch.
             await self._generate()
             return
+        if self.state.retry_stage == 'server' and maintenance_concerns(self.spec) is not None:
+            # A maintenance task's change is made again whole: the code, then, when it
+            # concerns them too, the unit tests that a failed code stage never wrote.
+            await self._maintain()
+            return
         if self.state.retry_stage == 'unit_tests':
             if maintenance_concerns(self.spec) in ('tests', 'both'):
                 # The task's own unit tests are written again, on the code as it is.

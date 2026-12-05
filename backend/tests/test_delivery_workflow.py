@@ -1745,6 +1745,23 @@ async def test_maintenance_of_the_code_and_the_tests_runs_both_authors_in_turn(
     assert state.publication_status == 'completed'
 
 
+async def test_a_retried_code_stage_of_maintenance_goes_on_with_its_unit_tests(
+        env, worker, repository_selection):
+    worker.concerns = 'both'
+    worker.checks_results = ['passed']
+    worker.fail_implementation = True
+    handle, state = await maintained(env, worker, repository_selection)
+    # The code stage failed: the unit tests, written from its stubs, were never started.
+    assert worker.stages == ['implementation']
+    assert state.implementation_error and state.publication_status == 'skipped'
+    worker.fail_implementation = False
+    await requirements_service.retry_generation(handle.id, 'server')
+    state = await delivered(env, handle.id)
+    assert worker.stages == ['implementation', 'implementation', 'unit-tests']
+    assert state.verification['status'] == 'passed'
+    assert state.publication_status == 'completed'
+
+
 async def test_maintenance_that_breaks_the_repository_contract_tests_goes_back_to_its_author(
         env, worker, repository_selection):
     worker.repository_suite_results = ['failed', 'passed']
