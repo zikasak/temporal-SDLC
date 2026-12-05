@@ -34,16 +34,24 @@ async def client():
         yield client
 
 
-async def test_openai_catalog_uses_configured_endpoint_without_guessing_effort_or_windows(
+async def test_openai_catalog_reads_reported_effort_and_windows_without_guessing(
         client, monkeypatch, saved_endpoint):
     requests = []
 
     def serve(request):
         requests.append(request)
-        # OpenAI's own entries report no context window; OpenRouter and vLLM add theirs.
+        # OpenAI's own entries report no context window or effort; OpenRouter and vLLM add
+        # their windows, OpenRouter whether a model reasons, the Codex catalog its efforts.
         return httpx.Response(200, json={'data': [
-            {'id': 'custom/model', 'context_length': 131072}, {'id': 'reasoning-model'},
-            {'id': 'served-model', 'max_model_len': 32768}]})
+            {'id': 'custom/model', 'context_length': 131072,
+             'supported_parameters': ['tools', 'reasoning']},
+            {'id': 'reasoning-model'},
+            {'id': 'served-model', 'max_model_len': 32768},
+            {'id': 'catalog-model', 'supported_reasoning_levels': [
+                {'effort': 'none'}, {'effort': 'high'}, {'effort': 'low'}, {'effort': 'xhigh'},
+                {'effort': 'unknown'}]},
+            {'id': 'plain-model', 'supported_parameters': ['tools']},
+            {'id': 'thinking-model', 'capabilities': ['completion', 'thinking']}]})
 
     real_client = httpx.AsyncClient
     monkeypatch.setattr(providers.httpx, 'AsyncClient', lambda **kwargs: real_client(
@@ -55,8 +63,14 @@ async def test_openai_catalog_uses_configured_endpoint_without_guessing_effort_o
     assert response.status_code == 200
     models = response.json()['openai']['models']
     assert [(item['id'], item['thinking_levels'], item['context_window']) for item in models] == [
-        ('custom/model', ['default'], 131072), ('reasoning-model', ['default'], None),
-        ('served-model', ['default'], 32768)]
+        ('catalog-model', ['default', 'off', 'low', 'high', 'xhigh'], None),
+        ('custom/model', ['default', 'low', 'medium', 'high'], 131072),
+        ('plain-model', ['default'], None),
+        ('reasoning-model', ['default'], None),
+        ('served-model', ['default'], 32768),
+        ('thinking-model', ['default', 'low', 'medium', 'high'], None)]
+    # Some models report their levels, so no endpoint-wide notice of only the default.
+    assert response.json()['openai']['hint'] is None
     assert len(requests) == 1
     assert str(requests[0].url) == 'https://configured-provider.test/v1/models'
     assert requests[0].headers['Authorization'] == 'Bearer test-key'
@@ -131,6 +145,8 @@ async def test_google_catalog_follows_pages_and_excludes_embedding_models(
         if request.url.params.get('pageToken') == 'next':
             return httpx.Response(200, json={'models': [
                 {'name': 'models/custom-chat', 'displayName': 'Chat', 'inputTokenLimit': 1048576,
+                 'supportedGenerationMethods': ['generateContent']},
+                {'name': 'models/custom-thinking', 'displayName': 'Thinking', 'thinking': True,
                  'supportedGenerationMethods': ['generateContent']}]})
         return httpx.Response(200, json={'models': [
             {'name': 'models/embedding', 'supportedGenerationMethods': ['embedContent']}],
@@ -146,7 +162,9 @@ async def test_google_catalog_follows_pages_and_excludes_embedding_models(
     assert response.status_code == 200
     assert response.json()['openai']['models'] == [
         {'id': 'custom-chat', 'label': 'Chat', 'thinking_levels': ['default'],
-         'context_window': 1048576}]
+         'context_window': 1048576},
+        {'id': 'custom-thinking', 'label': 'Thinking',
+         'thinking_levels': ['default', 'low', 'medium', 'high'], 'context_window': None}]
     assert len(requests) == 2
     assert all(request.headers['x-goog-api-key'] == 'google-test-key' for request in requests)
 

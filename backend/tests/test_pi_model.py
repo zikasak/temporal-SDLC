@@ -323,6 +323,18 @@ async def test_native_session_propagates_provider_failure_and_closes(pi_http, tm
 
 
 @needs_pi
+@pytest.mark.parametrize(('level', 'effort'), [
+    ('default', None), ('high', 'high'), ('xhigh', 'xhigh'), ('off', 'none')])
+async def test_endpoint_receives_the_reported_effort_of_the_chosen_level(pi_http, level, effort):
+    """The levels the Settings catalog offers from an endpoint's report reach it under
+    the endpoint's own effort names; Model default sends none."""
+    replies, requests = pi_http
+    replies.append(text('Done'))
+    await endpoint_model(thinking_level=level).ainvoke('Hello')
+    assert requests[0].get('reasoning_effort') == effort
+
+
+@needs_pi
 async def test_silent_model_times_out(pi_http):
     replies, _ = pi_http
     replies.append((5, text('Too late')))

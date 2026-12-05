@@ -112,6 +112,8 @@ An agent already running keeps its snapshot. Pi, which also serves the openai ad
 `--thinking`, and Claude receives SDK thinking/effort options in both standalone
 requests and native coding sessions. `default` leaves the provider's reasoning default
 unchanged. Model support for individual thinking levels is provider-dependent.
+The openai adapter offers the levels its endpoint's `/models` list reports for each
+model, and only `default` for a model it reports none for.
 
 The openai adapter's endpoint (base URL and API key) is the one saved on the Settings page;
 the worker hands it to the container as `OPENAI_BASE_URL` and `OPENAI_API_KEY`, and the

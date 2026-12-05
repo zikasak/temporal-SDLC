@@ -492,6 +492,13 @@ class ChatPi(Runnable):
     def _provider(self, endpoint: PiEndpoint) -> dict[str, Any]:
         """The extension's registration of `endpoint`, without its key."""
         google = urlparse(endpoint.base_url).hostname == GOOGLE_HOST
+        model: dict[str, Any] = {}
+        # Pi offers these levels only when mapped, and sends 'off' as nothing at all:
+        # the endpoint reported its own efforts of these names (app/settings/providers.py).
+        if self.thinking_level in {'xhigh', 'max'}:
+            model['thinkingLevelMap'] = {self.thinking_level: self.thinking_level}
+        elif self.thinking_level == 'off' and not google:
+            model['thinkingLevelMap'] = {'off': 'none'}
         return {
             'name': ENDPOINT_PROVIDER,
             'baseUrl': GOOGLE_BASE_URL if google else endpoint.base_url,
@@ -507,6 +514,7 @@ class ChatPi(Runnable):
                 'maxTokens': 0,
                 # Only standard fields, which every compatible server accepts.
                 'compat': {'supportsStore': False, 'supportsDeveloperRole': False},
+                **model,
             },
         }
 
