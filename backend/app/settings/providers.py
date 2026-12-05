@@ -56,6 +56,11 @@ ENDPOINT_LEVEL_NAMES = {'none': 'off'}
 # naming one in `effort`, `level` or `id`.
 THINKING_LEVEL_FIELDS = ('supported_reasoning_levels', 'supported_reasoning_efforts',
                          'reasoning_efforts', 'reasoning_levels', 'thinking_levels')
+# Fields of a `reasoning` or `thinking` object (such as Splash's
+# {"thinks": true, "efforts": [...], "default": "medium"}) listing the efforts, and
+# saying whether the model reasons at all.
+NESTED_LEVEL_FIELDS = ('efforts', 'levels', 'supported_efforts', 'supported_levels')
+NESTED_REASONS_FIELDS = ('thinks', 'supported', 'enabled')
 # A model that only reports it can reason gets the efforts every OpenAI-compatible server
 # with reasoning accepts.
 REASONING_LEVELS = ('low', 'medium', 'high')
@@ -85,6 +90,11 @@ def _reasons(item: dict) -> bool | None:
     for key in ('supports_reasoning', 'thinking', 'reasoning'):
         if isinstance(item.get(key), bool):
             return item[key]
+    for key in ('reasoning', 'thinking'):
+        if isinstance(nested := item.get(key), dict):
+            for field in NESTED_REASONS_FIELDS:
+                if isinstance(nested.get(field), bool):
+                    return nested[field]
     capabilities = item.get('capabilities')
     if isinstance(capabilities, list):
         return 'reasoning' in capabilities or 'thinking' in capabilities
@@ -98,15 +108,15 @@ def _reasons(item: dict) -> bool | None:
 def _thinking_levels(item: dict) -> list[str]:
     """The thinking levels an endpoint's /models entry reports for its model; only
     'default' when it reports none. A model's name never implies any."""
-    levels: list[str] = []
-    for source in (item, item.get('capabilities')):
-        if isinstance(source, dict):
-            for field in THINKING_LEVEL_FIELDS:
-                if levels := _reported_levels(source.get(field)):
-                    break
-        if levels:
-            break
-    if not levels and _reasons(item):
+    reasons = _reasons(item)
+    if reasons is False:
+        return ['default']
+    sources = [(item, THINKING_LEVEL_FIELDS), (item.get('capabilities'), THINKING_LEVEL_FIELDS),
+               (item.get('reasoning'), NESTED_LEVEL_FIELDS),
+               (item.get('thinking'), NESTED_LEVEL_FIELDS)]
+    levels = next((found for source, fields in sources if isinstance(source, dict)
+                   for field in fields if (found := _reported_levels(source.get(field)))), [])
+    if not levels and reasons:
         levels = list(REASONING_LEVELS)
     return ['default', *levels]
 

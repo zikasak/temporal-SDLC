@@ -51,7 +51,12 @@ async def test_openai_catalog_reads_reported_effort_and_windows_without_guessing
                 {'effort': 'none'}, {'effort': 'high'}, {'effort': 'low'}, {'effort': 'xhigh'},
                 {'effort': 'unknown'}]},
             {'id': 'plain-model', 'supported_parameters': ['tools']},
-            {'id': 'thinking-model', 'capabilities': ['completion', 'thinking']}]})
+            {'id': 'thinking-model', 'capabilities': ['completion', 'thinking']},
+            # Splash's report, efforts nested in a reasoning object.
+            {'id': 'splash-model', 'max_model_len': 524288, 'context_length': 524288,
+             'reasoning': {'thinks': True, 'default': 'medium',
+                           'efforts': ['minimal', 'low', 'medium', 'high', 'xhigh']}},
+            {'id': 'still-model', 'reasoning': {'thinks': False, 'efforts': ['low']}}]})
 
     real_client = httpx.AsyncClient
     monkeypatch.setattr(providers.httpx, 'AsyncClient', lambda **kwargs: real_client(
@@ -68,6 +73,8 @@ async def test_openai_catalog_reads_reported_effort_and_windows_without_guessing
         ('plain-model', ['default'], None),
         ('reasoning-model', ['default'], None),
         ('served-model', ['default'], 32768),
+        ('splash-model', ['default', 'minimal', 'low', 'medium', 'high', 'xhigh'], 524288),
+        ('still-model', ['default'], None),
         ('thinking-model', ['default', 'low', 'medium', 'high'], None)]
     # Some models report their levels, so no endpoint-wide notice of only the default.
     assert response.json()['openai']['hint'] is None
