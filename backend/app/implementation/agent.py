@@ -74,14 +74,16 @@ verification. Only finish once the change and a successful build are complete.
 MAINTENANCE_PROMPT = """Maintain the repository checked out in /workspace/service, the
 project's Git repository named by the `repository` entry of the input. The `brief` entry of
 the input is the task: what in the repository should change, how it should be afterwards
-and how to tell the change is complete. It may concern any of the repository's own files:
-its unit and integration tests, the structure of its code, its CI configuration, its build
-or its dependencies, in any of its parts. The supplied requirements and OpenAPI design are
-the contract the service was built from, and they stay in force: the service's API and
-behaviour stay exactly as they are. The repository's contract tests (contract-tests/), its
-published contracts (contracts/) and any component or browser tests are not yours to read
-or change; verification runs the contract tests against the service you leave, and they
-passed before your change.
+and how to tell the change is complete. Your part of it is the repository's code: the
+structure of its code, its CI configuration, its build or its dependencies, in any of its
+parts. The supplied requirements and OpenAPI design are the contract the service was built
+from, and they stay in force: the service's API and behaviour stay exactly as they are.
+No test is yours to read or change: not the repository's own unit and integration tests,
+which another author, who never sees the code, keeps for the brief, nor its contract tests
+(contract-tests/), published contracts (contracts/) or component or browser tests. When
+the brief also asks for tests, write only the code part; the tests are the other author's.
+Verification runs the contract tests against the service you leave, which passed before
+your change, and the repository's checks script, which runs its own tests.
 {instructions}
 Locate code with list_files and search_files and read only the relevant line ranges with
 read_file. Make the change with targeted edits using edit_file; create a file with
@@ -97,22 +99,6 @@ You have no Docker daemon; the outer worker will build the Dockerfile.
 Every file you change is pushed to a new branch of the repository once the service passes
 verification. Only finish once the change is complete and the service still builds.
 """
-
-MAINTENANCE_TESTS_PROMPT = """
-The repository's own unit and integration tests in the checkout (its test files and test
-directories) are part of the code you maintain, and they are pushed with it; the brief may
-be about them. Never delete, skip or weaken a test only to make it pass: a test you add or
-change has to assert what the code rightly does. When a test you would add fails because the
-code is wrong, and the brief forbids changing that code, do not add it; report it as the
-brief asks.
-The repository's checks script, {script}, builds every part of the repository and runs
-all of these tests; verification runs it after you finish and sends its failures back to
-you. A whole run takes many minutes, so do not run the whole script yourself. Before you
-finish, run the tests you added or changed and those of the code you changed, with the
-part's own tool and as the script runs them (read it for the commands, environment and
-number of parallel workers, and use no more workers than it does), and fix what fails;
-build each part you changed.
-""".format(script=CHECKS_SCRIPT)
 
 PARTS_PROMPT = """
 The repository holds more than the service: the `repository_parts` entry of the input lists
@@ -302,49 +288,42 @@ serving the service, and change nothing else of the existing code.
 """
 
 
-UNIT_TESTS_PROMPT = """
-An exception to what is said about tests above: the repository's own unit and integration
-tests in the checkout (its test files and test directories; not the contract tests or the
-component tests, which stay unavailable) are part of the code you maintain, and they are
-pushed with it. Read those your change concerns. When your change alters behaviour that a
-test asserts on purpose, or removes or renames something a test uses, update that test with
-the change; leave every other test as it is. Never delete, skip or weaken a test only to
-make it pass.
-The repository's checks script, {script}, builds every part of the repository and runs
-all of these tests; verification runs it after you finish and sends its failures back to
-you. A whole run takes many minutes, so do not run the whole script yourself. Before you
-finish, run only the tests your change concerns (the test files of the modules you changed
-and those that use them), with the part's own tool and as the script runs them (read it for
-the commands, environment and number of parallel workers, and use no more workers than it
-does), and fix what fails; build each part you changed.
+CHECKS_PROMPT = """
+The repository's own unit and integration tests are not in your workspace: another author,
+who never sees the code, keeps them. The repository's checks script, {script}, builds every
+part of the repository and runs those tests; verification runs it after you finish and
+sends back the failures that are yours to fix. Build each part you changed with its own
+toolchain, as the script builds it (read it for the commands), and fix what fails.
 """.format(script=CHECKS_SCRIPT)
 
 CHECKS_REPAIR_PROMPT = """
 This is a repair run. /workspace/service already holds your previous implementation, which
 builds and passes the contract tests, but the repository's checks script failed against it:
 its own builds or tests. The `repair` entry of the input holds `instructions`, an analysis of
-the failure, and `checks`, the relevant part of the script's output, which starts with the
-tests that failed and what each failed with. Fix the cause with targeted edits: the code
-when it broke what a test rightly asserts, or a test of the repository when your change
-rightly altered what it asserts. First run the failed tests on their own and see them fail;
-when a failed test is not in your workspace, say so in your notes and work from its output.
-Once they pass, run the other tests your fix concerns as well; do not run the whole checks
-script, which verification runs again after you finish. Do not delete, skip or weaken tests
-to make them pass.
+the failure that puts it on the code, and `checks`, the relevant part of the script's
+output, which starts with the tests that failed and what each failed with. The tests are not
+in your workspace and are not yours to change: fix the code with targeted edits so that it
+does what they rightly assert, working from their names and failure messages and from the
+contract. Build what you changed before you finish; do not run the whole checks script,
+which verification runs again after you finish.
 """
 
 ONBOARDING_CHECKS_PROMPT = """
 Write the repository's checks script as well: {script}, a POSIX shell script that a clean
-container (Python 3.12, Java 21 with Maven, Node.js with npm, network access, not root, no
-Docker) runs from the project root to check the whole repository as its CI would. It
-installs each part's dependencies, builds each part and runs its own unit tests with that
-part's tool, and exits with a non-zero status when any of it fails (start it with
+container (Python 3.12, Java 25 with Maven, Node.js with npm, pnpm and corepack, network
+access, not root, no Docker) runs from the project root to check the whole repository as its
+CI would. It installs each part's dependencies, builds each part and runs its own unit tests
+with that part's tool, and exits with a non-zero status when any of it fails (start it with
 `set -eu`). Base it on the repository's build files and any CI configuration; it must not
 run the contract tests in contract-tests/ or the component tests, need a running service,
 external services or secrets, or change tracked files. Keep any existing checks script and
-only correct it. Run it with shell before you finish and make sure it passes on the
-existing code; when an existing test fails on the existing code, leave it as it is and say
-so in a comment at the top of the script.
+only correct it.
+The repository's tests (its test directories and the test files beside the code) are left
+out of your workspace, so the test steps of the script cannot run here: do not try to run them or work around their
+absence, and do not install other toolchains to do so. Before you finish, run with shell
+only the script's steps that need no tests, installing each part's dependencies and
+building it, and make sure they succeed. Verification runs the whole script over the
+complete repository after you finish and sends you its failures.
 """.format(script=CHECKS_SCRIPT)
 
 
@@ -353,18 +332,20 @@ This is a repair run. /workspace/service already holds your previous Dockerfile 
 script, and the service passes the contract tests, but the checks script failed. The
 `repair` entry of the input holds `instructions`, an analysis of the failure, and `checks`,
 the relevant part of the script's output. The existing code is right and stays exactly as
-it is: correct only the checks script (or the Dockerfile and its .dockerignore), and run it
-again before you finish. When an existing test fails on the existing code, do not run it from
-the script; say so in a comment at the top of the script.
+it is: correct only the checks script (or the Dockerfile and its .dockerignore). The
+repository's tests are not in your workspace: work from the `checks` output, and before you
+finish run again only the script's steps that need no tests. When an existing test fails on
+the existing code, do not run it from the script; say so in a comment at the top of the
+script.
 """
 
 
-def unit_tests_prompt(inputs: dict) -> str:
-    """The repository's own tests and checks script, for an author working in its checkout;
-    an onboarding's author leaves the existing code, its tests included, as it is."""
+def checks_prompt(inputs: dict) -> str:
+    """The repository's checks script, for an author working in its checkout; an
+    onboarding's author writes it, as its own prompt says."""
     if not inputs.get('repository') or inputs.get('onboarding'):
         return ''
-    return MAINTENANCE_TESTS_PROMPT if inputs.get('maintenance') else UNIT_TESTS_PROMPT
+    return CHECKS_PROMPT
 
 
 def repair_prompt(inputs: dict) -> str:
@@ -425,7 +406,7 @@ async def main() -> None:
     language = json.loads(await run_sync(LANGUAGE.read_text))
     await run_agent(AgentProfile(
         root=ROOT, prompt=(base_prompt(inputs, language['instructions'])
-                           + unit_tests_prompt(inputs) + repair_prompt(inputs)
+                           + checks_prompt(inputs) + repair_prompt(inputs)
                            + (USER_ANSWERS_PROMPT if inputs.get(USER_ANSWERS_KEY) else '')),
         initial_messages=[context],
         max_turns_env='IMPLEMENTATION_MAX_TURNS',

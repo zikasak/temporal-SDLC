@@ -12,8 +12,8 @@ from dataclasses import dataclass, field
 from langchain_core.tools import BaseTool, tool
 
 from app.requirements.models import (
-    CATEGORY_PREFIXES, CHANGE_KINDS, PRIORITIES, TASK_KINDS, Requirement, TaskKind,
-    numbered_after,
+    CATEGORY_PREFIXES, CHANGE_KINDS, MAINTENANCE_CONCERNS, PRIORITIES, TASK_KINDS,
+    MaintenanceConcerns, Requirement, TaskKind, numbered_after,
 )
 
 logger = logging.getLogger(__name__)
@@ -36,6 +36,8 @@ class RequirementsContext:
     # defines them; none while the flow has no components, and every component is then
     # empty (null).
     components: tuple[str, ...] = ()
+    # What a maintenance task concerns, as the user said it.
+    concerns: MaintenanceConcerns | None = None
     # Writes the requirements to the task flow's layer of the requirements store, called
     # after every change; None outside a task flow.
     persist: Callable[["RequirementsContext"], Awaitable[None]] | None = None
@@ -119,6 +121,16 @@ class RequirementsContext:
         after = numbered_after(before, self._reserved())
         self.requirements = {item["id"]: item for item in after}
         return {old["id"]: new["id"] for old, new in zip(before, after) if old["id"] != new["id"]}
+
+    def set_concerns(self, concerns: str) -> None:
+        """Only a maintenance task records what it concerns, and only a known value."""
+        concerns = concerns.strip().lower()
+        if self.kind != "maintenance":
+            raise ValueError("only a maintenance task records what it concerns; record the "
+                             "kind first.")
+        if concerns not in MAINTENANCE_CONCERNS:
+            raise ValueError(f"concerns must be one of: {', '.join(MAINTENANCE_CONCERNS)}.")
+        self.concerns = concerns  # type: ignore[assignment]
 
     def as_list(self) -> list[Requirement]:
         def order(item: Requirement) -> tuple[int, int]:
@@ -215,6 +227,24 @@ def build(ctx: RequirementsContext) -> list[BaseTool]:
         return json.dumps(result)
 
     @tool
+    async def set_maintenance_concerns(concerns: str) -> str:
+        """Record what a maintenance task concerns. Ask the user with ask_user, and call
+        this only with their answer; never infer it from the task, even when it seems
+        obvious. The code and the repository's own tests are changed by separate authors
+        that never see each other's files, so the answer decides who works on the task.
+
+        concerns: code (the code, its CI, build or dependencies; the repository's own
+            tests change only where the code change breaks them), tests (only the
+            repository's own unit and integration tests; the code stays as it is), or both.
+        """
+        try:
+            ctx.set_concerns(concerns)
+        except ValueError as exc:
+            logger.warning("Maintenance concerns not recorded: %s", exc)
+            return f"Maintenance concerns not recorded: {exc}"
+        return json.dumps({"action": "recorded", "concerns": ctx.concerns})
+
+    @tool
     async def record_requirement(
         category: str, title: str, description: str, priority: str,
         rationale: str = "", id: str | None = None, component: str | None = None,
@@ -281,5 +311,5 @@ def build(ctx: RequirementsContext) -> list[BaseTool]:
         await ctx.changed()
         return json.dumps({"action": "kept", **requirement}, ensure_ascii=False)
 
-    return [set_task_kind, record_requirement, remove_requirement, list_requirements,
-            retire_requirement, keep_requirement]
+    return [set_task_kind, set_maintenance_concerns, record_requirement, remove_requirement,
+            list_requirements, retire_requirement, keep_requirement]

@@ -12,7 +12,7 @@ ROOT = Path('/workspace/review')
 # Present only when the contracts were too large to embed in input.json.
 CONTRACTS = Path('/workspace/contracts')
 FINDINGS = 'findings.json'
-TARGETS = {'implementation', 'tests', 'both'}
+TARGETS = {'implementation', 'tests', 'both', 'unit_tests'}
 # How many times a failed findings check, such as a reply that only says findings.json was
 # written, is sent back to the reviewer while it has turns left.
 COMPLETION_FEEDBACK = 2
@@ -21,8 +21,9 @@ COMPLETION_FEEDBACK = 2
 LANGUAGE = Path('/workspace/language.json')
 
 FINDINGS_FORMAT = """{"findings": [{"summary": "what is wrong and why it needs a correction",
-              "path": "service/... or tests/... the changed file, when it is about one",
-              "target": "implementation" or "tests" or "both",
+              "path": "service/..., tests/... or unit-tests/... the changed file, when it is
+                       about one",
+              "target": "implementation" or "tests" or "both" or "unit_tests",
               "reason": "briefly, why that worker",
               "repeats": the number of the earlier finding it reports again, only then}]}"""
 PROMPT = """You review the changes a delivery made to a {label} service and to its HTTP
@@ -263,13 +264,23 @@ changes add or correct.
 MAINTENANCE_PROMPT = """
 The task is maintenance: it changes the repository without changing the service's API or
 behaviour, such as its own unit and integration tests, the structure of its code, its CI or
-its build. One author made the whole change, those tests included, which are part of
-service/ and of the changes; there are no contract tests of the delivery's own, and tests/
-is absent. The repository's contract tests passed against the changed service as they did
-before it. Judge the changes by the brief: report what the brief asks for that is missing or
-wrong, a change of the service's behaviour or API, and an added or changed test that asserts
-nothing meaningful, is flaky, or was weakened or skipped to pass. Give every finding the
-target "implementation".
+its build. There are no contract tests of the delivery's own, and tests/ is absent; the
+repository's contract tests passed against the changed service as they did before it.
+Judge the changes by the brief: report what the brief asks for that is missing or wrong, a
+change of the service's behaviour or API, and an added or changed test that asserts nothing
+meaningful, is flaky, or was weakened or skipped to pass. Give a finding about the code the
+target "implementation" and one about the repository's own tests "unit_tests".
+"""
+
+UNIT_TESTS_PROMPT = """
+/workspace/review also contains, read-only for your purposes:
+- unit-tests/ the repository's own unit and integration tests after the delivery, which
+  their author changed, on the test side: it sees only those tests, the build
+  configuration and the signatures and documentation of the code, never its bodies, and
+  the implementation author never sees the tests
+Send a finding about them to "unit_tests": a test that asserts what the code must not do,
+asserts nothing meaningful, is flaky, or was weakened, skipped or deleted only to pass.
+"both" never includes them.
 """
 
 PARTS_PROMPT = """
@@ -382,13 +393,15 @@ def prompt(inputs: dict, label: str) -> str:
                 + (BROWSER_PROMPT if _browser(inputs) else '')
                 + (CRITERIA_TESTS_PROMPT if inputs.get('criteria_tests') else '')
                 + previous)
-    work = WORK_PROMPT.format(readonly='service/ or tests/', findings_format=FINDINGS_FORMAT)
+    work = WORK_PROMPT.format(readonly='service/, tests/ or unit-tests/',
+                              findings_format=FINDINGS_FORMAT)
     return (PROMPT.format(label=label, work=work)
             + part + settled
             + (STATIC_PROMPT if inputs.get('static_findings') else '')
             + (CHANGE_PROMPT if inputs.get('brief') else '')
             + (BUGFIX_PROMPT if inputs.get('regression') else '')
             + (MAINTENANCE_PROMPT if inputs.get('maintenance') else '')
+            + (UNIT_TESTS_PROMPT if 'unit-tests' in (inputs.get('changes') or {}) else '')
             + (PARTS_PROMPT if inputs.get('repository_parts') else '')
             + (ONBOARDING_PROMPT if inputs.get('onboarding') else '')
             + (COMPONENT_PROMPT if inputs.get('component_routes') else '')
@@ -415,7 +428,7 @@ def validate_completion(root: Path) -> None:
         if (not isinstance(item, dict) or item.get('target') not in TARGETS
                 or not str(item.get('summary') or '').strip()):
             raise RuntimeError('Every finding needs a summary and a target of '
-                               'implementation, tests or both')
+                               'implementation, tests, both or unit_tests')
         repeats = item.get('repeats')
         if repeats is not None and (not isinstance(repeats, int) or isinstance(repeats, bool)):
             raise RuntimeError('A finding\'s repeats must be the number of an earlier finding')

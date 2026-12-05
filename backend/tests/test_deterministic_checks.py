@@ -619,17 +619,17 @@ def test_a_published_symbol_routed_as_a_seam_has_its_collaborators_checked(tmp_p
 
 # -- A maintenance task's own tests ------------------------------------------------------
 
-def test_a_maintenance_review_reads_the_repository_tests_it_changed_without_a_suite(tmp_path):
+def test_a_maintenance_review_reads_the_unit_tests_their_author_changed_without_a_suite(
+        tmp_path):
     session = tmp_path / 'session'
     _write(session / CHECKOUT_DIR, {'app/main.py': 'X = 1\n',
                                     'tests/test_main.py': 'def test_x():\n    pass\n'})
-    # The author strengthened the test; no contract tests of the delivery's own exist.
-    _write(session / 'implementation/service', {
-        'app/main.py': 'X = 1\n',
+    # The unit tests' author strengthened the test, and the code is the repository's; no
+    # contract tests of the delivery's own exist.
+    _write(session / 'unit-tests/files', {
         'tests/test_main.py': 'from app.main import X\n\ndef test_x():\n    assert X == 1\n'})
     context = {'maintenance': True, 'contract_tests': False, 'requirements': []}
     workspace = tmp_path / 'workspace'
     workspace.mkdir()
     prepared = review.plan_review(PYTHON, session, context, workspace)
-    assert list(prepared.changes) == ['service']
-    assert prepared.changes['service'] == ['service/tests/test_main.py']
+    assert prepared.changes == {'unit-tests': ['unit-tests/tests/test_main.py']}

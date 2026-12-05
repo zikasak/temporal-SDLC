@@ -194,16 +194,14 @@ async def test_session_with_a_repository_is_implemented_inside_its_checkout(tmp_
     assert json.loads(sent.pop('input.json'))['repository'] == context['repository']
     # A checked-in build helper stays runnable for the agent and the image build.
     assert sent.pop('service/mvnw') == '#!/bin/sh' and executable['agent'] and executable['build']
-    # The repository's own code and its own unit tests, which the author maintains, with
-    # the generated contract replacing its sources and filling gaps only; never Git
-    # metadata or the contract tests.
+    # The repository's own code, with the generated contract replacing its sources and
+    # filling gaps only; never Git metadata, its own unit tests or the contract tests.
     # The stack is the registered language's, not the author's choice.
     assert json.loads(sent.pop('language.json')) == {
         'name': 'java', 'build_dirs': ['target', *OTHER_PARTS_BUILD_DIRS], 'instructions': get_language('java').implementation.instructions}
     sent.pop('llm-settings.json')
     assert sent == {'service/src/main/Api.java': 'generated contract',
                     'service/src/main/Orders.java': 'existing code',
-                    'service/src/test/OrdersTest.java': 'project tests',
                     'service/pom.xml': 'project pom', 'service/README.md': 'generated readme'}
     # The checkout itself changes only when verified sources are pushed.
     assert (checkout / 'src/main/Api.java').read_text() == 'outdated contract'
@@ -299,10 +297,8 @@ async def test_change_edits_the_checkout_without_generated_code(tmp_path, monkey
     assert json.loads(sent.pop('input.json'))['brief'] == brief
     del sent['language.json']
     sent.pop('llm-settings.json')
-    # The repository's service as it is, with its own unit tests; never the contract tests
-    # or the contract.
+    # The repository's service as it is; never a test of any kind, nor the contract.
     assert sent == {'service/src/main/Api.java': 'published contract code',
-                    'service/src/test/OrdersTest.java': 'project tests',
                     'service/Dockerfile': 'FROM scratch'}
 
 
@@ -320,6 +316,9 @@ async def test_every_project_of_the_checkout_is_the_authors_to_change(tmp_path, 
     for name, text in {'backend/requirements.txt': 'fastapi', 'backend/app/main.py': 'app',
                        'frontend/package.json': '{}', 'frontend/src/App.tsx': 'page',
                        'frontend/node_modules/react/package.json': '{}',
+                       # The repository's tests beside the code, outside test directories.
+                       'frontend/src/App.test.tsx': 'test', 'frontend/src/__mocks__/api.ts': 'mock',
+                       'backend/app/test_main.py': 'test',
                        'contract-tests/requirements.txt': 'pytest', 'Dockerfile': 'FROM scratch',
                        'README.md': 'project readme'}.items():
         (checkout / name).parent.mkdir(parents=True, exist_ok=True)
@@ -349,6 +348,10 @@ async def test_every_project_of_the_checkout_is_the_authors_to_change(tmp_path, 
     # contract tests never do.
     assert sent['service/frontend/src/App.tsx'] == 'page'
     assert not any('node_modules' in name or 'contract-tests' in name for name in sent)
+    # Nor do the repository's own tests, beside the code or not: they are the unit test
+    # author's.
+    assert not {'service/frontend/src/App.test.tsx', 'service/frontend/src/__mocks__/api.ts',
+                'service/backend/app/test_main.py'} & sent.keys()
     assert inputs.get('repository_parts') == ([
         {'path': 'backend', 'toolchain': 'Python'},
         {'path': 'frontend', 'toolchain': 'Node.js (npm)'}] if told else None)
@@ -606,7 +609,7 @@ async def test_a_seam_of_the_web_client_is_added_and_checked_against_that_parts_
             'sessionAttention is not exported by the code')}
 
 
-async def test_a_maintenance_author_is_told_to_keep_behaviour_and_may_change_the_tests(tmp_path):
+async def test_a_maintenance_author_is_told_to_keep_behaviour_and_never_sees_the_tests(tmp_path):
     session = tmp_path / 'session'
     for name, text in {'src/main/Api.java': 'code', 'Dockerfile': 'FROM scratch',
                        'src/test/OrdersTest.java': 'project tests'}.items():
@@ -615,34 +618,15 @@ async def test_a_maintenance_author_is_told_to_keep_behaviour_and_may_change_the
     api = empty_api()
     context = {'requirements': [], 'requirements_document': 'Orders.', 'api_design': api,
                'language': 'java', 'maintenance': True,
-               'brief': {'requirements': [], 'requirements_document': 'Audit the tests.'},
+               'brief': {'requirements': [], 'requirements_document': 'Refactor the orders.'},
                'repository': {'full_name': 'octocat/project', 'branch': 'main'}}
     # The flag survives the contracts being supplied as files rather than embedded.
     prepared = activities.prepare_inputs(get_language('java'), session, context, embed_chars=0)
     assert 'contract_files' in prepared.context and prepared.context['maintenance'] is True
-    prompt = agent.base_prompt(prepared.context, '') + agent.unit_tests_prompt(prepared.context)
+    prompt = agent.base_prompt(prepared.context, '') + agent.checks_prompt(prepared.context)
     assert prompt.startswith('Maintain the repository')
-    assert agent.CHANGE_PROMPT.splitlines()[0] not in prompt
-    assert agent.MAINTENANCE_TESTS_PROMPT in prompt and agent.UNIT_TESTS_PROMPT not in prompt
+    assert agent.CHANGE_PROMPT.splitlines()[0] not in prompt and agent.CHECKS_PROMPT in prompt
     workspace = tmp_path / 'workspace'
     prepared.populate(workspace)
-    assert (workspace / 'service/src/test/OrdersTest.java').read_text() == 'project tests'
-
-
-async def test_a_maintenance_repair_does_not_bring_back_unit_tests_its_author_removed(tmp_path):
-    session = tmp_path / 'session'
-    for name in ('src/main/Api.java', 'Dockerfile', 'src/test/OrdersTest.java'):
-        (session / 'repository' / name).parent.mkdir(parents=True, exist_ok=True)
-        (session / 'repository' / name).write_text('x')
-    # The published tree of the first run: the unit tests were removed, as asked.
-    for name in ('src/main/Api.java', 'Dockerfile'):
-        (session / 'implementation/service' / name).parent.mkdir(parents=True, exist_ok=True)
-        (session / 'implementation/service' / name).write_text('x')
-    context = {'requirements': [], 'language': 'java', 'maintenance': True,
-               'brief': {'requirements': [], 'requirements_document': 'Drop the tests.'},
-               'repository': {'full_name': 'octocat/project', 'branch': 'main'},
-               'repair': {'attempt': 1, 'instructions': 'Fix the build.'}}
-    workspace = tmp_path / 'workspace'
-    activities.prepare_inputs(get_language('java'), session, context).populate(workspace)
     assert (workspace / 'service/src/main/Api.java').is_file()
     assert not (workspace / 'service/src/test').exists()

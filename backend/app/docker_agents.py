@@ -44,7 +44,7 @@ container_logger = logging.getLogger('app.containers')
 # The *_MAX_TURNS budgets are read inside the container by each stage's AgentProfile.
 AGENT_SETTINGS = ('LOG_LEVEL', 'IMPLEMENTATION_MAX_TURNS',
                   'TEST_GENERATION_MAX_TURNS', 'REVIEW_MAX_TURNS', 'DIAGNOSIS_MAX_TURNS',
-                  'DOCUMENTATION_MAX_TURNS', 'ROUTING_MAX_TURNS')
+                  'DOCUMENTATION_MAX_TURNS', 'ROUTING_MAX_TURNS', 'UNIT_TESTS_MAX_TURNS')
 CONTAINER_LINE_CHARS = 4000
 # How long a container's remaining output may take to arrive once it was waited for.
 LOG_DRAIN_SECONDS = 2
@@ -208,7 +208,8 @@ _BACKEND = Path(__file__).resolve().parent.parent
 
 
 def default_agent_image(role: str, workspace_name: str) -> AgentImageBuild:
-    """The built-in agent image (Python 3.12, Java 21 and Maven), shared by the coding stages."""
+    """The built-in agent image (Python 3.12, Java 25 and Maven, Node.js with npm, pnpm and
+    corepack), shared by the coding stages."""
     return AgentImageBuild(
         context=_BACKEND, dockerfile=_BACKEND / 'app/agent_workflows/Dockerfile',
         build_args={'AGENT_ROLE': role, 'WORKSPACE_NAME': workspace_name},

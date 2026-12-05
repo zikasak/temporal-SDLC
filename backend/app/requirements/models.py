@@ -35,6 +35,19 @@ TASK_KINDS: dict[str, str] = {
                    "before the change",
     "docs": "a change to documentation only",
 }
+# What a maintenance task concerns, as the user says it in the interview: the code (a
+# refactoring, its CI, build or dependencies), the repository's own tests, or both. The
+# code is the implementation's author's, the tests the unit tests' author's.
+MaintenanceConcerns = Literal["code", "tests", "both"]
+MAINTENANCE_CONCERNS: dict[str, str] = {
+    "code": ("the code, its CI, build or dependencies; the repository's own tests change "
+             "only where the code change breaks them"),
+    "tests": "only the repository's own unit and integration tests",
+    "both": "the code and the repository's own tests",
+}
+CONCERNS_PROBLEM = ("A maintenance task has to say whether it concerns the code, the "
+                    "repository's own tests or both; record it in the interview before "
+                    "finalizing.")
 # Kinds that change the service a repository was published with: their requirements
 # join its contract, and may end requirements of it.
 CHANGE_KINDS = ("api_change", "bugfix")
@@ -65,6 +78,8 @@ class RequirementsState:
     requirements: list[Requirement] = field(default_factory=list)
     # Unset until the user has said what kind of task this is.
     kind: TaskKind | None = None
+    # What a maintenance task concerns; unset until the user has said it.
+    concerns: MaintenanceConcerns | None = None
     # Requirements of the repository's contract that a change to its service ends: they
     # leave the contract when the change is published.
     retired: list[Requirement] = field(default_factory=list)

@@ -29,7 +29,8 @@ lock).
    task flow starts its pending `DeliveryWorkflow` with `TaskSpec.onboarding`. No code is generated. The implementation agent writes only the
    root `Dockerfile` and `.dockerignore` and the repository's checks script
    `.sdlc/checks.sh` (see [the repository's checks](service-implementation.md#the-repositorys-checks)),
-   and the host keeps the existing code as it was.
+   and the host keeps the existing code as it was. It never sees a test of the repository,
+   so it runs only the script's steps that need none.
    The test agent writes a new contract-test suite. Verification with the checks script,
    repair rounds (while they make progress, at most 12), code review rounds (at most 5), the push to `onboarding/<branch>-<short id>` and the
    pull request work as for any delivery, and so do mentions on the pull request. The

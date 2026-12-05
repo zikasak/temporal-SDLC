@@ -150,9 +150,14 @@ KIND_INTERVIEWS: dict[str, str] = {
         "service's API and behaviour stay exactly as they are, so record no requirement "
         "about new behaviour; when the user wants behaviour to change, say that the task "
         "is a bugfix or an API change instead. Record the brief as technical "
-        "requirements. Each turn, ask one to three focused questions about the missing "
-        "parts. Once the brief is clear, tell the user they can press "
-        "\"Generate document\"."
+        "requirements. Ask the user, with ask_user, whether the task concerns the code "
+        "(a refactoring, its CI, build or dependencies), only the repository's own unit "
+        "and integration tests, or both, and record the answer with "
+        "set_maintenance_concerns; never infer it. The code and the tests are changed by "
+        "separate authors who never see each other's files, so the answer decides who "
+        "works on the task. Each turn, ask one to three focused questions about the "
+        "missing parts. Once the brief is clear and its concerns are recorded, tell the "
+        "user they can press \"Generate document\"."
     ),
     "docs": (
         " Keep the interview to a short brief: which documentation should change, what "
@@ -232,10 +237,11 @@ def interview_messages(
     messages: list[ConversationMessage], requirements: list[Requirement],
     kind: TaskKind | None, extra_guidance: str = "",
     published: list[Requirement] | None = None, retired: list[Requirement] | None = None,
-    components: tuple[str, ...] = (),
+    components: tuple[str, ...] = (), concerns: str | None = None,
 ) -> list[BaseMessage]:
     """`published` are the requirements of the service a change starts from;
-    `components` the architecture components a requirement can be grouped under."""
+    `components` the architecture components a requirement can be grouped under;
+    `concerns` what a maintenance task concerns, once the user said it."""
     guidance = (INTERVIEWER_GUIDANCE + QUESTIONS_GUIDANCE + kind_guidance(kind) + extra_guidance
                 + service_guidance(published or []) + components_guidance(components)
                 + CURRENT_STATE_GUIDANCE)
@@ -243,6 +249,9 @@ def interview_messages(
     if published:
         state += ("\nRetired by this change so far: "
                   + json.dumps([item["id"] for item in retired or []]))
+    if kind == "maintenance":
+        state += ("\nWhat the maintenance concerns: "
+                  + (concerns or "not recorded yet; ask the user"))
     return with_current_state([SystemMessage(content=guidance), *_conversation(messages)], state)
 
 

@@ -229,6 +229,7 @@ class CiWatch(FlowBase):
         progress.implementation_error = None
         progress.tests_error = None
         progress.component_tests_error = None
+        progress.unit_tests_error = None
         progress.verification_status = 'repairing'
         self.state.ci_fixes = round_
         self.state.ci_fix = {'commit': commit, 'round': round_}
@@ -247,7 +248,8 @@ class CiWatch(FlowBase):
         if self._pushed and self.progress.publication_status == 'completed':
             return
         error = (self.progress.documentation_error or self.progress.implementation_error
-                 or self.progress.tests_error or self.progress.component_tests_error
+                 or self.progress.tests_error or self.progress.unit_tests_error
+                 or self.progress.component_tests_error
                  or self.progress.baseline_error
                  or self.progress.verification_error or self.progress.review_error
                  or self.progress.publication_error

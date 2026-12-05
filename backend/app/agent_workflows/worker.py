@@ -17,7 +17,7 @@ from app import docker_agents
 from app.config import (
     COMPONENT_TEST_GENERATION_TASK_QUEUE, DIAGNOSIS_TASK_QUEUE, DOCUMENTATION_TASK_QUEUE, IMPLEMENTATION_TASK_QUEUE,
     REVIEW_CONCURRENCY, REVIEW_TASK_QUEUE, ROUTING_TASK_QUEUE, TEMPORAL_ADDRESS, TEST_GENERATION_TASK_QUEUE,
-    VERIFICATION_TASK_QUEUE,
+    UNIT_TEST_GENERATION_TASK_QUEUE, VERIFICATION_TASK_QUEUE,
 )
 from app.agent_workflows.interruption import InterruptionInterceptor
 from app.diagnosis.activities import diagnose_failure
@@ -36,6 +36,8 @@ from app.temporal.lifecycle import run_worker
 from app.test_generation.activities import generate_service_tests
 from app.test_generation.components import generate_component_tests
 from app.test_generation.workflows import ComponentTestGenerationWorkflow, TestGenerationWorkflow
+from app.unit_tests.activities import write_unit_tests
+from app.unit_tests.workflows import UnitTestsWorkflow
 from app.verification.activities import (
     build_baseline, build_component_runner, build_repository_tests, run_component_suite,
     snapshot_repository_tests, verify_documentation, verify_service,
@@ -54,6 +56,9 @@ STAGES = (
     # A queue of its own, so that a change's two authors write their suites side by side.
     ('Component test generation', COMPONENT_TEST_GENERATION_TASK_QUEUE,
      ComponentTestGenerationWorkflow, [generate_component_tests]),
+    # The repository's own unit tests, on the test side beside the contract tests.
+    ('Unit test generation', UNIT_TEST_GENERATION_TASK_QUEUE, UnitTestsWorkflow,
+     [write_unit_tests]),
     ('Verification', VERIFICATION_TASK_QUEUE, VerificationWorkflow,
      [verify_service, build_baseline, snapshot_repository_tests, build_repository_tests,
       verify_documentation, build_component_runner, run_component_suite,

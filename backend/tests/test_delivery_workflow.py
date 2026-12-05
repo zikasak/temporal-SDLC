@@ -68,6 +68,8 @@ class FakeActivities(FakeStages):
         self.has_contract = True
         # The kind the user names in the interview.
         self.kind = "bugfix"
+        # What a maintenance task concerns, as its user said it.
+        self.concerns = "code"
         # Requirements of the repository's contract the interview ends.
         self.retired: list[dict[str, Any]] = []
         # A second acceptance criterion of the brief, by its ID, if any.
@@ -78,13 +80,15 @@ class FakeActivities(FakeStages):
     @activity.defn(name="requirements_turn")
     async def requirements_turn(
         self, messages: list[dict[str, Any]], requirements: list[dict[str, Any]],
-        kind: str | None, retired: list[dict[str, Any]],
+        kind: str | None, retired: list[dict[str, Any]], concerns: str | None = None,
     ) -> dict[str, Any]:
         self.turns += 1
         second = [{"id": self.second_requirement, "category": "functional",
                    "title": "Closed rooms stay closed", "description": "D", "priority": "must"}
                   ] if self.second_requirement else []
-        return {"reply": "Recorded.", "kind": self.kind, "retired": self.retired, "requirements": [{
+        return {"reply": "Recorded.", "kind": self.kind, "retired": self.retired,
+                "concerns": self.concerns if self.kind == "maintenance" else None,
+                "requirements": [{
             "id": "FR-1", "category": "functional", "title": messages[-1]["content"],
             "description": "D", "priority": "must",
         }, *second]}
@@ -247,6 +251,42 @@ async def test_failing_checks_are_repaired_from_their_analysis_before_the_push(
     assert not worker.diagnosed
     assert state.checks['status'] == 'passed' and state.verification_error is None
     assert state.publication_status == 'completed' and worker.published
+    # Either author may have been the one to fix it.
+    assert worker.analysed_authors == [['implementation', 'unit_tests']]
+
+
+async def test_checks_failing_on_a_test_the_change_rightly_altered_go_to_the_unit_tests_author(
+        env, worker, repository_selection):
+    worker.checks_results = ['failed', 'passed']
+    worker.analysis_targets = ['unit_tests']
+    state = await delivered(env, await deliver(env, repository_selection))
+    # The test side corrects the repository's own tests, from the analysis and the output
+    # alone; the code's author is not run again.
+    [(target, repair)] = worker.repairs
+    assert target == 'unit_tests'
+    assert repair['checks'] == 'E   AttributeError: module has no attribute TASK_QUEUE'
+    assert repair['instructions'].startswith('Stop patching TASK_QUEUE in tests/test_x.py.')
+    assert worker.stages.count('implementation') == 1
+    assert [item['target'] for item in state.repairs] == ['unit_tests']
+    assert state.unit_tests['changed'] and state.unit_tests_error is None
+    assert state.checks['status'] == 'passed' and state.publication_status == 'completed'
+
+
+async def test_a_failed_unit_tests_author_is_retried_and_the_checks_run_again(
+        env, worker, repository_selection):
+    worker.checks_results = ['failed']
+    worker.analysis_targets = ['unit_tests']
+    worker.fail_unit_tests = True
+    handle, state = await maintained(env, worker, repository_selection)
+    assert state.unit_tests_error and state.publication_status == 'skipped'
+    # A task about the code changes no code when retried for its unit tests.
+    worker.fail_unit_tests = False
+    worker.checks_results = ['passed']
+    await requirements_service.retry_generation(handle.id, 'unit_tests')
+    state = await delivered(env, handle.id)
+    assert worker.stages == ['implementation', 'unit-tests']
+    assert state.unit_tests_error is None and state.checks['status'] == 'passed'
+    assert state.publication_status == 'completed'
 
 
 async def test_the_review_runs_beside_the_checks_and_failed_checks_discard_it(
@@ -1656,7 +1696,7 @@ async def test_maintenance_keeps_the_repository_green_without_tests_of_its_own(
     # The author is told the task keeps the service's behaviour; so is the review, which
     # has no contract tests of the delivery's own to read.
     brief = {"requirements": (await handle.query(RequirementsWorkflow.get_state)).requirements,
-             "requirements_document": "# Brief", "retired": []}
+             "requirements_document": "# Brief", "retired": [], "concerns": "code"}
     assert state.implementation["context"] == {
         "requirements": CONTRACT["requirements"], "api_design": API, "language": "java",
         "requirements_document": CONTRACT["requirements_document"], "brief": brief,
@@ -1670,6 +1710,56 @@ async def test_maintenance_keeps_the_repository_green_without_tests_of_its_own(
     assert worker.contract["requirements"] == PUBLISHED
     assert state.publication_status == 'completed' and worker.published_kind == "maintenance"
     assert worker.published == [(handle.id, repository_selection["full_name"])]
+
+
+async def test_maintenance_of_the_tests_alone_runs_only_their_author_and_the_checks(
+        env, worker, repository_selection):
+    worker.concerns = 'tests'
+    # The checks fail on a test the author wrote: the analysis is told only that author
+    # may fix it, and whatever it says, the code is never sent back.
+    worker.checks_results = ['failed', 'passed']
+    worker.analysis_targets = ['implementation']
+    handle, state = await maintained(env, worker, repository_selection)
+    assert worker.stages == ['unit-tests', 'unit-tests']
+    assert worker.unit_test_contexts[0]['brief']['concerns'] == 'tests'
+    assert 'repair' not in worker.unit_test_contexts[0]
+    assert worker.analysed_authors == [['unit_tests']]
+    assert [side for side, _ in worker.repairs] == ['unit_tests']
+    assert [item['target'] for item in state.repairs] == ['unit_tests']
+    # The code is the repository's: its contract tests are not run again.
+    assert worker.existing_runs == [] and state.verification is None
+    assert state.checks['status'] == 'passed' and state.verification_error is None
+    assert state.implementation is None and state.unit_tests['changed']
+    assert state.publication_status == 'completed' and worker.published_kind == 'maintenance'
+
+
+async def test_maintenance_of_the_code_and_the_tests_runs_both_authors_in_turn(
+        env, worker, repository_selection):
+    worker.concerns = 'both'
+    worker.checks_results = ['passed']
+    handle, state = await maintained(env, worker, repository_selection)
+    # The unit tests' author goes second, with stubs of the code as its author changed it.
+    assert worker.stages == ['implementation', 'unit-tests']
+    assert worker.existing_runs == [(SNAPSHOT_DIR, [])]
+    assert state.verification['status'] == 'passed'
+    assert state.publication_status == 'completed'
+
+
+async def test_a_retried_code_stage_of_maintenance_goes_on_with_its_unit_tests(
+        env, worker, repository_selection):
+    worker.concerns = 'both'
+    worker.checks_results = ['passed']
+    worker.fail_implementation = True
+    handle, state = await maintained(env, worker, repository_selection)
+    # The code stage failed: the unit tests, written from its stubs, were never started.
+    assert worker.stages == ['implementation']
+    assert state.implementation_error and state.publication_status == 'skipped'
+    worker.fail_implementation = False
+    await requirements_service.retry_generation(handle.id, 'server')
+    state = await delivered(env, handle.id)
+    assert worker.stages == ['implementation', 'implementation', 'unit-tests']
+    assert state.verification['status'] == 'passed'
+    assert state.publication_status == 'completed'
 
 
 async def test_maintenance_that_breaks_the_repository_contract_tests_goes_back_to_its_author(
@@ -1689,16 +1779,25 @@ async def test_maintenance_that_breaks_the_repository_contract_tests_goes_back_t
     assert state.publication_status == 'completed'
 
 
-async def test_maintenance_review_findings_go_to_its_one_author(env, worker, repository_selection):
+async def test_maintenance_review_findings_go_to_the_author_of_what_they_are_about(
+        env, worker, repository_selection):
+    worker.concerns = 'both'
     worker.checks_results = ['passed']
-    worker.review_findings = [[{'summary': 'The added test asserts nothing.',
-                                'path': 'service/tests/test_rooms.py', 'target': 'tests',
-                                'reason': 'A weak test.'}], []]
+    worker.review_findings = [[
+        {'summary': 'The added test asserts nothing.', 'path': 'unit-tests/tests/test_rooms.py',
+         'target': 'unit_tests', 'reason': 'A weak test.'},
+        # No contract tests of the delivery's own: a finding for them is the code's.
+        {'summary': 'The refactoring leaks a handle.', 'path': 'service/app/rooms.py',
+         'target': 'tests', 'reason': 'A leak.'}], []]
     handle, state = await maintained(env, worker, repository_selection)
-    assert [side for side, _ in worker.repairs] == ['implementation']
-    assert worker.repairs[0][1]['review']['findings'][0]['summary'] == (
-        'The added test asserts nothing.')
-    assert state.reviews[0]['findings'][0]['target'] == 'implementation'
+    assert sorted(side for side, _ in worker.repairs) == ['implementation', 'unit_tests']
+    by_side = dict(worker.repairs)
+    assert [item['summary'] for item in by_side['unit_tests']['review']['findings']] == [
+        'The added test asserts nothing.']
+    assert [item['summary'] for item in by_side['implementation']['review']['findings']] == [
+        'The refactoring leaks a handle.']
+    assert [item['target'] for item in state.reviews[0]['findings']] == [
+        'unit_tests', 'implementation']
     assert 'tests' not in worker.stages
     assert state.publication_status == 'completed'
 

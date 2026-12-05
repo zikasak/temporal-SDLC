@@ -1,5 +1,6 @@
 """Implementation policies; shared host machinery builds and publishes the service."""
 import dataclasses
+import fnmatch
 import json
 import re
 import tempfile
@@ -32,6 +33,12 @@ from app.routing.parts import check_parts, read_routed_parts
 
 
 EXCLUDED = {'.git', '.openapi-generator', '__pycache__', '.agent-output'}
+# The repository's own tests outside its test directories, in any part whatever the
+# service's language: test files beside the code, as JavaScript, TypeScript, Python, Go and
+# Ruby projects keep them, and the directories of tests, mocks and snapshots beside it.
+TEST_FILE_PATTERNS = ('*.test.*', '*.spec.*', 'test_*.py', '*_test.py', 'conftest.py',
+                      '*_test.go', '*_spec.rb')
+TEST_SUPPORT_DIRS = {'__tests__', '__mocks__', '__snapshots__'}
 # Where the code with the seam a change adds before it reproduces anything is published,
 # in the session's artifacts: what its baseline runs against and its fix starts from.
 SEAM_DIR = 'seam'
@@ -43,36 +50,29 @@ def is_service_file(language: Language, relative: Path, unit_tests: bool = False
     """Source files only: never build metadata, agent logs or the repository's contract
     tests, published contracts (of every part, under contracts/), component tests, the
     service's at the root and each other part's inside it, and each part's browser tests.
-    The project's own unit tests (in the language's test directories) only with
-    `unit_tests`."""
+    The project's own unit tests (in the language's test directories, and test files
+    beside the code) only with `unit_tests`: the implementation's author never sees them,
+    the unit tests' author does."""
     excluded = (EXCLUDED | set(language.build_dirs)
-                | (set() if unit_tests else set(language.implementation.test_dirs)))
+                | (set() if unit_tests
+                   else set(language.implementation.test_dirs) | TEST_SUPPORT_DIRS))
     return (relative.parts[0] not in (TESTS_DIR, CONTRACTS_DIR)
             and COMPONENT_TESTS_DIR not in relative.parts
             and BROWSER_TESTS_DIR not in relative.parts
-            and not any(part.lower() in excluded for part in relative.parts))
+            and not any(part.lower() in excluded for part in relative.parts)
+            and (unit_tests or not is_test_file_name(relative.name)))
+
+
+def is_test_file_name(name: str) -> bool:
+    """Whether a file's name makes it a test beside the code, such as `client.test.ts`."""
+    lowered = name.lower()
+    return any(fnmatch.fnmatchcase(lowered, pattern) for pattern in TEST_FILE_PATTERNS)
 
 
 def is_unit_test_file(language: Language, relative: Path) -> bool:
     """A file of the project's own unit tests: one is_service_file shows only with them."""
     return (is_service_file(language, relative, unit_tests=True)
             and not is_service_file(language, relative))
-
-
-def has_unit_tests(language: Language, tree: Path) -> bool:
-    """Whether a service tree carries the project's unit tests: a tree published before
-    authors maintained them carries none, and must not remove the repository's."""
-    if not tree.is_dir():
-        return False
-    return any(item.is_file() and not item.is_symlink()
-               and is_unit_test_file(language, item.relative_to(tree))
-               for item in tree.rglob('*'))
-
-
-def published_files(language: Language, service: Path):
-    """The filter of the repository files that the published `service` tree replaces:
-    with the unit tests when it carries them."""
-    return partial(is_service_file, language, unit_tests=has_unit_tests(language, service))
 
 
 def takes_generated_code(language: Language, checkout: Path) -> bool:
@@ -91,17 +91,10 @@ def checkout_parts(language: Language, checkout: Path) -> list[dict[str, Any]]:
     return parts if len(parts) > 1 else []
 
 
-def copy_service(language: Language, source: Path, target: Path,
-                 unit_tests: bool = False) -> None:
-    """Copy regular source files only: never symlinks, build metadata or agent logs, and the
-    project's own unit tests only with `unit_tests`."""
-    copy_regular_files(source, target,
-                       include=partial(is_service_file, language, unit_tests=unit_tests))
-
-
-def copy_project(language: Language, source: Path, target: Path) -> None:
-    """An implementation author's output: its sources with the unit tests it maintains."""
-    copy_service(language, source, target, unit_tests=True)
+def copy_service(language: Language, source: Path, target: Path) -> None:
+    """Copy regular source files only: never symlinks, build metadata, agent logs or any
+    test."""
+    copy_regular_files(source, target, include=partial(is_service_file, language))
 
 
 def prepare_inputs(language: Language, session_dir: Path, context: dict[str, Any], *,
@@ -145,14 +138,10 @@ def prepare_inputs(language: Language, session_dir: Path, context: dict[str, Any
     stubs = (_routed_contracts(language, session_dir) if context.get('component_routes')
              else [])
 
-    # An author in a checkout maintains the repository's own unit tests with the code; an
-    # onboarding's author leaves the existing code, tests included, as it is.
-    unit_tests = bool(checkout) and not context.get('onboarding')
-
     def populate(workspace: Path) -> None:
         project = workspace / 'service'
         if checkout and not repair and not change:
-            copy_service(language, checkout, project, unit_tests=unit_tests)
+            copy_service(language, checkout, project)
             if generated:
                 # Generated sources are the contract and replace the repository's; any
                 # other generated file only fills a gap, so an existing build file is kept.
@@ -161,15 +150,7 @@ def prepare_inputs(language: Language, session_dir: Path, context: dict[str, Any
                     and (relative.parts[0] in contract_paths
                          or not (project / relative).exists())))
         else:
-            copy_service(language, source, project, unit_tests=unit_tests)
-            if (unit_tests and checkout and source != checkout
-                    and not context.get('maintenance')
-                    and not has_unit_tests(language, source)):
-                # A tree published before its authors maintained the unit tests: they
-                # are the repository's, as the checkout holds them. A maintenance task's
-                # author always maintained them, and may have removed them all.
-                copy_regular_files(checkout, project, include=partial(
-                    is_unit_test_file, language))
+            copy_service(language, source, project)
         write_language(workspace, language,
                        instructions=language.implementation.instructions)
         if files:
@@ -209,18 +190,19 @@ def stage(language: Language, artifact_subdir: str = 'implementation') -> StageS
         image_build=dataclasses.replace(default_agent_image('implementation', 'service'),
                                         dockerfile=language.agent_dockerfile),
         prepare_inputs=partial(prepare_inputs, language),
-        sanitize_output=partial(copy_project, language), validate_output=validate_output,
+        sanitize_output=partial(copy_service, language), validate_output=validate_output,
         work=partial(_work_target, language, artifact_subdir),
     )
 
 
 def _work_target(language: Language, artifact_subdir: str,
                  context: dict[str, Any]) -> WorkTarget | None:
-    """The implementation's place in the repository: the whole checkout, as published."""
+    """The implementation's place in the repository: the whole checkout but its tests, as
+    published."""
     if not context.get('repository'):
         return None
     return WorkTarget(stage=artifact_subdir.replace('/', '-'),
-                      include=partial(is_service_file, language, unit_tests=True))
+                      include=partial(is_service_file, language))
 
 
 # What an onboarding's author writes of its own: the root Dockerfile, its ignore file and

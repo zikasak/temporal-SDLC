@@ -29,6 +29,8 @@
 !app/implementation/agent.py
 !app/test_generation/
 !app/test_generation/agent.py
+!app/unit_tests/
+!app/unit_tests/agent.py
 !app/documentation/
 !app/documentation/agent.py
 !app/diagnosis/

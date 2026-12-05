@@ -195,6 +195,7 @@ class MentionRounds(FlowBase):
             progress.implementation_error = None
             progress.tests_error = None
             progress.component_tests_error = None
+            progress.unit_tests_error = None
             progress.verification_status = 'repairing'
             self.state.waiting = False
             self.state.retry_stage = None
@@ -391,6 +392,7 @@ class MentionRounds(FlowBase):
             return
         error = (fix_error or self.progress.documentation_error
                  or self.progress.implementation_error or self.progress.tests_error
+                 or self.progress.unit_tests_error
                  or self.progress.baseline_error or self.progress.verification_error
                  or self.progress.review_error or self.progress.publication_error
                  or 'The fix round did not pass verification, so nothing was pushed.')

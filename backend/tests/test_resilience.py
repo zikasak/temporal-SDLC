@@ -28,11 +28,12 @@ from app.delivery.causes import failure_cause, with_cause
 from app.delivery.rounds import decide, outcome
 from app.github import work_refs
 from app.github.checkout import CHECKOUT_DIR, MANIFEST
-from app.implementation.activities import has_unit_tests, is_service_file, published_files
+from app.implementation.activities import is_service_file, is_unit_test_file
 from app.languages import get_language
 from app.llm import limits
 from app.verification.checks import (
-    checks_excerpt, failure_excerpt, failure_outcome, failure_signature, fallback_analysis,
+    assemble_repository, checks_excerpt, failure_excerpt, failure_outcome, failure_signature,
+    fallback_analysis,
     parse_analysis,
 )
 
@@ -485,24 +486,39 @@ async def test_lost_snapshot_is_taken_again_from_the_base_commit(session, tmp_pa
     assert (base / 'contract-tests/test_api.py').read_text() == 'def test_api(): pass\n'
 
 
-# The implementation author's unit tests.
+# The repository's own unit tests, apart from the code.
 
-def test_unit_tests_are_published_only_from_a_tree_that_carries_them(tmp_path):
+def test_unit_tests_and_the_code_are_told_apart_in_every_part():
     python = get_language('python')
-    assert not is_service_file(python, Path('backend/tests/test_x.py'))
-    assert is_service_file(python, Path('backend/tests/test_x.py'), unit_tests=True)
-    assert not is_service_file(python, Path('contract-tests/tests/test_x.py'), unit_tests=True)
-    assert not is_service_file(python, Path('component-tests/test_x.py'), unit_tests=True)
-    tree = tmp_path / 'service'
-    (tree / 'backend').mkdir(parents=True)
-    (tree / 'backend/app.py').write_text('')
-    # A tree published before authors maintained unit tests never removes them.
-    assert not has_unit_tests(python, tree)
-    assert not published_files(python, tree)(Path('backend/tests/test_x.py'))
-    (tree / 'backend/tests').mkdir()
-    (tree / 'backend/tests/test_x.py').write_text('')
-    assert has_unit_tests(python, tree)
-    assert published_files(python, tree)(Path('backend/tests/test_x.py'))
+    for path in ('backend/tests/test_x.py', 'backend/app/test_main.py',
+                 'frontend/src/App.test.tsx', 'frontend/src/__mocks__/api.ts',
+                 'frontend/app/test/setup.ts', 'src/test/java/OrdersTest.java'):
+        assert is_unit_test_file(python, Path(path)) and not is_service_file(python, Path(path))
+    for path in ('backend/app/main.py', 'frontend/src/App.tsx', 'openapi/spec.openapi.json'):
+        assert is_service_file(python, Path(path)) and not is_unit_test_file(python, Path(path))
+    # Never the contract or component tests, which other authors own.
+    for path in ('contract-tests/tests/test_x.py', 'component-tests/test_x.py'):
+        assert not is_unit_test_file(python, Path(path))
+
+
+def test_checks_run_on_the_code_and_the_unit_tests_each_from_its_own_author(tmp_path):
+    python = get_language('python')
+    session_dir = tmp_path / 'session'
+    for name, text in {'repository/app/main.py': 'old code', 'repository/app/old.py': 'old',
+                       'repository/tests/test_main.py': 'old test',
+                       'repository/tests/test_gone.py': 'removed test',
+                       'implementation/service/app/main.py': 'new code',
+                       'implementation/service/tests/test_main.py': "the code's own test",
+                       'unit-tests/files/tests/test_main.py': 'new test',
+                       'unit-tests/files/app/main.py': 'not a source of the tests'}.items():
+        (session_dir / name).parent.mkdir(parents=True, exist_ok=True)
+        (session_dir / name).write_text(text)
+    target = tmp_path / 'assembled'
+    assemble_repository(python, session_dir, target)
+    assert (target / 'app/main.py').read_text() == 'new code'
+    assert not (target / 'app/old.py').exists()
+    assert (target / 'tests/test_main.py').read_text() == 'new test'
+    assert not (target / 'tests/test_gone.py').exists()
 
 
 # The repository's checks.
@@ -659,8 +675,13 @@ def test_failure_excerpt_reads_other_toolchains():
 def test_analysis_is_parsed_or_falls_back_to_what_the_output_says():
     assert parse_analysis('```json\n{"summary": "s", "files": ["a.py"], '
                           '"instructions": "Fix a.py"}\n```') == {
-        'cause': 'code', 'summary': 's', 'files': ['a.py'], 'instructions': 'Fix a.py',
-        'analysed': True}
+        'cause': 'code', 'target': 'implementation', 'summary': 's', 'files': ['a.py'],
+        'instructions': 'Fix a.py', 'analysed': True}
+    # The author the fix is for: the code's, unless the analysis puts it on the tests.
+    assert parse_analysis('{"target": "unit_tests", "instructions": "x"}')['target'] == (
+        'unit_tests')
+    assert parse_analysis('{"target": "tests", "instructions": "x"}')['target'] == (
+        'implementation')
     assert parse_analysis('{"cause": "environment", "summary": "git is not installed", '
                           '"instructions": "None"}')['cause'] == 'environment'
     assert parse_analysis('{"cause": "weather", "instructions": "x"}')['cause'] == 'code'

@@ -2,8 +2,10 @@
 from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, TypedDict
 
-ReviewTarget = Literal['implementation', 'tests', 'both']
-REVIEW_TARGETS = ('implementation', 'tests', 'both')
+# Who corrects a finding: the implementation's author, the contract (and component) tests'
+# authors, both of them, or the author of the repository's own unit tests.
+ReviewTarget = Literal['implementation', 'tests', 'both', 'unit_tests']
+REVIEW_TARGETS = ('implementation', 'tests', 'both', 'unit_tests')
 # Each run of review rounds, including one started by the user's instructions, reviews
 # the delivery at most this often; test repair rounds have a limit of their own.
 MAX_REVIEW_ROUNDS = 5
@@ -92,9 +94,10 @@ def correctable(finding: ReviewFinding) -> bool:
 
 
 def for_worker(findings: list[ReviewFinding], worker: str) -> list[ReviewFinding]:
-    """The findings one worker has to correct."""
-    return [item for item in findings
-            if item['target'] in (worker, 'both') and correctable(item)]
+    """The findings one worker has to correct; `both` means the implementation and the
+    contract tests, never the repository's own unit tests."""
+    targets = (worker,) if worker == 'unit_tests' else (worker, 'both')
+    return [item for item in findings if item['target'] in targets and correctable(item)]
 
 
 def for_suite(findings: list[ReviewFinding], suite: str) -> list[ReviewFinding]:

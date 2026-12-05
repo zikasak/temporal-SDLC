@@ -23,7 +23,8 @@ with workflow.unsafe.imports_passed_through():
     from app.verification.checks import fallback_analysis
     from app.config import DIAGNOSIS_TASK_QUEUE, VERIFICATION_TASK_QUEUE
     from app.delivery.models import (
-        judge_kept, kept_tests, restorable_tests, touched_tests, unproven_green,
+        judge_kept, kept_tests, maintenance_concerns, restorable_tests, touched_tests,
+        unproven_green,
     )
     from app.diagnosis.models import RepairRound, repair_request
     from app.github.checkout import SNAPSHOT_DIR
@@ -68,7 +69,7 @@ class Verification(FlowBase):
         # The first review round, of a run told no findings, may start beside the checks.
         self._review_next = (None, [])
         if self.spec.kind == 'maintenance':
-            if self.progress.implementation and not self.progress.implementation_error:
+            if self._maintained():
                 await self._verify_and_repair()
                 if (self._maintained_green() and not self._checks_failed()
                         and not self._maintenance_proved()):
@@ -109,6 +110,25 @@ class Verification(FlowBase):
         else:
             self.progress.verification_status = 'skipped'
 
+    def _maintained(self) -> bool:
+        """Whether the authors of a maintenance task, as it concerns the code, the tests or
+        both, made their change."""
+        concerns = maintenance_concerns(self.spec)
+        code = bool(self.progress.implementation and not self.progress.implementation_error)
+        tests = bool(self.progress.unit_tests and not self.progress.unit_tests_error)
+        return {'code': code, 'tests': tests, 'both': code and tests}.get(concerns or '', False)
+
+    def _checks_authors(self) -> list[str]:
+        """Who may fix a failure of the repository's checks: the code's author and the
+        unit tests' author, each as far as the task lets it change anything. An
+        onboarding changes no test of the repository, and a maintenance task about the
+        tests no code."""
+        if self.spec.onboarding:
+            return ['implementation']
+        if maintenance_concerns(self.spec) == 'tests':
+            return ['unit_tests']
+        return ['implementation', 'unit_tests']
+
     def _passed(self) -> bool:
         """Whether verification showed the implementation and the tests passing against
         each other, with everything a change needs proved."""
@@ -123,6 +143,7 @@ class Verification(FlowBase):
                     and not self.progress.verification_error
                     and not self.progress.implementation_error
                     and not self.progress.tests_error
+                    and not self.progress.unit_tests_error
                     and not self._checks_failed()
                     and (self.spec.kind != 'bugfix'
                          or self.progress.baseline_status == 'reproduced'))
@@ -140,6 +161,7 @@ class Verification(FlowBase):
                     and not self.progress.implementation_error
                     and not self.progress.tests_error
                     and not self.progress.component_tests_error
+                    and not self.progress.unit_tests_error
                     and not self._checks_failed()
                     and self.progress.baseline_status == 'reproduced')
 
@@ -294,8 +316,18 @@ class Verification(FlowBase):
     async def _verify_maintained(self, repair: int = 0) -> None:
         """Verify a maintenance task: the repository's own contract tests, as it holds
         them, run against the changed service, which they passed before the change. A
-        repository without any is held to its checks alone."""
+        repository without any, or a task that left the code as it is, is held to its
+        checks alone."""
         implementation = self.progress.implementation
+        if maintenance_concerns(self.spec) == 'tests':
+            if not self._maintained():
+                self.progress.verification_status = 'skipped'
+                return
+            # The code is the repository's: its contract tests passed against it already.
+            self.progress.verification = None
+            self.progress.verification_error = None
+            self.progress.verification_status = 'completed'
+            return
         if not implementation or self.progress.implementation_error:
             self.progress.verification_status = 'skipped'
             return
@@ -340,7 +372,8 @@ class Verification(FlowBase):
         return bool(self.progress.verification_status in statuses
                     and (verification is None or verification['status'] == 'passed')
                     and not self.progress.verification_error
-                    and not self.progress.implementation_error)
+                    and not self.progress.implementation_error
+                    and not self.progress.unit_tests_error)
 
     def _maintenance_proved(self) -> bool:
         """Whether the checks that can see a maintenance task were seen green: the
@@ -506,10 +539,10 @@ class Verification(FlowBase):
         provider's limits are spent it waits, as the coding agents do; any other failure
         gives the analysis made without the LLM."""
         findings = self._correcting if workflow.patched(FINDING_CONFLICTS_PATCH) else []
-        args: list[Any] = [self.spec.session_id, excerpt]
-        if findings:
-            args.append([{key: item[key] for key in ('summary', 'path') if key in item}
-                         for item in findings])
+        args: list[Any] = [self.spec.session_id, excerpt,
+                           [{key: item[key] for key in ('summary', 'path') if key in item}
+                            for item in findings],
+                           self._checks_authors()]
         waited, attempt = timedelta(), 0
         while True:
             try:
@@ -558,10 +591,14 @@ class Verification(FlowBase):
               if not same_finding(item, recorded)), recorded][-MAX_FINDINGS:]
 
     async def _repair_checks(self, attempt: int) -> bool:
-        """Have the implementation's author fix what the repository's checks reported,
-        from the analysis and the excerpt of their output."""
+        """Have the author the analysis puts the failure on fix what the repository's
+        checks reported, from the analysis and the excerpt of their output: the code's
+        author, or the unit tests' author for a test that asserts what the change rightly
+        altered. Neither sees the other's files."""
         checks = self.progress.checks or {}
         analysis = checks.get('analysis') or fallback_analysis(checks.get('excerpt') or '')
+        authors = self._checks_authors()
+        target = analysis.get('target') if analysis.get('target') in authors else authors[0]
         files = analysis.get('files') or []
         instructions = analysis['instructions'] + (
             f'\nFiles to look at first: {", ".join(files)}.' if files else '')
@@ -570,15 +607,19 @@ class Verification(FlowBase):
                 '\nThose failed tests are not yours to change and assert what a review '
                 'finding requires to change. Keep the behaviour they assert; the finding is '
                 'left open for the user to decide about.')
-        workflow.logger.info('Repair round %d: the repository\'s checks', attempt)
+        workflow.logger.info('Repair round %d: the repository\'s checks, by the %s',
+                             attempt, target)
         self.progress.repairs.append({
-            'attempt': attempt, 'target': 'implementation', 'tests': [],
+            'attempt': attempt, 'target': target, 'tests': [],
             'summary': f"The repository's checks failed: {self._checks_summary()}"})
         self.progress.verification_status = 'repairing'
-        await self._implement_service({
-            'attempt': attempt, 'instructions': instructions,
-            'checks': checks.get('excerpt') or '', 'test_failures': []})
-        if self.progress.implementation_error:
+        repair = {'attempt': attempt, 'instructions': instructions,
+                  'checks': checks.get('excerpt') or '', 'test_failures': []}
+        if target == 'unit_tests':
+            await self._write_unit_tests(repair)
+        else:
+            await self._implement_service(repair)
+        if self.progress.implementation_error or self.progress.unit_tests_error:
             self.progress.verification_status = 'completed'
             return False
         return True

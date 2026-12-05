@@ -245,7 +245,7 @@ def test_the_delivery_review_prompt_is_as_it_was(tmp_path):
 
     prompt = agent.prompt({'brief': {'requirements': []}}, 'Java')
     assert prompt.startswith('You review the changes a delivery made to a Java service')
-    assert 'Do not change service/ or tests/ and do not run the tests.' in prompt
+    assert 'Do not change service/, tests/ or unit-tests/ and do not run the tests.' in prompt
     assert agent.CHANGE_PROMPT in prompt
     assert agent.BUGFIX_PROMPT not in prompt
 
