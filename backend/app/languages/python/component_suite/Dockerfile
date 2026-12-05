@@ -17,7 +17,7 @@ RUN --mount=type=cache,id=sdlc-pip,target=/root/.cache/pip for file in $REQUIREM
 # The runner's own plugin, installed last so nothing the suite or the service lists
 # replaces it: it stops a test that outlasts its limit, so one hang cannot use up the
 # time of the whole run.
-RUN --mount=type=cache,id=sdlc-pip,target=/root/.cache/pip pip install pytest-timeout==2.3.1
+RUN --mount=type=cache,id=sdlc-pip,target=/root/.cache/pip pip install pytest-timeout==2.4.0
 COPY run-tests.sh prepare.py /runner/
 ARG SOURCE_ROOT=.
 ENV PYTHONPATH=/repository/${SOURCE_ROOT} PYTHONDONTWRITEBYTECODE=1

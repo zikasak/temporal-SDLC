@@ -73,7 +73,7 @@ the client's code, and tests the page as a user would, through the elements it d
 - Check the contract before you finish, if a browser can start in your workspace: copy
   the part out of the repository (cp -r /workspace/routing/repository/<part> /tmp/part),
   run npm ci --ignore-scripts and node_modules/.bin/vite build --outDir /tmp/site in
-  /tmp/part, then in a directory of your own run npm install @playwright/test@1.65.1 and
+  /tmp/part, then in a directory of your own run npm install @playwright/test@1.65.2 and
   npx playwright install chromium, and from there node {tools}/check-pages.mjs
   --contract /workspace/routing/parts/<part>/browser --site /tmp/site --operations
   {tools}/operations.json. It must report no error but, for each element in a route's

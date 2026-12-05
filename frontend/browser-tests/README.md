@@ -41,8 +41,8 @@ naming its file and viewport (`tests/popup.spec.ts#narrow`).
 
 The two must agree, and a backend test fails when they do not:
 
-- `@playwright/test` **1.65.1**, exact, in `package.json` and `package-lock.json`;
-- the runner image `mcr.microsoft.com/playwright:v1.65.1-noble`, by its multi-arch
+- `@playwright/test` **1.65.2**, exact, in `package.json` and `package-lock.json`;
+- the runner image `mcr.microsoft.com/playwright:v1.65.2-noble`, by its multi-arch
   digest, `PREPULLED_IMAGES` in `backend/app/images.py`, whose bundled Chromium is the
   one that package expects.
 

@@ -67,7 +67,8 @@ async def test_system_prompt_over_the_argument_limit_reaches_claude(claude_http,
     assert f'{first}\n\n{second}' in [block['text'] for block in request['system']]
     argv = recorded.read_bytes().split(b'\0')
     assert max(map(len, argv)) < 128 * 1024
-    prompt_file = Path(os.fsdecode(argv[argv.index(b'--system-prompt-file') + 1]))
+    [prompt_arg] = [arg for arg in argv if arg.startswith(b'--system-prompt-file=')]
+    prompt_file = Path(os.fsdecode(prompt_arg.removeprefix(b'--system-prompt-file=')))
     assert not prompt_file.exists()
     assert not prompt_file.is_relative_to(project)
 

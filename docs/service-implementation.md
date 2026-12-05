@@ -904,7 +904,7 @@ flowchart LR
    fixture's `body: null` as the JSON literal `null` where the operation's response for
    its status has a JSON body (`json` in `operations.json`), and as no body where it has
    none. The **browser suite** (`BrowserSuite`, template in `browser_suite/`) is a
-   Playwright project pinned to `@playwright/test` 1.65.1, whose trusted
+   Playwright project pinned to `@playwright/test` 1.65.2, whose trusted
    `playwright.config.mjs` makes one project per viewport, each running only the tests
    tagged with its name (`test('…', { tag: ['@narrow'] }, …)`), with `reducedMotion`,
    `locale`, `timezoneId`, `serviceWorkers: 'block'` and the viewport's
