@@ -8,7 +8,7 @@ class ReviewFinding(TypedDict):
     reason: str
     repeats: NotRequired[int]
     unresolved: NotRequired[str]
-ReviewTarget = Literal['implementation', 'tests', 'both']
+ReviewTarget = Literal['implementation', 'tests', 'both', 'unit_tests']
 
 def commit_findings(findings: list[ReviewFinding]) -> str:
     ...

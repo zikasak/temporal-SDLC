@@ -12,8 +12,8 @@ with workflow.unsafe.imports_passed_through():
     from app.delivery.causes import with_cause
     from app.config import REVIEW_TASK_QUEUE
     from app.delivery.models import (
-        kept_tests, named_tests, open_review_findings, reproduce_request, touched_tests,
-        unproven_green,
+        kept_tests, maintenance_concerns, named_tests, open_review_findings,
+        reproduce_request, touched_tests, unproven_green,
     )
     from app.requirements.models import CHANGE_KINDS
     from app.review.models import (
@@ -193,9 +193,12 @@ class ReviewRounds(FlowBase):
         self.progress.review_error = None
         findings: list[ReviewFinding] = list(result.get('findings') or [])
         if self.spec.kind == 'maintenance':
-            # One author made the whole change, the repository's tests included: it
-            # corrects every finding.
-            findings = [cast(ReviewFinding, {**item, 'target': 'implementation'})
+            # No contract tests of its own: what is not about the repository's own tests is
+            # the code's; a task that left the code as it is has only the unit tests' author.
+            only = 'unit_tests' if maintenance_concerns(self.spec) == 'tests' else None
+            findings = [cast(ReviewFinding, {
+                **item, 'target': only or (item['target'] if item['target'] == 'unit_tests'
+                                           else 'implementation')})
                         for item in findings]
         round_: ReviewRound = {'round': number, 'findings': findings}
         if instructions and record and self._mention_ref is not None:
@@ -219,8 +222,8 @@ class ReviewRounds(FlowBase):
             # Every test a correction adds has to fail without the fix, as the others did.
             context['regression'] = True
         if self.spec.kind == 'maintenance':
-            # No test author: the repository's contract tests are the suite, as it holds
-            # them, and its own tests are part of the change under review.
+            # No contract test author: the repository's contract tests are the suite, as
+            # it holds them.
             context['contract_tests'] = False
         if instructions:
             context['instructions'] = instructions
@@ -307,16 +310,18 @@ class ReviewRounds(FlowBase):
         A correction of the review's own findings that did not pass is left for the user
         to retry; one from instructions leaves the open findings to decide about again."""
         self.progress.verification_status = 'repairing'
-        # A maintenance task has no test author: its one author changes the tests too.
-        authors = (('implementation',) if self.spec.kind == 'maintenance'
-                   else ('implementation', 'tests'))
+        authors = self._correcting_authors()
         workers = [worker for worker in authors
-                   if instructions or for_worker(findings, worker)]
+                   if instructions and worker in self._instructed_authors()
+                   or for_worker(findings, worker)]
         self._correcting = [dict(item) for item in findings]
         try:
             await asyncio.gather(*(
                 self._implement_service(review_request(findings, worker, number, instructions))
-                if worker == 'implementation' else self._generate_tests(
+                if worker == 'implementation'
+                else self._write_unit_tests(review_request(findings, worker, number,
+                                                           instructions))
+                if worker == 'unit_tests' else self._generate_tests(
                     review_request(findings, worker, number, instructions, restore), suite)
                 for worker in workers))
             if await self._verify_correction(workers, number):
@@ -325,6 +330,30 @@ class ReviewRounds(FlowBase):
             self._correcting = []
         self.progress.correction_failed = not instructions
         return False
+
+    def _correcting_authors(self) -> tuple[str, ...]:
+        """The authors that correct review findings: the code's, the contract tests' and the
+        repository's own unit tests', as far as the delivery has them. A maintenance task
+        has no contract tests of its own, and one about the tests alone changes no code;
+        an onboarding changes no test of the repository."""
+        if self.spec.onboarding:
+            return ('implementation', 'tests')
+        concerns = maintenance_concerns(self.spec)
+        if concerns == 'tests':
+            return ('unit_tests',)
+        if concerns is not None:
+            return ('implementation', 'unit_tests')
+        return ('implementation', 'tests', 'unit_tests') if self.spec.checkout else (
+            'implementation', 'tests')
+
+    def _instructed_authors(self) -> tuple[str, ...]:
+        """The authors the user's instructions go to, whatever the findings: each author
+        of the delivery's own changes, the unit tests' only where the task concerns them."""
+        concerns = maintenance_concerns(self.spec)
+        authors = self._correcting_authors()
+        if concerns in ('tests', 'both') or self.progress.unit_tests:
+            return authors
+        return tuple(author for author in authors if author != 'unit_tests')
 
     async def _retry_correction(self) -> None:
         """Go on from a correction of review findings that did not pass, then with the
@@ -342,7 +371,7 @@ class ReviewRounds(FlowBase):
         workflow.deprecate_patch('correct-rejected-suite')
         rejected = self._rejected_suite()
         failed = (self.progress.implementation_error or self.progress.tests_error
-                  or self.progress.component_tests_error)
+                  or self.progress.component_tests_error or self.progress.unit_tests_error)
         # Corrected tests that still pass without the fix: correcting the same findings
         # again would write them again, so only their authors go on from the baseline.
         wrong = (self._unreproducing_suites()
@@ -362,6 +391,7 @@ class ReviewRounds(FlowBase):
             self.progress.implementation_error = None
             self.progress.tests_error = None
             self.progress.component_tests_error = None
+            self.progress.unit_tests_error = None
             corrected = await self._correct(self._open_to_correct(), number)
         elif rejected:
             finding, restore, suite = rejected
@@ -421,7 +451,7 @@ class ReviewRounds(FlowBase):
     async def _verify_correction(self, workers: list[str], number: int) -> bool:
         """Verify the delivery as the workers corrected it; true when it passed again."""
         if (self.progress.implementation_error or self.progress.tests_error
-                or self.progress.component_tests_error):
+                or self.progress.component_tests_error or self.progress.unit_tests_error):
             self.progress.verification_status = 'error'
             return False
         if ('tests' in workers and self.spec.kind == 'bugfix'
@@ -495,7 +525,8 @@ class ReviewRounds(FlowBase):
         and a new run of review rounds, as the round would have gone on."""
         fix = self.state.code_fix
         assert fix is not None  # a fix retry is only offered for a recorded fix
-        worker = 'implementation' if self.state.retry_stage == 'server' else 'tests'
+        worker = {'server': 'implementation', 'unit_tests': 'unit_tests'}.get(
+            self.state.retry_stage or '', 'tests')
         instructions = fix['instructions']
         number = fix['number']
         self._mention_ref = fix.get('mention')
@@ -504,8 +535,8 @@ class ReviewRounds(FlowBase):
                              [self._as_earlier(item) for item in fix['findings']])
         try:
             self._correcting = list(fix['findings'])
-            await (self._implement_service if worker == 'implementation'
-                   else self._generate_tests)(
+            await {'implementation': self._implement_service,
+                   'unit_tests': self._write_unit_tests}.get(worker, self._generate_tests)(
                 review_request(fix['findings'], worker, number, instructions))
             verified = await self._verify_correction([worker], number)
             self._correcting = []

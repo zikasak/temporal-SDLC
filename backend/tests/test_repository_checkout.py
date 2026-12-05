@@ -587,18 +587,22 @@ async def test_chat_reads_the_checked_out_repository(remote, monkeypatch, reposi
     assert not model.tools & {"list_files", "search_files", "read_file"}
 
 
-async def test_maintenance_pushes_its_tests_and_keeps_the_contract_suite_it_never_wrote(
+async def test_unit_tests_are_pushed_from_their_authors_tree_alone(
         tmp_path, remote, repository_selection):
     environment = ActivityEnvironment()
     await environment.run(activities.checkout_repository, SESSION, repository_selection)
     session = tmp_path / "generated" / SESSION
-    # Its one author changed the repository's unit tests; no author wrote a contract suite.
-    for name, text in {"implementation/service/src/main/Kept.java": "kept",
+    # The code's author changed the code (and tried a test, which is never its to push);
+    # the unit tests' author changed the repository's unit tests. No author wrote a
+    # contract suite.
+    for name, text in {"implementation/service/src/main/Kept.java": "kept, refactored",
                        "implementation/service/src/main/Old.java": "obsolete",
                        "implementation/service/README.md": "project",
                        "implementation/service/.gitignore": "build/\n",
-                       "implementation/service/src/test/UnitTest.java": "stronger unit test",
-                       "implementation/service/Dockerfile": "FROM scratch"}.items():
+                       "implementation/service/src/test/UnitTest.java": "the code's test",
+                       "implementation/service/Dockerfile": "FROM scratch",
+                       "unit-tests/files/src/test/UnitTest.java": "stronger unit test",
+                       "unit-tests/files/src/main/Kept.java": "not a test"}.items():
         (session / name).parent.mkdir(parents=True, exist_ok=True)
         (session / name).write_text(text)
     assert not (session / "tests/suite").exists()
@@ -607,26 +611,22 @@ async def test_maintenance_pushes_its_tests_and_keeps_the_contract_suite_it_neve
     branch = published["branch"]
     show = lambda path: git("show", f"{branch}:{path}", cwd=remote)  # noqa: E731
     assert show("src/test/UnitTest.java") == "stronger unit test"
+    assert show("src/main/Kept.java") == "kept, refactored"
     # The repository's contract tests stay as they were.
     assert show("contract-tests/src/test/java/StaleTest.java") == "stale"
 
 
-async def test_maintenance_that_removes_every_unit_test_removes_them_from_the_branch(
+async def test_unit_tests_their_author_removed_are_removed_and_the_code_stays(
         tmp_path, remote, repository_selection):
     environment = ActivityEnvironment()
     await environment.run(activities.checkout_repository, SESSION, repository_selection)
     session = tmp_path / "generated" / SESSION
-    # The brief asked for the unit tests to go: the author's tree has none left.
-    for name, text in {"implementation/service/src/main/Kept.java": "kept",
-                       "implementation/service/src/main/Old.java": "obsolete",
-                       "implementation/service/README.md": "project",
-                       "implementation/service/.gitignore": "build/\n",
-                       "implementation/service/Dockerfile": "FROM scratch"}.items():
-        (session / name).parent.mkdir(parents=True, exist_ok=True)
-        (session / name).write_text(text)
+    # A maintenance task about the tests alone, whose brief asked for them to go: its
+    # author's tree has none left, and no author changed the code.
+    (session / "unit-tests/files").mkdir(parents=True)
     published = await environment.run(activities.publish_repository, SESSION,
                                       repository_selection, CONTRACT, "maintenance")
     files = set(git("ls-tree", "-r", "--name-only", published["branch"], cwd=remote).splitlines())
     assert "src/test/UnitTest.java" not in files
-    assert "src/main/Kept.java" in files
+    assert {"src/main/Kept.java", "src/main/Old.java", "README.md"} <= files
     assert "contract-tests/src/test/java/StaleTest.java" in files

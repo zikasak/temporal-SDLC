@@ -14,7 +14,7 @@ from app.config import (
     CODEGEN_TASK_QUEUE, COMPONENT_TEST_GENERATION_TASK_QUEUE, DIAGNOSIS_TASK_QUEUE,
     DOCUMENTATION_TASK_QUEUE,
     IMPLEMENTATION_TASK_QUEUE, REVIEW_TASK_QUEUE, ROUTING_TASK_QUEUE,
-    TEST_GENERATION_TASK_QUEUE, VERIFICATION_TASK_QUEUE,
+    TEST_GENERATION_TASK_QUEUE, UNIT_TEST_GENERATION_TASK_QUEUE, VERIFICATION_TASK_QUEUE,
 )
 from app.delivery.models import DeliveryProgress, DeliveryState, delivery_id
 from app.github.models import PUSH_CONFLICT
@@ -26,6 +26,7 @@ from app.review.workflows import ReviewWorkflow
 from app.routing.workflows import ObservabilityWorkflow
 from app.test_generation.workflows import ComponentTestGenerationWorkflow
 from app.test_generation.workflows import TestGenerationWorkflow as ServiceTestWorkflow
+from app.unit_tests.workflows import UnitTestsWorkflow
 from app.verification.activities import verify_documentation
 from app.verification.workflows import VerificationWorkflow
 
@@ -178,6 +179,13 @@ class FakeStages:
         # and the cause it gives.
         self.analysis_limits = 0
         self.analysis_cause = 'code'
+        # The author each successive analysis puts the failure on; the last one repeats.
+        # The authors each analysis was told may fix it.
+        self.analysis_targets = ['implementation']
+        self.analysed_authors: list[list[str] | None] = []
+        # Each run of the repository's own unit tests' author, with its context.
+        self.unit_test_contexts: list[dict[str, Any]] = []
+        self.fail_unit_tests = False
         # The review findings each analysis was told, and the conflict it finds with them.
         self.analysed_findings: list[list[dict[str, Any]] | None] = []
         self.analysis_conflict: dict[str, Any] | None = None
@@ -361,6 +369,18 @@ class FakeStages:
             return {"image_id": "sha256:" + "c" * 64}
         return {"image_id": "sha256:" + "a" * 64, "context": context}
 
+    @activity.defn(name='write_unit_tests')
+    async def write_unit_tests(self, session_id: str, context: dict[str, Any]) -> dict[str, Any]:
+        self.stages.append('unit-tests')
+        self.unit_test_contexts.append(context)
+        if self.fail_unit_tests:
+            raise ApplicationError('The unit test author changed no unit test',
+                                   non_retryable=True)
+        if 'repair' in context:
+            self.repairs.append(('unit_tests', context['repair']))
+        return {'session_id': session_id, 'path': '/unit-tests/files',
+                'changed': ['src/test/java/OrdersTest.java']}
+
     @activity.defn(name='route_requirements')
     async def route_requirements(self, session_id: str, context: dict[str, Any]) -> dict[str, Any]:
         self.stages.append('routing')
@@ -472,16 +492,18 @@ class FakeStages:
 
     @activity.defn(name='analyze_checks_failure')
     async def analyze_checks_failure(self, session_id: str, excerpt: str,
-                                     findings: list[dict[str, Any]] | None = None
-                                     ) -> dict[str, Any]:
+                                     findings: list[dict[str, Any]] | None = None,
+                                     authors: list[str] | None = None) -> dict[str, Any]:
         if self.analysis_limits:
             self.analysis_limits -= 1
             raise ApplicationError('limits', {'retry_after': 0}, type='ProviderLimitReached',
                                    non_retryable=True)
+        target = self.analysis_targets[min(len(self.analysed), len(self.analysis_targets) - 1)]
         self.analysed.append(excerpt)
-        self.analysed_findings.append(findings)
+        self.analysed_findings.append(findings or None)
+        self.analysed_authors.append(authors)
         conflict = self.analysis_conflict if findings else None
-        return {'cause': self.analysis_cause,
+        return {'cause': self.analysis_cause, 'target': target,
                 'summary': 'A test patches a removed attribute.', 'files': ['tests/test_x.py'],
                 'instructions': 'Stop patching TASK_QUEUE in tests/test_x.py.',
                 'analysed': True, **({'conflict': conflict} if conflict else {})}
@@ -699,6 +721,9 @@ async def stage_workers(env, stages: FakeStages):
         env.client, task_queue=COMPONENT_TEST_GENERATION_TASK_QUEUE,
         workflows=[ComponentTestGenerationWorkflow],
         activities=[stages.generate_component_tests],
+    ), Worker(
+        env.client, task_queue=UNIT_TEST_GENERATION_TASK_QUEUE,
+        workflows=[UnitTestsWorkflow], activities=[stages.write_unit_tests],
     ):
         FakeCodegenWorkflow.fail = False
         FakeCodegenWorkflow.languages = []

@@ -4,7 +4,10 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from app.verification.models import TestRef
 
-RepairTarget = Literal['implementation', 'tests']
+# Who a repair round sends back: the diagnosis of failed contract or component tests
+# chooses the implementation or the tests; a failure of the repository's checks may also
+# go to the author of the repository's own unit tests.
+RepairTarget = Literal['implementation', 'tests', 'unit_tests']
 TARGETS = ('implementation', 'tests')
 # Which suite a repair of the tests of a change with component tests corrects: its HTTP
 # contract tests or its component tests. Each has its own author, and only that one runs.

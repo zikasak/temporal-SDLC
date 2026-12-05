@@ -64,6 +64,18 @@ async def test_set_task_kind_records_only_known_kinds():
     assert ctx.kind == "api_change"
 
 
+async def test_only_a_maintenance_task_records_what_it_concerns():
+    ctx = RequirementsContext(kind="bugfix")
+    tools = {item.name: item for item in build(ctx)}
+    refused = await tools["set_maintenance_concerns"].ainvoke({"concerns": "tests"})
+    assert "not recorded" in refused and ctx.concerns is None
+    ctx.kind = "maintenance"
+    refused = await tools["set_maintenance_concerns"].ainvoke({"concerns": "docs"})
+    assert "not recorded" in refused and "both" in refused and ctx.concerns is None
+    await tools["set_maintenance_concerns"].ainvoke({"concerns": " Tests "})
+    assert ctx.concerns == "tests"
+
+
 @pytest.mark.parametrize("kind", ["bugfix", "api_change"])
 async def test_change_to_a_published_service_continues_its_requirement_ids(kind):
     categories: list[tuple[str, Category]] = [

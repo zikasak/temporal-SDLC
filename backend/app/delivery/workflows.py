@@ -25,7 +25,8 @@ with workflow.unsafe.imports_passed_through():
     )
     from app.delivery.models import (
         DELIVERY_CLOSING, MAX_AGENT_ANSWERS, TASK_IDLE_TIMEOUT, AgentQuestions, ProviderWait,
-        DeliveryProgress, DeliveryState, mention_key, open_review_findings,
+        DeliveryProgress, DeliveryState, maintenance_concerns, mention_key,
+        open_review_findings,
     )
     from app.review.models import review_request
     from app.temporal.execution_fields import task_fields
@@ -53,8 +54,9 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
     A bugfix generates no code and goes red to green instead: regression tests, proof
     that they fail against the repository's service, then the fix and the same
     verification. A maintenance task changes no behaviour, so it has nothing to prove red
-    first: its author changes the repository, and the repository's own contract tests and
-    checks have to stay green. The repository's tests are copied aside before any of this,
+    first: the code's author changes the code, the unit tests' author the repository's own
+    tests, as the task concerns them, and the repository's own contract tests and checks
+    have to stay green. The repository's tests are copied aside before any of this,
     and every later comparison is with that copy. A documentation task has one author,
     limited to documentation files, and no check yet: what it wrote is pushed marked as
     unverified.
@@ -370,15 +372,28 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
         await self._verify_built()
 
     async def _maintain(self) -> None:
-        """Change the repository without changing what the service does: its author, then
-        the repository's own contract tests and checks, which have to stay green."""
+        """Change the repository without changing what the service does: the code's author
+        on the code, then the unit tests' author on the repository's own tests, as the
+        task concerns them, then the repository's own contract tests and checks, which
+        have to stay green."""
         self.progress.verification_status = 'waiting'
         if not self.spec.language:
             self.progress.implementation_error = (
                 'No implementation language was chosen for this session.')
             self.progress.verification_status = 'skipped'
             return
-        await self._implement_service()
+        concerns = maintenance_concerns(self.spec)
+        if concerns in ('code', 'both'):
+            await self._implement_service()
+            if self.progress.implementation_error:
+                self.progress.verification_status = 'skipped'
+                return
+        if concerns in ('tests', 'both'):
+            # With the stubs of the code as its author changed it, for `both`.
+            await self._write_unit_tests()
+            if self.progress.unit_tests_error:
+                self.progress.verification_status = 'skipped'
+                return
         await self._verify_built()
 
     async def _onboard(self) -> None:
@@ -458,7 +473,7 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
             # A failed fix requested in the pull request is retried as that fix.
             await self._document(self.state.documentation_fix)
             return
-        if self.state.code_fix and self.state.retry_stage in ('server', 'tests'):
+        if self.state.code_fix and self.state.retry_stage in ('server', 'tests', 'unit_tests'):
             # A failed fix from instructions or a mention is retried as that fix.
             await self._retry_fix()
             return
@@ -471,6 +486,16 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
               and not self.spec.onboarding and self.spec.kind != 'maintenance'):
             # A failed codegen never started either authoring branch.
             await self._generate()
+            return
+        if self.state.retry_stage == 'unit_tests':
+            if maintenance_concerns(self.spec) in ('tests', 'both'):
+                # The task's own unit tests are written again, on the code as it is.
+                await self._write_unit_tests()
+                if self.progress.unit_tests_error:
+                    self.progress.verification_status = 'skipped'
+                    return
+            # A repair of the unit tests failed: verification and its rounds start over.
+            await self._verify_built()
             return
         if self.state.retry_stage == 'server':
             await self._implement_service()

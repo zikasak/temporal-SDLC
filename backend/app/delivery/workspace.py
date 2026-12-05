@@ -3,7 +3,8 @@
 Each session has one directory, `<GENERATED_CODE_DIR>/<session_id>/`:
 
     repository/              the Git working copy of the session's repository
-    implementation/service/  the service its author wrote (and its unit tests)
+    implementation/service/  the service its author wrote, without any test
+    unit-tests/files/        the repository's own unit tests, as their author left them
     tests/suite/             the contract tests their author wrote
     component-tests/suite/   the component tests, per part of the repository
     documentation/files/     the documentation its author changed
@@ -34,6 +35,10 @@ class SessionWorkspace:
     @property
     def service(self) -> Path:
         return self.root / 'implementation' / 'service'
+
+    @property
+    def unit_tests(self) -> Path:
+        return self.root / 'unit-tests' / 'files'
 
     @property
     def suite(self) -> Path:

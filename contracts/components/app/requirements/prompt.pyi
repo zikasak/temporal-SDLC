@@ -2,7 +2,7 @@ from langchain_core.messages import BaseMessage
 from app.conversations.models import ConversationMessage
 from app.requirements.models import Requirement
 from app.requirements.models import TaskKind
-def interview_messages(messages: list[ConversationMessage], requirements: list[Requirement], kind: TaskKind | None, extra_guidance: str='', published: list[Requirement] | None=None, retired: list[Requirement] | None=None, components: tuple[str, ...]=...) -> list[BaseMessage]:
+def interview_messages(messages: list[ConversationMessage], requirements: list[Requirement], kind: TaskKind | None, extra_guidance: str='', published: list[Requirement] | None=None, retired: list[Requirement] | None=None, components: tuple[str, ...]=..., concerns: str | None=None) -> list[BaseMessage]:
     """The messages sent to the LLM interviewer for one turn: a SystemMessage with the
     interviewer's instructions first (the text of kind_guidance(kind) is part of it),
     then the conversation. The instructions, with no kind recorded (kind None), tell the

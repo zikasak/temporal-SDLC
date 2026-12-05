@@ -87,7 +87,7 @@ class AgentAnswersBody(AnswersBody):
 class RetryGenerationBody(BaseModel):
     # review runs a failed code review again on the verified delivery, or goes on from a
     # correction of review findings that did not pass verification.
-    stage: Literal['server', 'tests', 'documentation', 'repository', 'review']
+    stage: Literal['server', 'tests', 'unit_tests', 'documentation', 'repository', 'review']
 
 
 class FindingsInstructionsBody(BaseModel):

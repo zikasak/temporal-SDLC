@@ -58,6 +58,9 @@ type Session = {
   // Every requirement a mentioned requirement ID can refer to, shown on hover or tap.
   lookup_requirements: LookupRequirement[];
   kind: TaskKind | null;
+  // What a maintenance task concerns, once the user said it in the interview: the code's
+  // author and the unit tests' author never see each other's files.
+  concerns: MaintenanceConcerns | null;
   // The requirements review of a new service, API change or bugfix: the document is
   // written once it finds no contradictions, or when the user continues despite them.
   review: RequirementsReview;
@@ -97,6 +100,13 @@ const kindLabels: Record<TaskKind, string> = {
   bugfix: "Bugfix or other behaviour change without API change",
   maintenance: "Maintenance: tests, refactoring, CI or dependencies",
   docs: "Documentation only",
+};
+// What a maintenance task concerns, as the interview records it.
+type MaintenanceConcerns = "code" | "tests" | "both";
+const concernLabels: Record<MaintenanceConcerns, string> = {
+  code: "the code, its CI, build or dependencies",
+  tests: "the repository's own tests only",
+  both: "the code and the repository's own tests",
 };
 const statusLabels: Record<SessionStatus, string> = {
   preparing: "Checking out repository",
@@ -150,6 +160,9 @@ function sessionRecord(value: unknown): Session {
     lookup_requirements: lookupRequirements(base),
     kind: "kind" in base && typeof base.kind === "string" && base.kind in kindLabels
       ? (base.kind as TaskKind)
+      : null,
+    concerns: "concerns" in base && typeof base.concerns === "string" && base.concerns in concernLabels
+      ? (base.concerns as MaintenanceConcerns)
       : null,
     review: requirementsReview("review" in base ? base.review : null),
     document,
@@ -671,6 +684,12 @@ export default function Requirements() {
                   <option key={kind} value={kind}>{kindLabels[kind]}</option>
                 ))}
               </select>
+            </p>
+          )}
+
+          {session?.kind === "maintenance" && (
+            <p className="request-id">
+              Concerns: {session.concerns ? concernLabels[session.concerns] : "not set yet; the interview asks"}
             </p>
           )}
 

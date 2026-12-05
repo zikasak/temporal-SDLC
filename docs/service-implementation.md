@@ -237,8 +237,8 @@ on it is not broken mid-run. A backend test fails when the browser suite's
 - `workflows.py`: deterministic activity execution, used by the named stage workflows.
 - `worker.py`: the sandbox worker entrypoint; `STAGES` lists each sandboxed stage's task
   queue, workflow and activities.
-- `Dockerfile`: the shared default for every registered language (Python 3.12, Java 21 and
-  Maven). The role entrypoint and workspace
+- `Dockerfile`: the shared default for every registered language (Python 3.12, Java 25 and
+  Maven, Node.js with npm, pnpm and corepack). The role entrypoint and workspace
   are selected through `AGENT_ROLE` and `WORKSPACE_NAME` build arguments.
 
 Provider construction lives in the pure `app/llm/factory.py`. Host `get_model(workflow_type)`
@@ -297,7 +297,7 @@ continues may land on another worker.
 
 The host worker builds the shared default with `AGENT_ROLE=implementation` and
 `WORKSPACE_NAME=service`, then creates a constrained, non-root container with Python,
-Maven and Java 21. Requirements, the requirements
+Maven, Java 25 and Node.js (npm, pnpm, corepack). Requirements, the requirements
 document and structured API design are supplied in `/workspace/input.json`. When the
 document's tables exactly render the structured requirements, only its narrative is
 supplied (`requirements_narrative`); any other document is passed whole. Generated
@@ -415,7 +415,7 @@ Failures set `implementation_error`.
 
 The test worker builds the shared default with `AGENT_ROLE=test_generation` and
 `WORKSPACE_NAME=tests`, then creates its own constrained, non-root container with
-Python, Maven and Java 21. Its only session inputs
+Python, Maven, Java 25 and Node.js (npm, pnpm, corepack). Its only session inputs
 are requirements and the requirements document (reduced to its narrative as above) in
 `/workspace/input.json`, plus OpenAPI YAML rendered from the structured API design in
 `/workspace/openapi.yaml`. The structured design itself is not repeated. Extra context
@@ -545,20 +545,19 @@ a new service or an API change asks what changes in such parts too. Dependency a
 directories of the other toolchains (`node_modules`, `dist`, `.venv` and others) are build
 output in every language, so they are never published.
 
-The implementation author in a checkout also sees the repository's own unit tests (the
-language's test directories, such as `backend/tests`; never `contract-tests/` or any
-`component-tests/`) and maintains them with the code: a change that renames or removes
-what a test uses updates that test, and a test is never deleted, skipped or weakened only
-to pass. Before it finishes it runs only the tests its change concerns, not the whole of
-[the repository's checks](#the-repositorys-checks): those take minutes, and verification
-runs them after it anyway, sending their failures back to it. An
-onboarding's author leaves them, as all existing code, as they are.
+The implementation author never sees a test, in any task: not the contract, component or
+browser tests, and not the repository's own unit tests (the language's test directories,
+such as `backend/tests` or `src/test`, and test files beside the code, such as `*.test.ts`,
+`test_*.py` or `__mocks__/`: `is_unit_test_file`). Those are the
+[unit test author's](#the-repositorys-own-unit-tests), on the test side. The
+implementation author builds what it changes and leaves
+[the repository's checks](#the-repositorys-checks) to verification, which sends it the
+failures that are its to fix.
 
 The checkout itself is untouched until verification passes. Then the main worker makes the
 files the implementation author could see equal to `implementation/service` (files it
-removed are deleted; tests it never saw stay; the unit tests only when the published tree
-carries them, so a tree published before authors maintained them never removes them),
-replaces `contract-tests/` with
+removed are deleted; tests it never saw stay), makes the unit test files equal to
+`unit-tests/files` when the unit test author ran, replaces `contract-tests/` with
 `tests/suite`, writes the contract to `contracts/`, commits and pushes the new
 `generated/…` branch.
 
@@ -1532,15 +1531,17 @@ the repository root: it installs each part's dependencies, builds each part and 
 own tests, and exits non-zero when anything fails. It must not run the contract tests,
 need a running service, external services, Docker or secrets, or change tracked files.
 An onboarding's implementation author writes it from the build files and any CI
-configuration and makes sure it passes on the existing code; an implementation author of a
-later task reads it for how to run the tests its change concerns, and leaves the whole run
-to verification. This repository's own is `.sdlc/checks.sh`.
+configuration; the repository's tests are left out of its workspace, so it runs only the
+steps that need none (installing and building each part) and verification runs the whole
+script and sends back its failures. The authors of later tasks read it for how each part
+is built and tested, and leave the whole run to verification. This repository's own is
+`.sdlc/checks.sh`.
 
 Once the contract tests (and component tests) pass, `run_repository_checks`
 (`app/verification/checks.py`, on the verification queue) assembles the repository as the
-delivery would push it (the checkout with the published `implementation/service` and
-`tests/suite` in place) and runs the script in the sandbox's agent image (Python, Java
-with Maven, Node.js, Git), as a non-root user with a network but no credential, host mount or
+delivery would push it (the checkout with the published `implementation/service`,
+`unit-tests/files` and `tests/suite` in place) and runs the script in the sandbox's agent image (Python, Java 25
+with Maven, Node.js with npm, pnpm and corepack, Git), as a non-root user with a network but no credential, host mount or
 Docker, for at most 40 minutes. `verification_status` is `checking` meanwhile. The script's output is
 read as it arrives and only its last 20,000 lines, within 4 MiB, are kept. The result
 is `progress.checks`: `passed`, `failed`, `missing` (no script: only the contract tests
@@ -1569,29 +1570,85 @@ and, for pytest, each test's error lines and the frames of the repository's own 
 (not of installed packages) that raised them, so that a long traceback through a library
 cannot crowd out which tests fail and why. Only that excerpt (at most 12,000 characters,
 `checks_excerpt`) goes to the LLM (`analyze_checks_failure`, with the diagnosis model),
-which names every failed test with the command that runs just those and gives one
-diagnosis, not a list of possibilities, and answers where the problem is: a `summary`, the `files` to look at
-and `instructions`, and its `cause`: `code`, or `environment` when the sandbox is at fault
+which names every failed test and gives one diagnosis, not a list of possibilities, and
+answers where the problem is: a `summary`, the `files` to look at, `instructions`, the
+`target` author of the fix (`implementation` or `unit_tests`, among those it is told may
+fix it), and its `cause`: `code`, or `environment` when the sandbox is at fault
 and no change to the repository could fix it (a program the checks call is not installed,
 or a registry could not be reached). Without the LLM, the excerpt's first error is the
 summary and the cause is `code`. A run failed for the environment is not repaired: it
 becomes an `error`, reported with the analysis's summary, like a run that did not finish.
 
-A failed run is repaired like failed tests, without a diagnosis: the repository's own
-checks are the code's, so the implementation's author gets a `repair` with the analysis as
-`instructions` and the excerpt as `checks`, and fixes the code, or a unit test whose
-assertion the change rightly altered. Then the contract tests and the checks run again.
+A failed run is repaired like failed tests, without a diagnosis: the author the analysis
+names gets a `repair` with the analysis as `instructions` and the excerpt as `checks`. The
+implementation's author fixes the code when it broke what a test rightly asserts or the
+build fails; the [unit test author](#the-repositorys-own-unit-tests) fixes a unit test that
+asserts what the change rightly altered, or no longer compiles against a changed
+signature. Neither sees the other's files. An onboarding changes no test of the
+repository, so only its implementation author fixes the checks; a maintenance task about
+the tests alone changes no code, so only its unit test author does
+(`Verification._checks_authors`). Then the contract tests and the checks run again.
 Checks that still fail stop the delivery before its push, with the reason in
 `verification_error`, just as failing tests do.
 
 While the delivery is being corrected for code review findings, the analysis is also told
 those findings (the last review round's, numbered), as the authority on what the change
-rightly alters. The checks' author may change the code and the repository's own unit
+rightly alters. The checks' authors may change the code and the repository's own unit
 tests, but not the tests in `contract-tests/` and `component-tests/`. When failed tests
 there assert exactly what a finding requires to change, the analysis returns a `conflict`
 (the finding's number, the tests and why): its instructions keep the behaviour those tests
 assert, and the delivery records the conflict in `DeliveryState.finding_conflicts`. The
 finding is then not sent for another correction (see [Code review rounds](#code-review-rounds)).
+
+## The repository's own unit tests
+
+The repository's own unit and integration tests are on the test side, like the contract
+tests: their author, `UnitTestsWorkflow` (`app/unit_tests/`, on the
+`unit-test-generation` queue, with the test generation's model settings), never sees the
+implementation's sources, and the implementation author never sees the tests. It runs for
+a maintenance task about the tests, for a failed [checks](#the-repositorys-checks) run the
+analysis puts on a test, and for review findings or user instructions about the unit
+tests.
+
+Its workspace, `/workspace/repository`, holds at their paths in the repository:
+
+- every unit test file and test support file (`is_unit_test_file`), as its last run
+  published them in `unit-tests/files`, or as the checkout holds them;
+- the build and test configuration of each part, from a fixed list per toolchain
+  (`CONFIG_NAMES`, `CONFIG_PATTERNS`: Maven's `pom.xml` and wrapper, Node.js's
+  `package.json`, lock files, `tsconfig*.json`, vitest, jest and vite configuration,
+  Python's `pyproject.toml`, `requirements*.txt`, `setup.cfg`, `pytest.ini`, `tox.ini`)
+  and `.sdlc/checks.sh`;
+- **stubs** of the sources: the same declarations, signatures, types, annotations and
+  documentation comments, with every body and computed value replaced. Java bodies throw
+  `UnsupportedOperationException` (a constructor keeps its `super(...)` call), TypeScript
+  and JavaScript ones return `undefined as any`, Python ones are `...`; initializers that
+  are not literals and top-level statements that do something rather than declare are
+  replaced or removed. They let the tests compile and type-check, so the author may build
+  them, but not run them.
+
+The stubs are made before each run by a trusted tool with no LLM
+(`app/unit_tests/tools/unit_stubs.py`, with `UnitStubs.java` on javac's tree API and
+`unit-stubs.mjs` on the agent image's TypeScript), run by `make_stubs` in the agent image
+without a network over the code as its author last published it (`implementation/service`,
+or the checkout). A source the tool cannot read is left out, never copied as it is; the
+input lists what exists without a stub as `sources_without_stubs`.
+
+Only unit test files are taken back; a stub, configuration or script the author changed is
+discarded. A run on a maintenance brief has to change a test. The result, with the files it
+`changed`, is `progress.unit_tests`; a failure is `unit_tests_error`, retried as the
+`unit_tests` stage, which writes a maintenance task's tests again and then verifies, or
+only verifies again after a failed repair.
+
+A maintenance task records in its interview what it concerns (`Brief.concerns`, asked of
+the user with `set_maintenance_concerns`, never inferred; the document cannot be generated
+without it): `code` runs the implementation author; `tests` runs only the unit test author,
+and the checks are its verification, since the code and so the contract tests are as
+they were; `both` runs the implementation author, then the unit test author with stubs of
+the changed code.
+
+The code review reads the unit tests their author changed as `unit-tests/` and sends
+findings about them to `unit_tests`; `both` never includes it.
 
 ## Code review rounds
 

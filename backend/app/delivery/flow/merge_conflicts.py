@@ -148,6 +148,7 @@ class MergeConflicts(FlowBase):
         progress.implementation_error = None
         progress.tests_error = None
         progress.component_tests_error = None
+        progress.unit_tests_error = None
         progress.documentation_error = None
         progress.verification_status = 'repairing'
         self.state.merge_fix = {'commit': conflict['commit'], 'files': conflict['files'],
@@ -178,7 +179,8 @@ class MergeConflicts(FlowBase):
                 f'`{publication["commit"][:12]}`.')
             return
         error = (self.progress.documentation_error or self.progress.implementation_error
-                 or self.progress.tests_error or self.progress.component_tests_error
+                 or self.progress.tests_error or self.progress.unit_tests_error
+                 or self.progress.component_tests_error
                  or self.progress.baseline_error
                  or self.progress.verification_error or self.progress.review_error
                  or self.progress.publication_error
@@ -265,6 +267,7 @@ class MergeConflicts(FlowBase):
         progress.implementation_error = None
         progress.tests_error = None
         progress.component_tests_error = None
+        progress.unit_tests_error = None
         progress.documentation_error = None
         if not self.spec.architecture_only and self.spec.kind != 'docs':
             progress.verification_status = 'repairing'
@@ -388,7 +391,8 @@ class MergeConflicts(FlowBase):
             return
         error = (self._base_merge_error or self.progress.documentation_error
                  or self.progress.implementation_error
-                 or self.progress.tests_error or self.progress.component_tests_error
+                 or self.progress.tests_error or self.progress.unit_tests_error
+                 or self.progress.component_tests_error
                  or self.progress.baseline_error
                  or self.progress.verification_error or self.progress.review_error
                  or self.progress.publication_error

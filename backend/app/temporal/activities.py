@@ -53,7 +53,7 @@ from app.github.models import (
     PUSH_CONFLICT, REQUIREMENT_QUESTIONS, PullRequest, RepositoryCheckout,
     RepositoryPublication, RepositorySelection,
 )
-from app.implementation.activities import is_service_file, published_files
+from app.implementation.activities import is_service_file, is_unit_test_file
 from app.onboarding.models import onboarding_branch
 from app.llm.graph import get_message_graph, interview, native_session
 from app.llm.saved_conversations import ConversationRef
@@ -67,7 +67,7 @@ from app.tracing import langchain_config
 from app.requirements import store as requirements_store
 from app.requirements import sync as requirements_sync
 from app.requirements.document import DOCUMENT_FILENAME, render_requirements_markdown
-from app.requirements.models import Requirement, TaskKind
+from app.requirements.models import MaintenanceConcerns, Requirement, TaskKind
 from app.requirements.prompt import document_messages, interview_messages
 from app.review.models import COMMIT_FINDINGS, ReviewFinding, commit_findings
 from app.languages.composite import suite_members
@@ -530,8 +530,8 @@ async def publish_repository_from(
     findings: list[ReviewFinding] | None = None, components: dict[str, Any] | None = None,
     resolved: str | None = None,
 ) -> RepositoryPublication:
-    """Commit the verified service, its contract tests and the contract they were built
-    from to a new branch and push it. With open review `findings` the tests pass but the
+    """Commit the verified service, the repository's unit tests as their author left them,
+    its contract tests and the contract they were built from to a new branch and push it. With open review `findings` the tests pass but the
     code review was not satisfied: the commit is marked as unverified and lists them.
 
     A change with criteria proved at seams of the code passes `components`: its component
@@ -547,14 +547,16 @@ async def publish_repository_from(
     component tests; the contract written is `contract`."""
     registered = session_language(contract['language'])
     target, service, suite = workspace.checkout, workspace.service, workspace.suite
-    # The unit tests too, when the service's author maintained them. A maintenance task's
-    # author always did, so a tree without any removed them all.
-    service_files = (partial(is_service_file, registered, unit_tests=True)
-                     if kind == 'maintenance'
-                     else await run_sync(published_files, registered, service))
+    # The code its author wrote and the repository's unit tests their author wrote, each
+    # when this delivery has one: a maintenance task about the tests has no code, and a
+    # delivery whose checks never failed no unit tests of its own.
+    has_service, unit_tests = await run_sync(service.is_dir), workspace.unit_tests
+    has_unit_tests = await run_sync(unit_tests.is_dir)
+    if not has_service and not has_unit_tests:
+        raise ApplicationError("The verified sources are unavailable.", non_retryable=True)
     contract_tests = (bool(components.get('contract_tests')) if components is not None
                       else kind != 'maintenance')
-    sources = [target, service, *([suite] if contract_tests else [])]
+    sources = [target, *([suite] if contract_tests else [])]
     # Each part with routes: its component tests, where the suite has them and where the
     # repository keeps them, and its stubs, as the routing kept and the repository
     # publishes them.
@@ -579,7 +581,12 @@ async def publish_repository_from(
                                non_retryable=True)
 
     def update() -> None:
-        repository_checkout.replace_files(service, target, service_files)
+        if has_service:
+            repository_checkout.replace_files(service, target,
+                                              partial(is_service_file, registered))
+        if has_unit_tests:
+            repository_checkout.replace_files(unit_tests, target,
+                                              partial(is_unit_test_file, registered))
         if contract_tests:
             repository_checkout.replace_files(suite, target / repository_checkout.TESTS_DIR,
                                               lambda relative: True)
@@ -1018,6 +1025,7 @@ async def send_llm_message(
 async def requirements_turn(
     messages: list[dict[str, Any]], requirements: list[dict[str, Any]],
     kind: str | None = None, retired: list[dict[str, Any]] | None = None,
+    concerns: str | None = None,
 ) -> dict[str, Any]:
     # The workflow hands over its state's plain records.
     conversation = cast(list[ConversationMessage], messages)
@@ -1029,6 +1037,7 @@ async def requirements_turn(
         gathered, task_kind, await run_sync(_published_requirements), ended,
         # A new service has no architecture components until its architecture stage.
         components=() if task_kind == "new_service" else await run_sync(_checkout_components))
+    ctx.concerns = cast(MaintenanceConcerns | None, concerns)
     if task_flow_id:
         ctx.persist = partial(_store_interview, task_flow_id)
     repository = await run_sync(_repository_tools)
@@ -1047,7 +1056,7 @@ async def requirements_turn(
                     conversation, gathered, task_kind,
                     (repository_tools.GUIDANCE if repository else "") + skills.guidance,
                     list(ctx.service_requirements()), ctx.retired_list(),
-                    components=ctx.components),
+                    components=ctx.components, concerns=concerns),
                 langchain_config(recursion_limit=AGENT_RECURSION_LIMIT, run_name='interview-with-tools'),
                 lambda: bool(asked.questions))
     except ValueError as exc:
@@ -1060,13 +1069,16 @@ async def requirements_turn(
     activity.logger.info("Requirements turn took %.1fs: %d -> %d requirements",
                          time.perf_counter() - started, len(requirements), len(updated))
     if not reply and not asked.questions:
-        if updated == requirements and ctx.kind == kind and ctx.retired_list() == ended:
+        if (updated == requirements and ctx.kind == kind and ctx.retired_list() == ended
+                and ctx.concerns == concerns):
             activity.logger.warning("Requirements turn returned no text and no changes")
             raise ApplicationError("The model returned no text", non_retryable=True)
         reply = (f"Noted. {len(updated)} requirements are recorded so far. Tell me what "
                  "else I should know.")
+    # A task that is no longer maintenance concerns nothing of its own.
     return {"reply": reply, "questions": asked.questions, "requirements": updated,
-            "kind": ctx.kind, "retired": ctx.retired_list()}
+            "kind": ctx.kind, "retired": ctx.retired_list(),
+            "concerns": ctx.concerns if ctx.kind == "maintenance" else None}
 
 
 async def _save_session_document(

@@ -20,6 +20,7 @@ from temporalio.service import RPCError, RPCStatusCode
 from app.config import GENERATED_CODE_DIR
 from app.delivery.models import (
     DELIVERY_CLOSING, FOLLOW_UP_PREFIX, MENTION_HANDLED, OUTCOME_OWED, RETRY_STAGES, DeliveryProgress, DeliveryState, RetryStage, delivery_id, interrupted,
+    maintenance_concerns,
     restorable_tests, with_ci_defaults,
 )
 from app.delivery import acceptances
@@ -623,8 +624,8 @@ async def instruct_findings(session_id: str, instructions: str) -> DeliveryProgr
 async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
     """Restart a failed stage, retaining the task and the successful build artifacts."""
     if stage not in RETRY_STAGES:
-        raise SessionBusy('Choose server generation, tests generation, the documentation, '
-                          'the code review or the push to retry.')
+        raise SessionBusy('Choose server generation, tests generation, the unit tests, the '
+                          'documentation, the code review or the push to retry.')
     finished = await _finished(
         session_id, 'Wait for the current generation to finish before retrying.')
     state = finished.state
@@ -659,11 +660,17 @@ async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
     # A run that could not complete is returned as a result, not recorded as an error.
     unverified = progress.verification_error or (
         progress.verification and progress.verification['status'] == 'error')
-    # A maintenance task has one author, whose retry is also the way on from a
-    # verification that proved nothing.
-    maintenance = state.spec.kind == 'maintenance'
+    # A maintenance task's authors are the code's and the unit tests', as it concerns
+    # them; the retry of the one that made its change is the way on from a verification
+    # that proved nothing.
+    concerns = maintenance_concerns(state.spec)
+    maintenance = concerns is not None
     failed = {'server': (progress.code_error or progress.implementation_error
-                         or maintenance and unverified),
+                         or concerns in ('code', 'both') and unverified),
+              # The repository's own unit tests' author, of a maintenance task about them
+              # or of a repair of failed checks.
+              'unit_tests': (progress.unit_tests_error
+                             or concerns == 'tests' and unverified),
               # The tests of a change are retried with the baseline run that judges them,
               # and that retry is also the way on from a verification that proved nothing.
               # So is a routing that failed or found a criterion no suite can observe, and
@@ -680,8 +687,12 @@ async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
               'repository': (progress.publication_error or progress.pull_request_error
                              or progress.pull_request_text_error)}[stage]
     if maintenance and stage == 'tests':
-        raise SessionBusy('A maintenance task has no tests of its own to write; retry '
-                          'server generation.')
+        raise SessionBusy('A maintenance task has no contract tests of its own to write; '
+                          'retry its change.')
+    if concerns == 'tests' and stage == 'server':
+        raise SessionBusy('This maintenance task changes no code; retry the unit tests.')
+    if stage == 'unit_tests' and (state.spec.onboarding or not state.spec.checkout):
+        raise SessionBusy('This delivery has no unit tests of the repository to retry.')
     if not failed:
         raise SessionBusy('Only failed generation can be retried.')
     # An onboarding generates no code: its tests are written for the existing code.
@@ -720,6 +731,8 @@ async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
         progress.code_error = None
         progress.implementation = None
         progress.implementation_error = None
+    elif stage == 'unit_tests':
+        progress.unit_tests_error = None
     elif stage == 'documentation':
         progress.documentation = None
         progress.documentation_error = None

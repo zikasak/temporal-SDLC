@@ -10,7 +10,7 @@ with workflow.unsafe.imports_passed_through():
     from app.delivery.causes import with_cause
     from app.config import (
         COMPONENT_TEST_GENERATION_TASK_QUEUE, IMPLEMENTATION_TASK_QUEUE,
-        TEST_GENERATION_TASK_QUEUE,
+        TEST_GENERATION_TASK_QUEUE, UNIT_TEST_GENERATION_TASK_QUEUE,
     )
     from app.review.models import ReviewFinding, for_suite
     from app.routing.models import RequirementRoute, RoutingStatus, judge_routes
@@ -50,7 +50,8 @@ def restore_finding(kept: list[str],
 
 class Stages(FlowBase):
     """The stage authors a delivery runs as child workflows, and the context each
-    is given: the implementation, the contract tests and the component tests."""
+    is given: the implementation, the contract tests, the component tests and the
+    repository's own unit tests."""
 
     def _child_id(self, stage: str, repair: int = 0) -> str:
         child_id = f'{stage}-{self.spec.session_id}'
@@ -289,3 +290,19 @@ class Stages(FlowBase):
             self._declined(tests['unobservable'])
             return
         self.progress.tests = tests
+
+    async def _write_unit_tests(self, repair: dict[str, Any] | None = None) -> None:
+        """Have the author of the repository's own unit tests, on the test side, carry out
+        a maintenance task about them or, with `repair`, correct them for failed checks
+        or review findings. A failed run keeps the tests it was to correct, and records
+        its error."""
+        self.progress.unit_tests_error = None
+        try:
+            self.progress.unit_tests = await self._child(
+                'UnitTestsWorkflow', UNIT_TEST_GENERATION_TASK_QUEUE,
+                self._author_id('unit-tests', repair), self._stage_context(repair))
+        except ChildWorkflowError as exc:
+            workflow.logger.warning('Unit test generation failed: %s', exc.cause or exc)
+            self.progress.unit_tests_error = with_cause(
+                "The repository's unit tests could not be corrected." if repair
+                else "The repository's unit tests could not be written.", exc)

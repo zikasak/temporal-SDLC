@@ -43,8 +43,10 @@ class FakeActivities:
         self.release_turn.set()
         self.documents: list[str] = []
         self.fail_turn = False
-        # The kind the model records on its next turn, when any.
+        # The kind the model records on its next turn, when any, and what a maintenance
+        # task concerns as the user said it.
         self.kind: str | None = "new_service"
+        self.concerns: str | None = "code"
         self.checkouts: list[str] = []
         self.registered: list[str] = []
         self.turns = 0
@@ -57,7 +59,7 @@ class FakeActivities:
     @activity.defn(name="requirements_turn")
     async def requirements_turn(
         self, messages: list[dict[str, Any]], requirements: list[dict[str, Any]],
-        kind: str | None, retired: list[dict[str, Any]],
+        kind: str | None, retired: list[dict[str, Any]], concerns: str | None = None,
     ) -> dict[str, Any]:
         self.turns += 1
         await self.release_turn.wait()
@@ -74,6 +76,8 @@ class FakeActivities:
             }],
             "kind": self.kind or kind,
             "retired": retired,
+            "concerns": (self.concerns or concerns) if (self.kind or kind) == "maintenance"
+            else None,
         }
 
     @activity.defn(name="write_requirements_document")
@@ -482,6 +486,23 @@ async def test_kind_must_be_recorded_before_the_document_is_generated(env, worke
     await abandoned(handle)
     state = await handle.query(RequirementsWorkflow.get_state)
     assert state.document == DOCUMENT and state.kind == "new_service"
+
+
+async def test_maintenance_must_say_what_it_concerns_before_the_document_is_generated(
+        env, worker):
+    handle = await start(env)
+    worker.kind, worker.concerns = "maintenance", None
+    await handle.execute_update(RequirementsWorkflow.answer_questions, ["Strengthen tests"])
+    with pytest.raises(WorkflowUpdateFailedError) as refused:
+        await handle.execute_update(RequirementsWorkflow.finalize)
+    assert "concerns the code, the repository's own tests or both" in str(
+        refused.value.cause)
+    # The user says it in a later turn; one that records nothing keeps it.
+    worker.concerns = "tests"
+    await handle.execute_update(RequirementsWorkflow.send_message, "Only the tests")
+    worker.concerns = None
+    await handle.execute_update(RequirementsWorkflow.send_message, "Done")
+    assert (await handle.query(RequirementsWorkflow.get_state)).concerns == "tests"
 
 
 async def test_idle_session_without_kind_writes_its_document(server, idle):

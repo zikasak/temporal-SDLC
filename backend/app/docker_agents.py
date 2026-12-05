@@ -208,7 +208,8 @@ _BACKEND = Path(__file__).resolve().parent.parent
 
 
 def default_agent_image(role: str, workspace_name: str) -> AgentImageBuild:
-    """The built-in agent image (Python 3.12, Java 21 and Maven), shared by the coding stages."""
+    """The built-in agent image (Python 3.12, Java 25 and Maven, Node.js with npm, pnpm and
+    corepack), shared by the coding stages."""
     return AgentImageBuild(
         context=_BACKEND, dockerfile=_BACKEND / 'app/agent_workflows/Dockerfile',
         build_args={'AGENT_ROLE': role, 'WORKSPACE_NAME': workspace_name},

@@ -28,7 +28,9 @@ from app.delivery.workspace import SessionWorkspace
 from app.github.checkout import (
     CHECKOUT_DIR, COMPONENT_SNAPSHOT, COMPONENT_TESTS_DIR, SNAPSHOT_DIR,
 )
-from app.implementation.activities import SEAM_DIR, checkout_parts, copy_service
+from app.implementation.activities import (
+    SEAM_DIR, checkout_parts, copy_service, is_service_file, is_unit_test_file,
+)
 from app.languages import RUNTIME_FILE, Language, StaticCheck, part_languages
 from app.requirements.document import without_repeated_tables
 from app.routing.parts import component_suite, read_routed_parts
@@ -47,6 +49,8 @@ logger = logging.getLogger(__name__)
 
 # The service as the delivery found it, recorded once before the first review.
 BASELINE_DIR = 'review-baseline'
+# Where the review finds the repository's own unit tests their author changed.
+UNIT_TESTS_DIR = 'unit-tests'
 MAX_FINDINGS_BYTES = 256 * 1024
 # The diff the reviewer reads; larger changes are cut and the reviewer reads the files.
 MAX_DIFF_CHARS = 2 * 1024 * 1024
@@ -89,18 +93,19 @@ class PreparedReview:
 
 
 def record_baseline(language: Language, session_dir: Path, unit_tests: bool = False) -> Path:
-    """The service sources the delivery started from: the repository's, or none, with its
-    own unit tests only with `unit_tests`. Taken once, so a later review compares with the
-    same sources whatever was pushed since."""
+    """The service sources the delivery started from: the repository's, or none; with
+    `unit_tests`, its own unit tests instead. Taken once, so a later review compares with
+    the same sources whatever was pushed since."""
     baseline = session_dir / BASELINE_DIR
-    target = baseline / ('service-with-tests' if unit_tests else 'service')
+    target = baseline / ('unit-tests' if unit_tests else 'service')
     if not target.is_dir():
         baseline.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=baseline) as temporary:
             clean = Path(temporary) / 'service'
             checkout = session_dir / CHECKOUT_DIR
             if checkout.is_dir():
-                copy_service(language, checkout, clean, unit_tests=unit_tests)
+                copy_regular_files(checkout, clean, include=partial(
+                    is_unit_test_file if unit_tests else is_service_file, language))
             else:
                 clean.mkdir()
             os.replace(clean, target)
@@ -221,18 +226,28 @@ def _delivery_changes(language: Language, session_dir: Path, context: dict[str, 
     routed to seams (`component_routes` in the context) also has its component tests
     reviewed, and the stubs of its component contract, which no author of the delivery
     may change; it has contract tests of its own only when `contract_tests` says so. A
-    maintenance task has none, and its change to the repository's own tests is reviewed
-    with the rest of it."""
+    maintenance task has none. The repository's own unit tests are reviewed as
+    unit-tests/ when their author changed them; a maintenance task about the tests alone
+    has no service of its own."""
     component = bool(context.get('component_routes'))
     contract = bool(context.get('contract_tests', not component))
-    unit_tests = bool(context.get('maintenance'))
-    service = SessionWorkspace(session_dir).service
-    if not service.is_dir():
+    workspace = SessionWorkspace(session_dir)
+    service, unit_tests = workspace.service, workspace.unit_tests
+    if not service.is_dir() and not unit_tests.is_dir():
         raise _unavailable()
-    service_before = record_baseline(language, session_dir, unit_tests=unit_tests)
-    copy_service(language, service, review / 'service', unit_tests=unit_tests)
-    diffs = changed_files(service_before, review / 'service', 'service')
-    sides = ['service']
+    diffs: dict[str, str] = {}
+    sides = []
+    if service.is_dir():
+        service_before = record_baseline(language, session_dir)
+        copy_service(language, service, review / 'service')
+        diffs.update(changed_files(service_before, review / 'service', 'service'))
+        sides.append('service')
+    if unit_tests.is_dir():
+        tests_before = record_baseline(language, session_dir, unit_tests=True)
+        copy_regular_files(unit_tests, review / UNIT_TESTS_DIR,
+                           include=partial(is_unit_test_file, language))
+        diffs.update(changed_files(tests_before, review / UNIT_TESTS_DIR, UNIT_TESTS_DIR))
+        sides.append(UNIT_TESTS_DIR)
     if contract:
         diffs.update(_contract_changes(language, session_dir, review))
         sides.append('tests')

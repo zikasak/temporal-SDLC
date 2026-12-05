@@ -1,4 +1,4 @@
-FROM maven:3.9.9-eclipse-temurin-21 AS java
+FROM maven:3.9.16-eclipse-temurin-25 AS java
 FROM node:24-slim AS node
 FROM python:3.12-slim
 # Git: repositories' own tests and checks scripts may call it, and so may the agents.
@@ -16,6 +16,14 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && npm install --global @earendil-works/pi-coding-agent@1.6.0 \
         @langfuse/pi-observability-plugin@0.1.2 && npm cache clean --force
 ENV PI_LANGFUSE_PLUGIN=/usr/local/lib/node_modules/@langfuse/pi-observability-plugin
+# Package managers of repositories' CI, for their checks scripts and the agents: pnpm, which
+# switches to the version a package.json pins in `packageManager`, and corepack, bundled
+# with Node, for the other managers it provides (its shims need `corepack enable
+# --install-directory` to a writable directory, since the agent is not root).
+RUN ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack \
+    && npm install --global pnpm@12.26.0 && npm cache clean --force \
+    && corepack --version && pnpm --version
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN pip install --no-cache-dir langchain==1.4.2 langfuse==4.16.0
 # The Claude Agent SDK bundles the Claude Code CLI that serves the Claude adapter; its
 # credentials arrive as environment variables at run time. Its MCP package serves the

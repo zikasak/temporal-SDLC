@@ -1,7 +1,7 @@
 """The repository's own checks, run by verification as its CI would run them.
 
 A repository the pipeline works on carries a checks script, CHECKS_SCRIPT, which an
-onboarding writes and every implementation author may run: it installs each part's
+onboarding writes and every author may read: it installs each part's
 dependencies, builds each part and runs its own unit tests, in whatever language, and
 exits non-zero when anything fails. Nothing here knows the repository's CI, languages or
 tools: the script is the whole interface, so the repository, its implementation and its CI
@@ -12,7 +12,8 @@ sandbox's agent image (Python, Java with Maven, Node.js, Git), with a network bu
 credentials. Its output is mostly noise for whoever has to fix a failure: dependency
 downloads, passing tests, progress bars, the same traceback many times over. A failure is
 cut down to what matters without the LLM (failure_excerpt), and only that excerpt is given
-to the LLM to say where the problem is (analyze_checks_failure)."""
+to the LLM to say where the problem is, and whose it is to fix: the code's author or the
+unit tests' author (analyze_checks_failure)."""
 
 import dataclasses
 import hashlib
@@ -22,6 +23,7 @@ import re
 import shutil
 import tempfile
 import uuid
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +36,7 @@ from app.agent_workflows.host import session_language
 from app.config import GENERATED_CODE_DIR
 from app.delivery.workspace import SessionWorkspace
 from app.github.checkout import CHECKOUT_DIR, COMPONENT_TESTS_DIR, TESTS_DIR, replace_files
-from app.implementation.activities import published_files
+from app.implementation.activities import is_service_file, is_unit_test_file
 from app.llm.limits import PROVIDER_LIMIT_ERROR, is_limit_error, retry_after
 from app.temporal.tracing import trace_activity
 
@@ -352,15 +354,17 @@ def checks_excerpt(log: str, limit: int = EXCERPT_CHARS) -> str:
 
 def assemble_repository(language: Any, session_dir: Path, target: Path) -> None:
     """The repository as the delivery would push it, without Git metadata: the checkout,
-    with the implementation author's published tree and the contract tests' author's suite
-    put in place as publication puts them."""
+    with the implementation author's published tree, the unit test author's and the
+    contract tests' author's suite put in place as publication puts them."""
     workspace = SessionWorkspace(session_dir)
     checkout = workspace.checkout
     shutil.copytree(checkout, target, symlinks=False,
                     ignore=lambda directory, names: ['.git'] if Path(directory) == checkout else [])
     service = workspace.service
     if service.is_dir():
-        replace_files(service, target, published_files(language, service))
+        replace_files(service, target, partial(is_service_file, language))
+    if workspace.unit_tests.is_dir():
+        replace_files(workspace.unit_tests, target, partial(is_unit_test_file, language))
     suite = workspace.suite
     if suite.is_dir():
         replace_files(suite, target / TESTS_DIR, lambda relative: True)
@@ -428,21 +432,20 @@ async def run_repository_checks(session_id: str, language: str) -> dict[str, Any
 
 
 ANALYSIS_PROMPT = """The checks script of a repository (its builds and unit tests, as its
-CI runs them) failed after a coding agent changed the code. Below is the relevant part of
+CI runs them) failed after coding agents changed the repository. Below is the relevant part of
 the script's output: first every test that failed with what it failed with, then the rest
 of the output about the failure; passing tests, downloads and repeated failures were left
 out.
 
 Say where the problem is, for the agent that will fix it. Answer with a JSON object and
-nothing else: {{"cause": "code" or "environment", "summary": "<one sentence: what fails and
-why>", "files": ["<path of a file to look at>", ...], "instructions": "<what to change,
-concretely: which code or which test and how; say whether the code broke what a test rightly
-asserts, or a test asserts what the change rightly altered>"}}.
-
-Name every failed test in the instructions, with the command that runs just those tests, so
-the agent can see them fail and pass. Give one diagnosis, the one the output supports best,
-not a list of possibilities to check; when the output cannot tell two causes apart, say
-which evidence the agent should look at to decide, and what to change in each case.
+nothing else: {{"cause": "code" or "environment", "target": "implementation" or
+"unit_tests", "summary": "<one sentence: what fails and why>", "files": ["<path of a file
+to look at>", ...], "instructions": "<what to change, concretely: which code or which test
+and how>"}}.
+{authors}
+Name every failed test in the instructions. Give one diagnosis, the one the output supports
+best, not a list of possibilities to check; when the output cannot tell two causes apart,
+say which evidence the agent should look at to decide, and what to change in each case.
 
 The cause is "environment" only when the failure is the sandbox's, not the repository's:
 a program the checks call is not installed (such as `git` not found), or the network or a
@@ -452,6 +455,41 @@ is "code".
 {findings}
 {excerpt}"""
 
+# Who may fix the failure, as the analysis is told: the code's author, the unit tests'
+# author or both. Neither sees the other's files.
+AUTHORS_PROMPT = {
+    'implementation': """
+Two authors work on the repository and never see each other's files. "implementation"
+changes the code, its build files and the checks script, and never sees a test: it gets
+only the failure output. "unit_tests" changes the repository's own unit and integration
+tests, and sees only them, the build configuration and stubs of the code (its signatures and
+documentation, never its bodies); it cannot run the tests. Set "target" to the author that
+has to change something: "implementation" when the code or the build broke what a test
+rightly asserts, or the build itself fails; "unit_tests" when a test asserts what the
+change rightly altered, or no longer compiles against a changed signature, and the code is
+right. Write the instructions for that author alone.""",
+    'only_implementation': """
+Only "implementation" may change anything here: it changes the code, its build files and
+the checks script, and never sees a test, so it works from the failure output alone. Set
+"target" to "implementation".""",
+    'only_unit_tests': """
+Only "unit_tests" may change anything here: the code stays exactly as it is, and that
+author changes the repository's own unit and integration tests, seeing only them, the build
+configuration and stubs of the code (its signatures and documentation, never its bodies). It
+cannot run the tests. Set "target" to "unit_tests"; a test that fails because the code is
+wrong is left as it is, and the instructions say so.""",
+}
+
+
+def authors_prompt(authors: list[str] | None) -> str:
+    """What the analysis is told about who may fix the failure."""
+    if authors == ['unit_tests']:
+        return AUTHORS_PROMPT['only_unit_tests']
+    if authors == ['implementation']:
+        return AUTHORS_PROMPT['only_implementation']
+    return AUTHORS_PROMPT['implementation']
+
+
 # What the analysis is told when the delivery is being corrected for code review findings.
 FINDINGS_PROMPT = """
 The change is being corrected for these code review findings, numbered, each about what
@@ -459,9 +497,9 @@ the contract requires of the change; they are the authority on what the change r
 alters. A failed test that asserts the very behaviour a finding requires to change is
 wrong, not the code:
 {findings}
-The agent that fixes the checks may change the code and the repository's own unit tests.
-It may not change the tests in {fixed_dirs}: other authors own them, or none in this
-delivery does. When failed tests there assert what a finding requires to change, add to
+The authors that fix the checks may change the code and the repository's own unit tests,
+each as said above. No author may change the tests in {fixed_dirs} for the checks: other
+authors own them, or none in this delivery does. When failed tests there assert what a finding requires to change, add to
 the JSON object "conflict": {{"finding": <its number>, "tests": ["<each such failed test>",
 ...], "reason": "<one sentence: what the tests assert and what the finding requires>"}},
 and say in the instructions to keep the behaviour those tests assert, leaving that finding
@@ -477,10 +515,9 @@ def fallback_analysis(excerpt: str) -> dict[str, Any]:
     """What the fixing agent is told when the LLM could not analyse the failure."""
     first = next((line.strip() for line in excerpt.splitlines()
                   if _SIGNAL.search(line)), 'The checks script failed.')
-    return {'cause': 'code', 'summary': first[:300], 'files': [],
+    return {'cause': 'code', 'target': 'implementation', 'summary': first[:300], 'files': [],
             'instructions': ("The repository's checks script failed. Find the cause in its "
-                             'output in `checks` and fix it; run the script again before you '
-                             'finish.'),
+                             'output in `checks` and fix it.'),
             'analysed': False}
 
 
@@ -528,7 +565,8 @@ def parse_analysis(text: str, findings: int = 0) -> dict[str, Any] | None:
         files = []
     cause = 'environment' if data.get('cause') == 'environment' else 'code'
     conflict = parse_conflict(data.get('conflict'), findings) if cause == 'code' else None
-    return {'cause': cause,
+    target = 'unit_tests' if data.get('target') == 'unit_tests' else 'implementation'
+    return {'cause': cause, 'target': target,
             'summary': str(data.get('summary') or '')[:500],
             'files': [str(item)[:300] for item in files[:20]],
             'instructions': data['instructions'][:ANALYSIS_CHARS], 'analysed': True,
@@ -538,11 +576,13 @@ def parse_analysis(text: str, findings: int = 0) -> dict[str, Any] | None:
 @activity.defn
 @trace_activity('analyze-checks-failure', feature='verification', input_parameter='session_id')
 async def analyze_checks_failure(session_id: str, excerpt: str,
-                                 findings: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                                 findings: list[dict[str, Any]] | None = None,
+                                 authors: list[str] | None = None) -> dict[str, Any]:
     """Activity 'analyze_checks_failure': the LLM's analysis of where a failure of the
     repository's checks is, from the excerpt of their output: its `cause` (`code`, or
-    `environment` when the sandbox, not the repository, is at fault), `summary`, `files`
-    and `instructions`. Told the code review `findings` the delivery is being corrected
+    `environment` when the sandbox, not the repository, is at fault), the `target` author
+    of the fix among `authors` (`implementation`, `unit_tests`; both when None),
+    `summary`, `files` and `instructions`. Told the code review `findings` the delivery is being corrected
     for, it may find failed tests no author may change that one of them contradicts: its
     `conflict` names the finding, numbered from 1, the tests and why. A provider whose
     limits are spent raises a PROVIDER_LIMIT_ERROR, for the workflow to wait and ask again;
@@ -554,7 +594,8 @@ async def analyze_checks_failure(session_id: str, excerpt: str,
         model = one_shot(await get_model('diagnosis'))
         async with native_session(model):
             reply = await model.ainvoke([HumanMessage(content=ANALYSIS_PROMPT.format(
-                findings=findings_prompt(findings), excerpt=excerpt[:EXCERPT_CHARS]))])
+                authors=authors_prompt(authors), findings=findings_prompt(findings),
+                excerpt=excerpt[:EXCERPT_CHARS]))])
     except Exception as exc:
         if is_limit_error(exc):
             raise ApplicationError('The model provider\'s limits were reached.',

@@ -59,7 +59,7 @@ type RequirementRoute = {
 // `tests` are the failing tests the diagnosis found broken: the only ones a repair may change.
 // `suite` names the tests a repair of a change with component tests corrected.
 type RepairRound = {
-  attempt: number; target: "implementation" | "tests"; tests: TestRef[]; summary: string;
+  attempt: number; target: "implementation" | "tests" | "unit_tests"; tests: TestRef[]; summary: string;
   suite?: "contract" | "component";
 };
 type PartCounts = { tests: number; passed: number; failures: number; errors: number; skipped: number };
@@ -83,7 +83,7 @@ type VerificationResult = {
 };
 
 // `review` runs a failed code review again, or goes on from a failed correction of its findings.
-export type GenerationStage = "server" | "tests" | "documentation" | "repository" | "review";
+export type GenerationStage = "server" | "tests" | "unit_tests" | "documentation" | "repository" | "review";
 // The kind of task a session delivers, as the requirements session recorded it.
 export type TaskKind = "new_service" | "api_change" | "bugfix" | "maintenance" | "docs";
 const taskKinds: TaskKind[] = ["new_service", "api_change", "bugfix", "maintenance", "docs"];
@@ -95,10 +95,13 @@ export function taskKind(value: unknown): TaskKind | null {
 // `repeats`: the finding was reported again after a correction did not settle it.
 // `unresolved`: why no author of the delivery settled a finding left open.
 type ReviewFinding = {
-  summary: string; path?: string; target: "implementation" | "tests" | "both"; reason: string; repeats?: number;
+  summary: string; path?: string; target: "implementation" | "tests" | "both" | "unit_tests"; reason: string;
+  repeats?: number;
   unresolved?: string;
 };
 type ReviewRound = { round: number; findings: ReviewFinding[]; instructions?: string };
+// The unit test files their author changed.
+type UnitTests = { changed: string[] };
 // Questions a coding agent asked; its run is paused until they are answered, and only
 // that agent sees the answers.
 type AgentQuestions = { workflow_id: string; stage: string; questions: Question[] };
@@ -116,6 +119,9 @@ export type DeliveryProgress = {
   // The component tests of a change's criteria routed to a seam of the code.
   component_tests: TestSuite | null;
   component_tests_error: string | null;
+  // The repository's own unit tests as their author, who never sees the code, changed them.
+  unit_tests: UnitTests | null;
+  unit_tests_error: string | null;
   documentation: Documentation | null;
   documentation_error: string | null;
   routing_status: RoutingStatus;
@@ -274,7 +280,7 @@ function repairRounds(value: unknown): RepairRound[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item) => isObject(item) &&
     typeof item.attempt === "number" && typeof item.summary === "string" &&
-    (item.target === "implementation" || item.target === "tests")).map((item) => ({
+    ["implementation", "tests", "unit_tests"].includes(String(item.target))).map((item) => ({
     ...item,
     tests: Array.isArray(item.tests) ? item.tests.filter((test: unknown): test is TestRef =>
       isObject(test) && typeof test.class_name === "string" && typeof test.name === "string") : [],
@@ -348,7 +354,7 @@ function reviewRounds(value: unknown): ReviewRound[] {
     round: item.round as number,
     findings: Array.isArray(item.findings) ? item.findings.filter((finding: unknown): finding is ReviewFinding =>
       isObject(finding) && typeof finding.summary === "string" && typeof finding.reason === "string" &&
-      ["implementation", "tests", "both"].includes(String(finding.target)) &&
+      ["implementation", "tests", "both", "unit_tests"].includes(String(finding.target)) &&
       (finding.path === undefined || typeof finding.path === "string")) : [],
     ...(typeof item.instructions === "string" ? { instructions: item.instructions } : {}),
   }));
@@ -451,6 +457,8 @@ export function deliveryProgress(value: Record<string, unknown>, repository: Rep
     tests_error: text(value.tests_error),
     component_tests: testSuite(value.component_tests),
     component_tests_error: text(value.component_tests_error),
+    unit_tests: isObject(value.unit_tests) ? { changed: strings(value.unit_tests.changed) } : null,
+    unit_tests_error: text(value.unit_tests_error),
     documentation: isObject(value.documentation)
       ? { changed_files: strings(value.documentation.changed_files) } : null,
     documentation_error: text(value.documentation_error),
@@ -507,6 +515,7 @@ export function answeredProgress(progress: DeliveryProgress, workflowId: string)
 const agentLabels: Record<string, string> = {
   implementation: "The implementation agent",
   tests: "The test agent",
+  unit_tests: "The unit test agent",
   documentation: "The documentation agent",
   diagnosis: "The reviewer of the failed tests",
   routing: "The router of the acceptance criteria",
@@ -514,7 +523,7 @@ const agentLabels: Record<string, string> = {
 };
 
 /** The order the agent groups are shown in: by stage, whatever order the agents asked in. */
-const agentStageOrder = ["implementation", "diagnosis", "tests", "documentation"];
+const agentStageOrder = ["implementation", "diagnosis", "tests", "unit_tests", "documentation"];
 
 function agentStageRank(stage: string) {
   const rank = agentStageOrder.indexOf(stage);
@@ -736,6 +745,7 @@ export function retriedProgress(progress: DeliveryProgress, stage: GenerationSta
     ...(stage === "server"
       ? { code_error: null, implementation: null, implementation_error: null }
       : stage === "tests" ? { tests: null, tests_error: null, component_tests: null, component_tests_error: null }
+      : stage === "unit_tests" ? { unit_tests_error: null }
       : stage === "documentation" ? { documentation: null, documentation_error: null } : {}),
     // A seam that was not added, or whose baseline proved nothing, is added again.
     ...(stage === "tests" && change && (progress.seam_status === "error" ||
@@ -1157,6 +1167,7 @@ function Publication({ progress, documentation, retrying, disabled, onRetry }: {
 
 const findingTargets: Record<ReviewFinding["target"], string> = {
   implementation: "implementation", tests: "tests", both: "implementation and tests",
+  unit_tests: "unit tests",
 };
 
 /** The code review rounds of a verified delivery, and what the user may do when they end
@@ -1258,6 +1269,12 @@ function DocumentationResults({ progress, retrying, disabled, onRetry }: {
   );
 }
 
+/** Who a repair round sends back, as the page names them. */
+function repairTarget(round: RepairRound) {
+  if (round.target === "tests" && round.suite) return `${round.suite} tests`;
+  return round.target === "unit_tests" ? "unit tests" : round.target;
+}
+
 export function DeliveryResults({ progress, kind = null, documentation = false, onboarding = false, retrying, disabled, onRetry, onFindings, onRephrase }: {
   progress: DeliveryProgress;
   // The kind of task the session delivers, when it records one.
@@ -1302,8 +1319,7 @@ export function DeliveryResults({ progress, kind = null, documentation = false, 
   const service = progress.implementation ? "built" : progress.implementation_error ? "build failed" : "building";
   const repairs = progress.repairs.length > 0 && <ol className="verification-failures">
     {progress.repairs.map((round) => <li key={round.attempt}>
-      <strong>Repair round {round.attempt}: {round.target === "tests" && round.suite
-        ? `${round.suite} tests` : round.target} corrected</strong>
+      <strong>Repair round {round.attempt}: {repairTarget(round)} corrected</strong>
       {round.tests.length > 0 && <span>
         Tests found broken: {round.tests.map((test) => `${test.class_name}.${test.name}`).join(", ")}
       </span>}
@@ -1341,7 +1357,7 @@ export function DeliveryResults({ progress, kind = null, documentation = false, 
         Tests failed. Deciding whether the implementation or the tests are wrong…
       </p>}
       {stage === "repairing" && repairing && <p role="status">
-        Repair round {repairing.attempt}: correcting the {repairing.target}…
+        Repair round {repairing.attempt}: correcting the {repairTarget(repairing)}…
       </p>}
       {stage === "not_applicable" && <p>Verification is not available for this session.</p>}
       {onboarding && progress.existing_code_changed && <p role="status">
@@ -1370,13 +1386,28 @@ export function DeliveryResults({ progress, kind = null, documentation = false, 
           {retrying === "tests" ? "Restarting test generation…" : "Retry test generation"}
         </button>
       </div>}
+      {progress.unit_tests_error && <div className="generation-failure">
+        <p role="alert">{progress.unit_tests_error}</p>
+        <button type="button" className="generate-button" disabled={disabled}
+          onClick={() => onRetry("unit_tests")}>
+          {retrying === "unit_tests" ? "Restarting the unit tests…" : "Retry the unit tests"}
+        </button>
+      </div>}
+      {progress.unit_tests && progress.unit_tests.changed.length > 0 && <p className="verification-builds">
+        Unit tests changed by their author: {progress.unit_tests.changed.join(", ")}
+      </p>}
       {progress.verification_error && <p role="alert">{progress.verification_error}</p>}
       {maintenance && progress.verification_error && !progress.implementation_error &&
-        <div className="generation-failure">
-          <button type="button" className="generate-button" disabled={disabled}
+        !progress.unit_tests_error && <div className="generation-failure">
+          {/* A maintenance task retries the author that made its change: the code's, or the
+              unit tests' when it concerns the tests alone. */}
+          {progress.implementation ? <button type="button" className="generate-button" disabled={disabled}
             onClick={() => onRetry("server")}>
             {retrying === "server" ? "Making the change again…" : "Make the change again"}
-          </button>
+          </button> : <button type="button" className="generate-button" disabled={disabled}
+            onClick={() => onRetry("unit_tests")}>
+            {retrying === "unit_tests" ? "Writing the unit tests again…" : "Write the unit tests again"}
+          </button>}
         </div>}
       {unverified && <div className="generation-failure">
         <button type="button" className="generate-button" disabled={disabled}

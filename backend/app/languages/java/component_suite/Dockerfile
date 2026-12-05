@@ -1,7 +1,7 @@
 # Trusted runner of the component tests: the suite, written from the component contract's
 # stubs alone, compiled and run in-process against the service's classes, which only this
 # build adds. The tests run without a network; only this build downloads anything.
-FROM maven:3.9.9-eclipse-temurin-21
+FROM maven:3.9.16-eclipse-temurin-25
 RUN useradd --create-home --uid 10001 tester && mkdir /tests /runner \
     && chown tester:tester /tests /runner
 USER tester

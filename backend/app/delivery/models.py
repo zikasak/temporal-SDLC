@@ -14,15 +14,17 @@ from app.github.models import (
     RepositoryPublication, RepositorySelection,
 )
 from app.llm.questions import Question
-from app.requirements.models import Requirement, TaskKind
+from app.requirements.models import MaintenanceConcerns, Requirement, TaskKind
 from app.review.models import FindingsAcceptance, ReviewRound
 from app.routing.models import RequirementRoute, RoutingStatus
 from app.verification.models import TestFailure, VerificationResult, VerificationStatus
 
 # `review` runs a failed code review again on the verified delivery, or goes on from a
 # correction of review findings that did not pass verification.
-RetryStage = Literal['server', 'tests', 'documentation', 'repository', 'review']
-RETRY_STAGES = ('server', 'tests', 'documentation', 'repository', 'review')
+# `unit_tests` starts the repository's own unit tests' author, and the verification after
+# it, over.
+RetryStage = Literal['server', 'tests', 'unit_tests', 'documentation', 'repository', 'review']
+RETRY_STAGES = ('server', 'tests', 'unit_tests', 'documentation', 'repository', 'review')
 NAMED_TESTS = 5
 # How many answered rounds of agent questions a delivery keeps for its later agents.
 MAX_AGENT_ANSWERS = 20
@@ -124,6 +126,8 @@ class Brief(TypedDict):
     requirements_document: str
     # Requirements of the repository's contract that the change ends.
     retired: list[Requirement]
+    # What a maintenance task concerns: its code, its own tests or both.
+    concerns: NotRequired[MaintenanceConcerns]
 
 
 class AgentQuestions(TypedDict):
@@ -196,6 +200,15 @@ class TaskSpec:
     architecture_only: bool = False
 
 
+def maintenance_concerns(spec: TaskSpec) -> MaintenanceConcerns | None:
+    """What a maintenance task concerns, as its interview recorded it; None for any other
+    kind. The code's author runs for `code` and `both`, the unit tests' author for `tests`
+    and `both`."""
+    if spec.kind != 'maintenance':
+        return None
+    return (spec.brief or {}).get('concerns') or 'code'
+
+
 @dataclass
 class DeliveryProgress:
     """Each stage's result or error, as the session API reports them."""
@@ -207,6 +220,11 @@ class DeliveryProgress:
     implementation_error: str | None = None
     tests: dict[str, Any] | None = None
     tests_error: str | None = None
+    # The repository's own unit tests as their author, on the test side, last changed
+    # them: the stage result, with the files it `changed`. None while it has not run: it
+    # runs for a maintenance task about the tests and when the checks fail on a test.
+    unit_tests: dict[str, Any] | None = None
+    unit_tests_error: str | None = None
     # The component tests of a change's criteria routed to a seam of the code, written
     # beside its contract tests: the stage result, with `added_tests`.
     component_tests: dict[str, Any] | None = None
@@ -835,6 +853,8 @@ def interrupted(state: DeliveryState) -> DeliveryState:
             progress.documentation_error = STOPPED
         elif state.spec.kind == 'bugfix':
             progress.tests_error = STOPPED
+        elif state.spec.kind == 'maintenance' and maintenance_concerns(state.spec) == 'tests':
+            progress.unit_tests_error = STOPPED
         elif state.spec.onboarding or state.spec.kind == 'maintenance':
             progress.implementation_error = STOPPED
         elif not progress.code:

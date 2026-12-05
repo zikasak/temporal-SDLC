@@ -27,7 +27,8 @@ with workflow.unsafe.imports_passed_through():
     from app.temporal.execution_fields import execution_fields, task_fields
     from app.requirements.document import render_requirements_markdown
     from app.requirements.models import (
-        CHANGE_KINDS, CONTRACT_KINDS, DIRECT_KINDS, KIND_PROBLEM, RequirementsState,
+        CHANGE_KINDS, CONCERNS_PROBLEM, CONTRACT_KINDS, DIRECT_KINDS, KIND_PROBLEM,
+        RequirementsState,
         numbered_after,
     )
     from app.requirements.prompt import kind_selector_choice, opening_message
@@ -617,6 +618,9 @@ class RequirementsWorkflow(Interview[RequirementsState], ReviewedInterview, _Del
         if not self.state.kind:
             # Also with force: the task flow creates its later stages for the kind.
             raise ValueError(KIND_PROBLEM)
+        if self.state.kind == "maintenance" and not self.state.concerns:
+            # Who works on the task: the code's author, the unit tests' author or both.
+            raise ValueError(CONCERNS_PROBLEM)
         if not (force and self._review_running()):
             if (self.state.status != "interviewing"
                     or self.state.messages[-1]["role"] == "user"):
@@ -671,7 +675,7 @@ class RequirementsWorkflow(Interview[RequirementsState], ReviewedInterview, _Del
             result = await workflow.execute_activity(
                 requirements_turn,
                 args=[self.state.messages, self.state.requirements, self.state.kind,
-                      self.state.retired],
+                      self.state.retired, self.state.concerns],
                 start_to_close_timeout=timedelta(minutes=6),
                 schedule_to_close_timeout=timedelta(minutes=7),
                 retry_policy=RetryPolicy(maximum_attempts=1),
@@ -685,6 +689,7 @@ class RequirementsWorkflow(Interview[RequirementsState], ReviewedInterview, _Del
             self.state.requirements = result["requirements"]
             self.state.kind = result["kind"]
             self.state.retired = result["retired"]
+            self.state.concerns = result.get("concerns")
             ok = True
         self.state.status = "interviewing"
         return ok
@@ -834,7 +839,8 @@ class RequirementsWorkflow(Interview[RequirementsState], ReviewedInterview, _Del
             kind=self.state.kind,
             brief={"requirements": self.state.requirements,
                    "requirements_document": document,
-                   "retired": self.state.retired},
+                   "retired": self.state.retired,
+                   **({"concerns": self.state.concerns} if self.state.concerns else {})},
             language=contract["language"],
             repository=self.state.repository,
             checkout=self.state.checkout,
