@@ -27,11 +27,12 @@ from app.agent_workflows.runtime import (
     ANSWERS_FILENAME, INTERRUPTED_EXIT, PAUSE_EXIT, REQUIREMENTS_SNAPSHOT, STATE_FILENAME,
 )
 # The images pulled ahead of use, by digest; the languages build their runners on them.
-from app.images import PLAYWRIGHT_IMAGE, PREPULLED_IMAGES  # noqa: F401
+from app.images import DOCKER_DAEMON_IMAGE, PLAYWRIGHT_IMAGE, PREPULLED_IMAGES  # noqa: F401
 from app.llm.limits import LIMIT_FILENAME, MESSAGE_CHARS, PROVIDER_LIMIT_EXIT
 from app.config import PI_CREDENTIALS_DIR, PI_CREDENTIALS_SHARED
 from app.llm.factory import NO_API_KEY
 from app.llm.questions import Question, normalize_questions
+from app.settings.build_cache import CACHE_TAG, BuildCacheRegistry, cache_repository
 from app.settings.models import ModelSettings, SETTINGS_FILENAME, WORKFLOW_LABELS, WorkflowType
 from app.settings.endpoint import OpenAIEndpoint, get_openai_endpoint
 from app.settings.storage import get_workflow_settings
@@ -214,6 +215,105 @@ def default_agent_image(role: str, workspace_name: str) -> AgentImageBuild:
         context=_BACKEND, dockerfile=_BACKEND / 'app/agent_workflows/Dockerfile',
         build_args={'AGENT_ROLE': role, 'WORKSPACE_NAME': workspace_name},
     )
+
+
+# Where the agent reaches its own Docker daemon: the daemon's alias on their network.
+DOCKER_DAEMON_HOST = 'tcp://docker:2375'
+# How long a Docker daemon of an agent's own may take to answer before its agent starts.
+DOCKER_DAEMON_START_SECONDS = 120
+
+
+# Where the agent's builds read their cache: the read-only proxy's alias and port on the
+# agent's network (app/agent_workflows/registry_proxy.py).
+CACHE_PROXY = 'cache:5000'
+
+
+@dataclass(frozen=True)
+class DockerDaemon:
+    """A Docker daemon of the agent's own: a Docker-in-Docker container beside it, on a
+    network of their own, removed with the agent. The agent reaches only this daemon, not
+    the worker's (other sessions' containers, images and credentials); the daemon itself
+    is privileged on the worker's, which only the worker's own sandbox (Sysbox) contains.
+
+    With `registry` and `repository` (`owner/name`), a proxy on the same network serves
+    that repository's build cache from the registry read-only at CACHE_PROXY: it holds the
+    registry's login, which the agent never gets."""
+    registry: BuildCacheRegistry | None = None
+    repository: str | None = None
+
+    @property
+    def cached(self) -> bool:
+        return self.registry is not None and self.repository is not None
+
+    def cache_ref(self) -> str:
+        """The cache as the agent's builds name it, through the proxy."""
+        assert self.repository is not None
+        return f'{CACHE_PROXY}/{cache_repository(self.repository)}:{CACHE_TAG}'
+
+
+async def _start_cache_proxy(name: str, network: str, image: str, daemon: DockerDaemon,
+                             environment: dict[str, str]) -> None:
+    """Start the read-only proxy to the repository's build cache, `name`, from the agent
+    image on the agent's `network`, as `cache` there. Its login is forwarded by name
+    from `environment`, never in its arguments."""
+    registry, repository = daemon.registry, daemon.repository
+    assert registry is not None and repository is not None
+    environment.update({
+        'CACHE_UPSTREAM': registry.upstream,
+        'CACHE_LOCAL_REPOSITORY': cache_repository(repository),
+        'CACHE_REMOTE_REPOSITORY': registry.remote_repository(repository),
+        'CACHE_USERNAME': registry.username or '',
+        'CACHE_PASSWORD': registry.password or ''})
+    names = [argument for key in ('CACHE_UPSTREAM', 'CACHE_LOCAL_REPOSITORY',
+                                  'CACHE_REMOTE_REPOSITORY', 'CACHE_USERNAME',
+                                  'CACHE_PASSWORD') for argument in ('-e', key)]
+    await docker(
+        'run', '-d', '--name', name, '--network', network,
+        '--network-alias', CACHE_PROXY.split(':')[0], '--cap-drop=ALL',
+        '--security-opt=no-new-privileges', '--pids-limit=256', '--memory=256m',
+        '--cpus=1', '--user', '10001:10001', *names, '--entrypoint', 'python', image,
+        '/opt/registry_proxy.py', env=environment, timeout=120)
+
+
+async def _start_docker_daemon(name: str, network: str, daemon: DockerDaemon) -> None:
+    """Start the agent's own Docker daemon `name` on `network`, as `docker` there, and
+    wait until it answers. Privileged, as Docker-in-Docker must be: contained by the
+    worker's own sandboxed daemon (AGENT_DOCKER_DAEMON)."""
+    await ensure_image(DOCKER_DAEMON_IMAGE)
+    await docker('network', 'create', network, timeout=60)
+    # The proxy serves the cache over plain HTTP, on the agent's network only.
+    insecure = ['--insecure-registry', CACHE_PROXY] if daemon.cached else []
+    await docker(
+        'run', '-d', '--name', name, '--network', network, '--network-alias', 'docker',
+        '--privileged', '--memory=4g', '--cpus=2', '--pids-limit=4096',
+        # Plain TCP, reachable only on the agent's network.
+        '-e', 'DOCKER_TLS_CERTDIR=', DOCKER_DAEMON_IMAGE,
+        'dockerd', '--host=tcp://0.0.0.0:2375', '--tls=false', *insecure, timeout=120)
+    deadline = time.monotonic() + DOCKER_DAEMON_START_SECONDS
+    while True:
+        try:
+            await docker('exec', name, 'docker', '--host=tcp://127.0.0.1:2375', 'version',
+                         timeout=30)
+            return
+        except Exception:
+            if time.monotonic() > deadline:
+                raise RuntimeError('The agent\'s Docker daemon did not start within '
+                                   f'{DOCKER_DAEMON_START_SECONDS} seconds') from None
+            await asyncio.sleep(1)
+
+
+async def _remove_docker_daemon(name: str, proxy: str, network: str) -> None:
+    """Remove the agent's own daemon, with what it stored, its cache proxy and their
+    network; a failure here is only logged."""
+    for container in (name, proxy):
+        try:
+            await docker('rm', '-f', '-v', container, timeout=120)
+        except Exception:
+            logger.warning('Could not remove the agent\'s container %s', container)
+    try:
+        await docker('network', 'rm', network, timeout=60)
+    except Exception:
+        logger.warning('Could not remove the agent\'s network %s', network)
 
 
 MIN_SECRET_LENGTH = 8
@@ -959,11 +1059,13 @@ async def write_skills_snapshot(workspace: Path, role: str, session_id: str) -> 
 
 async def run_agent(role: str, session_id: str, workspace: Path,
                     output: Path, output_name: str, log_path: Path, *,
-                    image_build: AgentImageBuild, paused: Path) -> None:
+                    image_build: AgentImageBuild, paused: Path,
+                    daemon: DockerDaemon | None = None) -> None:
     """Copy only prepared inputs in and a single output tree out. The only host mounts are
     the Pi credential files and their shared lock directory, when the Pi harness is
     selected. An agent that asks the user something raises AgentPaused once its whole
-    workspace is kept in `paused`; any other end discards what was kept there."""
+    workspace is kept in `paused`; any other end discards what was kept there. With
+    `daemon`, the agent gets a Docker daemon of its own (DockerDaemon)."""
     label = role.replace('_', '-')
     name = _container_name(role, session_id)
     agent_image = await _agent_image(role, image_build)
@@ -996,8 +1098,20 @@ async def run_agent(role: str, session_id: str, workspace: Path,
     kept = interrupted = False
     # Whether this run continues the one kept in `paused`, whose copy the workspace holds.
     continuing = await run_sync((workspace / STATE_FILENAME).is_file)
+    daemon_name, proxy_name, network = f'{name}-docker', f'{name}-cache', f'{name}-net'
+    daemon_args: list[str] = []
+    if daemon is not None:
+        daemon_args = ['--network', network, '-e', f'DOCKER_HOST={DOCKER_DAEMON_HOST}']
+        if daemon.registry is not None and daemon.registry.password:
+            remember_secret(daemon.registry.password)
     try:
         await _build_image(image_build, agent_image, log_path.parent / 'agent-build.log')
+        if daemon is not None:
+            await _start_docker_daemon(daemon_name, network, daemon)
+            if daemon.cached:
+                # Its own environment: the login never joins the agent's.
+                await _start_cache_proxy(proxy_name, network, agent_image, daemon,
+                                         dict(os.environ))
         await docker(
             'create', '--name', name, '--cap-drop=ALL',
             # Threads count as processes: the CLI and a Maven build's JVMs need room. No
@@ -1011,7 +1125,8 @@ async def run_agent(role: str, session_id: str, workspace: Path,
             # repository's pytest.ini with it started a worker, each with its own Temporal
             # dev server, per host core, and the container's 4 GB killed the agent's CLI.
             '-e', f'PYTEST_XDIST_AUTO_NUM_WORKERS={AGENT_TEST_WORKERS}',
-            *openai_args, *trace_args, *setting_args, *adapter_args, agent_image, env=environment,
+            *openai_args, *trace_args, *setting_args, *adapter_args, *daemon_args, agent_image,
+            env=environment,
         )
         archive = workspace.parent / 'workspace.tar'
 
@@ -1092,3 +1207,5 @@ async def run_agent(role: str, session_id: str, workspace: Path,
             await docker('rm', '-f', name, timeout=30)
         except Exception:
             activity.logger.warning('Could not remove agent container %s', name)
+        if daemon is not None:
+            await _remove_docker_daemon(daemon_name, proxy_name, network)

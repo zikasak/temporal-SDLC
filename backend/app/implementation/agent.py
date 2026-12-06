@@ -260,10 +260,44 @@ the API on 0.0.0.0:8080 as a non-root user. Exclude build output, tests and loca
 environments in .dockerignore. Do not put secrets in files.
 Locate code with list_files and search_files and read only the relevant line ranges with
 read_file. Use shell for builds and anything else. Do not generate, read, or execute
-tests. You have no Docker daemon; the outer worker will build the Dockerfile.
+tests. {docker}
 Every file you write is pushed to a new branch of the repository once the tests pass.
 Only finish once the Dockerfile is complete.
 """
+
+NO_DOCKER = 'You have no Docker daemon; the outer worker will build the Dockerfile.'
+
+DOCKER_PROMPT = """You have a Docker daemon of your own for this run (DOCKER_HOST is set; it
+takes no other work and is removed when you finish). Before you finish, build the image
+from /workspace/service and fix what fails:
+  docker buildx build {cache}-t onboarding-service .
+then start it with `docker run -d --name onboarding-service -p 8080:8080 onboarding-service`
+and check that it starts and serves: the daemon runs elsewhere, so its published port is
+reached at http://docker:8080, not localhost. Any HTTP answer from the API will do; read
+`docker logs onboarding-service` when there is none, fix the Dockerfile and build again.
+Remove the container once it serves. The outer worker still builds your Dockerfile itself
+afterwards."""
+
+DOCKER_CACHE = """--cache-from type=registry,ref={ref} """
+
+DOCKER_CACHE_NOTE = """
+Always pass --cache-from as shown: it reuses the layers of earlier builds of this
+repository, which the outer worker's builds keep there. You can only read that cache;
+do not pass --cache-to. When there is no cache yet, the build says it was not found,
+which is harmless."""
+
+
+def docker_prompt(inputs: dict) -> str:
+    """What the author's own Docker daemon, when it has one, is for."""
+    docker = inputs.get('docker')
+    if not isinstance(docker, dict):
+        return NO_DOCKER
+    ref = docker.get('cache_ref')
+    if not ref:
+        return DOCKER_PROMPT.format(cache='')
+    return (DOCKER_PROMPT.format(cache=DOCKER_CACHE.format(ref=ref))
+            + DOCKER_CACHE_NOTE)
+
 
 ONBOARDING_REPAIR_PROMPT = """
 This is a repair run. /workspace/service already holds your previous Dockerfile. The
@@ -365,7 +399,9 @@ def repair_prompt(inputs: dict) -> str:
 
 def base_prompt(inputs: dict, instructions: str) -> str:
     if inputs.get('onboarding'):
-        return ONBOARDING_PROMPT.format(instructions=instructions) + ONBOARDING_CHECKS_PROMPT
+        return (ONBOARDING_PROMPT.format(instructions=instructions,
+                                         docker=docker_prompt(inputs))
+                + ONBOARDING_CHECKS_PROMPT)
     # A change to an existing service is told about its checkout by its own prompt.
     if inputs.get('brief'):
         if inputs.get('maintenance'):

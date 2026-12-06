@@ -755,3 +755,87 @@ async def test_a_maintenance_author_is_told_to_keep_behaviour_and_never_sees_the
     prepared.populate(workspace)
     assert (workspace / 'service/src/main/Api.java').is_file()
     assert not (workspace / 'service/src/test').exists()
+
+
+@pytest.mark.parametrize('enabled, kind, registry, expected', [
+    # Only an onboarding's author, on a worker that allows it, gets a daemon of its own,
+    # whose builds use the repository's cache in the saved registry, when one is saved.
+    (True, {'onboarding': True}, True, 'cache:5000/build-cache/octocat/project:buildcache'),
+    (True, {'onboarding': True}, False, None),
+    (True, {'brief': {'requirements': [], 'requirements_document': 'Fix it.'}}, True, 'none'),
+    (False, {'onboarding': True}, True, 'none'),
+])
+async def test_an_onboarding_author_builds_its_dockerfile_with_a_daemon_of_its_own(
+        tmp_path, monkeypatch, enabled, kind, registry, expected):
+    from app import config
+    from app.agent_workflows import host
+    from app.settings.build_cache import BuildCacheRegistry
+    monkeypatch.setattr(activities, 'GENERATED_CODE_DIR', tmp_path)
+    monkeypatch.setattr(config, 'AGENT_DOCKER_DAEMON', enabled)
+    saved = BuildCacheRegistry(address='registry.test', insecure=False, username='cache',
+                               password='registry-secret') if registry else None
+
+    async def get_registry():
+        return saved
+
+    monkeypatch.setattr(host.build_cache, 'get_registry', get_registry)
+    checkout = tmp_path / 'session/repository'
+    for name, text in {'src/main/Api.java': 'code', 'Dockerfile': 'FROM scratch'}.items():
+        (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+        (checkout / name).write_text(text)
+    context = {'requirements': [], 'language': 'java', **kind,
+               'repository': {'full_name': 'octocat/project', 'branch': 'main'}}
+    sent, calls = {}, []
+
+    async def docker(*args, **kwargs):
+        calls.append(args)
+        if args[0] == 'inspect':
+            return json.dumps({'ExitCode': 0})
+        if args[0] == 'cp' and args[1] == '-a':
+            import tarfile
+            with tarfile.open(fileobj=kwargs['stdin']) as archive:
+                sent.update({item.name: archive.extractfile(item).read().decode()
+                             for item in archive.getmembers() if item.isfile()})
+        if args[0] == 'cp' and args[1].endswith(':/workspace/service/.'):
+            (Path(args[2]) / 'Dockerfile').write_text('FROM scratch')
+        if args[0] == 'build' and '--iidfile' in args:
+            Path(args[args.index('--iidfile') + 1]).write_text('sha256:' + 'c' * 64)
+            environment = kwargs.get('env') or {}
+            build_environment.update(environment)
+            if 'DOCKER_CONFIG' in environment:
+                build_environment['config'] = (
+                    Path(environment['DOCKER_CONFIG']) / 'config.json').read_text()
+        if args[0] == 'info':
+            return '[["driver-type","io.containerd.snapshotter.v1"]]'
+        return ''
+
+    build_environment = {}
+    monkeypatch.setattr(host, '_cache_export', None)
+    monkeypatch.setattr(docker_agents, 'docker', docker)
+    await ActivityEnvironment().run(activities.implement_service, 'session', context)
+    inputs = json.loads(sent['input.json'])
+    prompt = agent.base_prompt(inputs, '')
+    started = any(args[0] == 'run' and '--privileged' in args for args in calls)
+    if expected == 'none':
+        assert 'docker' not in inputs and not started
+        assert '.docker/config.json' not in sent
+        if kind.get('onboarding'):
+            assert agent.NO_DOCKER in prompt
+        return
+    assert inputs['docker'] == {'cache_ref': expected} and started
+    assert agent.NO_DOCKER not in prompt and 'docker buildx build' in prompt
+    # The agent reads the cache only; it never gets the registry's login.
+    assert (f'--cache-from type=registry,ref={expected}' in prompt) is bool(expected)
+    assert '--cache-to type=' not in prompt
+    assert '.docker/config.json' not in sent
+    # The outer worker still builds the Dockerfile itself, and it writes the cache.
+    build = next(args for args in calls if args[0] == 'build' and '--iidfile' in args)
+    ref = 'registry.test/build-cache/octocat/project:buildcache'
+    assert (f'type=registry,ref={ref},mode=max,ignore-error=true' in build) is bool(expected)
+    assert build_environment.get('DOCKER_CONFIG') is None or bool(expected)
+    if expected:
+        assert not any(isinstance(arg, str) and 'registry-secret' in arg for arg in build)
+        config = json.loads(build_environment['config'])
+        assert config['auths'] == {'registry.test': {'auth': 'Y2FjaGU6cmVnaXN0cnktc2VjcmV0'}}
+        # The worker's CLI plugins stay found: without buildx no cache is written.
+        assert config['cliPluginsExtraDirs'][0].endswith('cli-plugins')

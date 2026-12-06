@@ -18,7 +18,11 @@ type ProviderOptions = { label: string; models: ModelOption[]; error: string | n
 type Providers = Partial<Record<Adapter, ProviderOptions>>;
 // Base URL and api_key_set are shown to the administrator only; the key never is.
 type OpenAIEndpointView = { base_url?: string | null; display_name: string | null; api_key_set?: boolean };
+// The registry that keeps the Docker build cache onboarding agents read; administrator only,
+// its password never shown. An address starting with http:// is a registry without TLS.
+type BuildCacheView = { address: string | null; username: string | null; password_set: boolean };
 type SettingsResponse = {
+  build_cache?: BuildCacheView;
   workflows: Workflows;
   agent: AgentSettings;
   workflow_labels: Record<string, string>;
@@ -100,11 +104,23 @@ function endpointResponse(value: unknown): OpenAIEndpointView {
   return endpoint;
 }
 
+function buildCacheResponse(value: unknown): BuildCacheView {
+  const registry = value as BuildCacheView | null;
+  if (!registry || typeof registry !== "object" ||
+      !(registry.address === null || typeof registry.address === "string") ||
+      !(registry.username === null || typeof registry.username === "string") ||
+      typeof registry.password_set !== "boolean") {
+    throw new Error("The backend returned an invalid build cache registry.");
+  }
+  return registry;
+}
+
 function settingsResponse(value: unknown): SettingsResponse {
   if (typeof value !== "object" || value === null) throw new Error("Invalid settings response.");
   const data = value as SettingsResponse;
   providerResponse(data.providers);
   endpointResponse(data.openai_endpoint);
+  if (data.build_cache !== undefined) buildCacheResponse(data.build_cache);
   if (!data.agent || !Number.isInteger(data.agent.contract_embed_chars)) {
     throw new Error("The backend returned invalid agent settings.");
   }
@@ -415,6 +431,10 @@ export default function Settings() {
             setNotice("");
           }} />
       )}
+      {data?.build_cache && (
+        <BuildCacheSettings registry={data.build_cache}
+          onSaved={(registry) => setData((current) => current && { ...current, build_cache: registry })} />
+      )}
       {data && (
         <GlobalSkills workflowLabels={data.workflow_labels}
           admin={typeof data.openai_endpoint.api_key_set === "boolean"} />
@@ -543,6 +563,129 @@ function OpenAIEndpointSettings({ settings, disabled, onBusyChange, onSaved }: {
         </div>
         {endpoint.base_url && inUse.length > 0 && <p className="field-hint">In use by: {inUse.join(", ")}. Choose another adapter for them before removing the endpoint.</p>}
         <p className="field-hint">Saved together with the saved workflow models; unsaved model changes above are not included.</p>
+      </form>
+      {error && <p className="connector-error" role="alert">{error}</p>}
+      {notice && <p className="connector-notice" role="status">{notice}</p>}
+    </section>
+  );
+}
+
+const MAX_REGISTRY_ADDRESS_CHARS = 512;
+// host[:port][/path], optionally after http:// (no TLS) or https://; the backend checks it
+// fully (app/settings/build_cache.py).
+const REGISTRY_ADDRESS = /^([Hh][Tt][Tt][Pp][Ss]?:\/\/)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(\/[a-z0-9._-]+)*\/?$/;
+
+function validRegistryAddress(value: string) {
+  return REGISTRY_ADDRESS.test(value) && value.length <= MAX_REGISTRY_ADDRESS_CHARS;
+}
+
+function registryHost(value: string) {
+  return value.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
+}
+
+/** The registry that keeps the Docker build cache of onboarding agents, administrator only
+ * (PUT and DELETE /settings/build-cache); its password is never shown again. */
+function BuildCacheSettings({ registry, onSaved }: {
+  registry: BuildCacheView; onSaved: (saved: BuildCacheView) => void;
+}) {
+  const [address, setAddress] = useState(registry.address ?? "");
+  const [username, setUsername] = useState(registry.username ?? "");
+  const [password, setPassword] = useState("");
+  const [noPassword, setNoPassword] = useState(false);
+  const [busy, setBusy] = useState<"" | "save" | "remove">("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    setAddress(registry.address ?? "");
+    setUsername(registry.username ?? "");
+    setPassword("");
+    setNoPassword(false);
+  }, [registry.address, registry.username, registry.password_set]);
+
+  const trimmed = address.trim();
+  const user = username.trim();
+  // The saved password is kept for the same host only.
+  const hostChanged = !!registry.address && registryHost(trimmed) !== registryHost(registry.address);
+  const passwordMissing = registry.password_set && hostChanged && !noPassword && !password.trim();
+  const changed = trimmed !== (registry.address ?? "") || user !== (registry.username ?? "") ||
+    noPassword || !!password.trim();
+  // Docker logs in with both: a password needs its username.
+  const usernameMissing = !user && !noPassword && (!!password.trim() || (registry.password_set && !hostChanged));
+  const valid = validRegistryAddress(trimmed) && !/\s/.test(user) && !passwordMissing && !usernameMissing;
+
+  async function send(action: "save" | "remove") {
+    setBusy(action);
+    setError("");
+    setNotice("");
+    try {
+      const body: Record<string, string> = { address: trimmed, username: user };
+      // Omitted keeps the saved password; an empty one saves the registry without one.
+      if (noPassword) body.password = "";
+      else if (password.trim()) body.password = password.trim();
+      const response = await fetch("/api/settings/build-cache", action === "remove" ? { method: "DELETE" } : {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      const result = await readBody(response);
+      if (!response.ok) throw new Error(errorMessage(result, response.status));
+      onSaved(buildCacheResponse(result));
+      setNotice(action === "remove" ? "Build cache registry removed. Onboarding agents build without a shared cache." :
+        "Build cache registry saved. New onboarding builds keep their cache in it.");
+    } catch (caught) {
+      setError(failure(caught, action === "remove" ? "Could not remove the build cache registry." :
+        "Could not save the build cache registry. Your entries are still here; try again."));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!valid || !changed || busy) return;
+    void send("save");
+  }
+
+  const off = !!busy;
+  return (
+    <section className="workflow-settings build-cache-settings" aria-labelledby="build-cache-heading">
+      <div className="settings-heading">
+        <h2 id="build-cache-heading">Build cache registry</h2>
+        <p>The Docker registry that keeps a build cache for each repository, so an onboarding agent's builds reuse the layers of earlier ones instead of building every one again. The worker's own builds write it; agents only read it, through a proxy that logs in for them. Only you, the administrator, can change it. Without one, each agent builds from scratch. It takes effect on workers that give agents a Docker daemon of their own (AGENT_DOCKER_DAEMON).</p>
+      </div>
+      <form className="message-form github-token-form" onSubmit={save}>
+        <label htmlFor="build-cache-address">Registry address</label>
+        <input id="build-cache-address" type="text" value={address} autoComplete="off" spellCheck={false}
+          maxLength={MAX_REGISTRY_ADDRESS_CHARS} placeholder="registry.example.com:5000/team" disabled={off}
+          aria-describedby="build-cache-address-help" aria-invalid={!!trimmed && !validRegistryAddress(trimmed)}
+          onChange={(event) => setAddress(event.target.value)} />
+        <p id="build-cache-address-help" className="field-hint">
+          A host with an optional port and path. Start it with http:// for a registry without TLS (it then also needs SANDBOX_INSECURE_REGISTRIES on the sandbox daemon). Each repository's cache is kept under build-cache/&lt;owner&gt;/&lt;name&gt; there.
+        </p>
+        <label htmlFor="build-cache-username">Username</label>
+        <input id="build-cache-username" type="text" value={username} autoComplete="off" spellCheck={false}
+          maxLength={256} disabled={off} onChange={(event) => setUsername(event.target.value)} />
+        <label htmlFor="build-cache-password">Password or token</label>
+        <input id="build-cache-password" type="password" value={password} autoComplete="new-password" spellCheck={false}
+          disabled={off || noPassword} aria-describedby="build-cache-password-help"
+          placeholder={registry.password_set && !hostChanged ? "Saved password kept when left empty" : ""}
+          onChange={(event) => setPassword(event.target.value)} />
+        <label className="checkbox-label" htmlFor="build-cache-no-password">
+          <input id="build-cache-no-password" type="checkbox" checked={noPassword} disabled={off}
+            onChange={(event) => setNoPassword(event.target.checked)} /> This registry needs no login
+        </label>
+        <p id="build-cache-password-help" className="field-hint">
+          {registry.password_set ? "A password is saved. " : registry.address ? "No password is saved. " : ""}
+          It is stored encrypted and never shown again. Agents never get it. The account needs to push and pull under build-cache/ only.
+        </p>
+        {usernameMissing && <p className="field-hint">Enter the username the password belongs to.</p>}
+        {passwordMissing && <p className="field-hint">Enter the password for the new registry host, or choose that it needs no login.</p>}
+        <div className="repository-actions">
+          <button type="submit" className="submit-button" disabled={off || !valid || !changed}>
+            {busy === "save" ? "Saving…" : "Save registry"}
+          </button>
+          {registry.address && <button type="button" className="workflows-refresh disconnect-button" disabled={off}
+            onClick={() => void send("remove")}>{busy === "remove" ? "Removing…" : "Remove"}</button>}
+        </div>
       </form>
       {error && <p className="connector-error" role="alert">{error}</p>}
       {notice && <p className="connector-notice" role="status">{notice}</p>}

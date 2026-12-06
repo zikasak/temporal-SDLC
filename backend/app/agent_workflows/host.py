@@ -1,4 +1,5 @@
 """Host-only prepare/run/build/publish lifecycle with explicit stage policies."""
+import base64
 import json
 import logging
 import os
@@ -15,10 +16,12 @@ from typing import Any, cast
 
 from temporalio.exceptions import ApplicationError
 
-from app import docker_agents
+from app import config, docker_agents
 from app.agent_workflows.separation import for_author
 from app.asyncio_utils import async_context, run_sync
 from app.languages import Language, UnsupportedLanguage, get_language
+from app.settings import build_cache
+from app.settings.endpoint import EndpointError
 from app.settings.storage import get_agent_settings
 from app.tracing import trace_operation
 from app.temporal.tracing import activity_metadata
@@ -74,6 +77,9 @@ class StageSpec:
     # tests): the text of its `repair` entry keeps only their diffs, and no quoted source
     # (app.agent_workflows.separation). None for an author that sees every side.
     owns: Callable[[Path], bool] | None = None
+    # Whether the stage's agent, given its context, gets a Docker daemon of its own
+    # (docker_agents.DockerDaemon), on a worker with AGENT_DOCKER_DAEMON. None for never.
+    docker_daemon: Callable[[dict[str, Any]], bool] | None = None
 
 
 # The language's authoring instructions, placed beside the agent's project.
@@ -122,17 +128,67 @@ def copy_regular_files(source: Path, target: Path, *,
             copy_file(item, destination)
 
 
+_cache_export: bool | None = None
+
+
+async def cache_export_supported() -> bool:
+    """Whether the worker's Docker daemon can export a build cache to a registry: only
+    with the containerd image store, the default of a daemon first started on Docker 29."""
+    global _cache_export
+    if _cache_export is None:
+        try:
+            status = await docker_agents.docker('info', '--format', '{{json .DriverStatus}}',
+                                                timeout=60)
+        except Exception:
+            return False
+        _cache_export = 'io.containerd.snapshotter' in status
+        if not _cache_export:
+            logger.warning('The worker\'s Docker daemon keeps images without the containerd '
+                           'image store, so its builds write no build cache to the registry')
+    return _cache_export
+
+
+def _docker_config(directory: Path, registry: build_cache.BuildCacheRegistry) -> None:
+    """A Docker client configuration in `directory`, logged in to `registry`."""
+    # The CLI plugins, buildx among them, stay where the worker's own configuration has
+    # them: without buildx, `docker build` is the legacy builder, which exports no cache.
+    home = Path(os.environ.get('DOCKER_CONFIG') or Path.home() / '.docker')
+    config: dict[str, Any] = {'cliPluginsExtraDirs': [str(home / 'cli-plugins')]}
+    if registry.username and registry.password:
+        auth = base64.b64encode(f'{registry.username}:{registry.password}'.encode()).decode()
+        docker_agents.remember_secret(auth)
+        docker_agents.remember_secret(registry.password)
+        config['auths'] = {registry.host: {'auth': auth}}
+    path = directory / 'config.json'
+    path.write_text(json.dumps(config))
+    path.chmod(0o600)
+
+
 async def build_image(context: Path, label: str, log_path: Path,
-                      build_args: dict[str, str] | None = None, pull: bool = True) -> str:
+                      build_args: dict[str, str] | None = None, pull: bool = True,
+                      cache: tuple[build_cache.BuildCacheRegistry, str] | None = None) -> str:
     """Build the image of a sanitized source tree and return its immutable ID. Without
-    `pull`, its base is the copy the worker pulled ahead (docker_agents.ensure_image)."""
+    `pull`, its base is the copy the worker pulled ahead (docker_agents.ensure_image).
+    With `cache`, a registry and a repository (`owner/name`), the build reads and writes
+    that repository's build cache there, which agents read (docker_agents.DockerDaemon);
+    a cache it cannot reach or write never fails the build."""
     iid = context.parent / 'image-id'
     arguments = [argument for key, value in (build_args or {}).items()
                  for argument in ('--build-arg', f'{key}={value}')]
     if not pull:
         arguments.append('--pull=false')
-    await docker_agents.docker('build', *arguments, '--iidfile', str(iid), str(context),
-                               log_path=log_path)
+    async with async_context(tempfile.TemporaryDirectory) as configuration:
+        environment = None
+        if cache is not None and await cache_export_supported():
+            registry, repository = cache
+            ref = registry.cache_ref(repository)
+            arguments += ['--cache-from', f'type=registry,ref={ref}',
+                          '--cache-to', f'type=registry,ref={ref},mode=max,ignore-error=true']
+            await run_sync(_docker_config, Path(configuration), registry)
+            # This build's own client configuration: the login reaches no other command.
+            environment = {**os.environ, 'DOCKER_CONFIG': configuration}
+        await docker_agents.docker('build', *arguments, '--iidfile', str(iid), str(context),
+                                   log_path=log_path, env=environment)
     image_id = (await run_sync(iid.read_text)).strip()
     if not re.fullmatch(r'sha256:[0-9a-f]{64}', image_id):
         raise RuntimeError(f'Docker returned an invalid {label} image ID')
@@ -258,6 +314,32 @@ async def restore_stage_output(stage: StageSpec, session_dir: Path,
         return False
 
 
+# The input entry that tells an agent about its own Docker daemon: `cache_ref`, the
+# registry cache its builds read, through its proxy, or null without one.
+DOCKER_KEY = 'docker'
+
+
+async def docker_daemon(stage: StageSpec, context: dict[str, Any],
+                        ) -> docker_agents.DockerDaemon | None:
+    """The Docker daemon the stage's agent gets for `context`, if any, with the saved build
+    cache registry when the context names a repository whose cache it keeps."""
+    if not (config.AGENT_DOCKER_DAEMON and stage.docker_daemon
+            and stage.docker_daemon(context)):
+        return None
+    try:
+        registry = await build_cache.get_registry()
+    except EndpointError as exc:
+        # The agent still builds, without the cache.
+        logger.warning('The build cache registry is unavailable: %s', exc.detail)
+        registry = None
+    repository = (context.get('repository') or {}).get('full_name')
+    return docker_agents.DockerDaemon(registry=registry, repository=repository)
+
+
+def docker_input(daemon: docker_agents.DockerDaemon) -> dict[str, Any]:
+    return {'cache_ref': daemon.cache_ref() if daemon.cached else None}
+
+
 async def run_stage(stage: StageSpec, session_id: str, context: dict[str, Any],
                     generated_code_dir: Path) -> dict[str, Any]:
     """The stage's published output, or `questions` the agent asked: then it is paused, and
@@ -288,6 +370,10 @@ async def _run_stage(stage: StageSpec, session_id: str, context: dict[str, Any],
     await restore_stage_output(stage, session_dir, context)
     inputs = await run_sync(stage.prepare_inputs, session_dir, context,
                             embed_chars=(await get_agent_settings()).contract_embed_chars)
+    daemon = await docker_daemon(stage, context)
+    if daemon is not None:
+        inputs = StageInputs(context={**inputs.context, DOCKER_KEY: docker_input(daemon)},
+                             populate=inputs.populate)
     artifact_dir = session_dir / stage.artifact_subdir
     await run_sync(artifact_dir.mkdir, parents=True, exist_ok=True)
     paused = artifact_dir / docker_agents.PAUSED_DIR
@@ -326,6 +412,7 @@ async def _run_stage(stage: StageSpec, session_id: str, context: dict[str, Any],
                 await docker_agents.run_agent(
                     stage.role, session_id, workspace, output, stage.workspace_name,
                     artifact_dir / 'agent.log', image_build=stage.image_build, paused=paused,
+                    daemon=daemon,
                 )
             except docker_agents.AgentPaused as exc:
                 return paused_result(session_id, exc)
@@ -349,7 +436,7 @@ async def _run_stage(stage: StageSpec, session_id: str, context: dict[str, Any],
                 raise
             try:
                 return await _publish_output(stage, session_id, session_dir, context,
-                                             artifact_dir, work, output)
+                                             artifact_dir, work, output, daemon)
             except Exception as exc:
                 await save_stage_work(stage, session_dir, context, output,
                                       f'not published: {_first_line(exc)}')
@@ -369,8 +456,10 @@ def _first_line(exc: BaseException) -> str:
 
 async def _publish_output(stage: StageSpec, session_id: str, session_dir: Path,
                           context: dict[str, Any], artifact_dir: Path, work: Path,
-                          output: Path) -> dict[str, Any]:
-    """Sanitize, validate, build and publish the agent's output."""
+                          output: Path, daemon: docker_agents.DockerDaemon | None = None,
+                          ) -> dict[str, Any]:
+    """Sanitize, validate, build and publish the agent's output. The output of an agent
+    with a Docker daemon of its own writes its build cache, when it has one."""
     if stage.declined_result:
         declined = await run_sync(stage.declined_result, output)
         if declined is not None:
@@ -388,7 +477,9 @@ async def _publish_output(stage: StageSpec, session_id: str, session_dir: Path,
                     stage.role, stage.image_label, session_id, build_log)
         image = {'image_id': await (
             stage.build_output(clean, build_log) if stage.build_output
-            else build_image(clean, stage.image_label, build_log))}
+            else build_image(clean, stage.image_label, build_log, cache=(
+                (daemon.registry, daemon.repository)
+                if daemon is not None and daemon.registry and daemon.repository else None)))}
     destination = artifact_dir / stage.output_subdir
     if await run_sync(destination.exists):
         await run_sync(shutil.rmtree, destination)

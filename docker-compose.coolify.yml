@@ -100,6 +100,10 @@ x-sandbox-worker: &sandbox-worker
   environment:
     <<: *app-environment
     DOCKER_HOST: unix:///run/sandbox/docker.sock
+    # An onboarding's agent gets a Docker daemon of its own beside it (privileged
+    # Docker-in-Docker, contained by the Sysbox `sandbox` below) to build and run the
+    # Dockerfile it writes; its build cache goes to the registry saved in Settings.
+    AGENT_DOCKER_DAEMON: ${AGENT_DOCKER_DAEMON:-true}
   volumes:
     - app_data:/data
     - pi_credentials:/pi/agent
@@ -167,6 +171,9 @@ services:
       # Private addresses agent containers may still reach, such as an LLM provider on
       # the LAN: comma- or space-separated `address:port` (TCP), e.g. 192.168.1.191:1234.
       SANDBOX_ALLOWED_PRIVATE: ${SANDBOX_ALLOWED_PRIVATE:-}
+      # Registries the daemon reaches over plain HTTP, comma- or space-separated
+      # `host:port`: a build cache registry saved in Settings with http:// in front.
+      SANDBOX_INSECURE_REGISTRIES: ${SANDBOX_INSECURE_REGISTRIES:-}
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
@@ -189,7 +196,11 @@ services:
         iptables -A DOCKER-USER -d 169.254.0.0/16 -j REJECT
         # Naming dockerd explicitly skips the image's default TCP listener. The socket's
         # group is the application image's user.
-        exec dockerd-entrypoint.sh dockerd --host=unix:///run/sandbox/docker.sock --group=10001
+        set --
+        for registry in $$(echo "$$SANDBOX_INSECURE_REGISTRIES" | tr ',' ' '); do
+          set -- "$$@" "--insecure-registry=$$registry"
+        done
+        exec dockerd-entrypoint.sh dockerd --host=unix:///run/sandbox/docker.sock --group=10001 "$$@"
     volumes:
       - sandbox_socket:/run/sandbox
       # The daemon's images, kept across redeploys: among them those the sandbox worker
