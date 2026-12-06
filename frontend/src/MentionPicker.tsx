@@ -40,6 +40,8 @@ export function MentionTextarea({ mentionSession, value, onValueChange, onKeyDow
   const textarea = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
   const [caret, setCaret] = useState<number | null>(null);
+  // Where the caret goes once an inserted mention is rendered, with the text it belongs to.
+  const placeCaret = useRef<{ value: string; position: number } | null>(null);
   const [dismissed, setDismissed] = useState<number | null>(null);
   const [active, setActive] = useState(0);
   const { state, load } = useMentionIndex(mentionSession);
@@ -69,6 +71,17 @@ export function MentionTextarea({ mentionSession, value, onValueChange, onKeyDow
       window.removeEventListener("scroll", update, true);
     };
   }, [open, value]);
+  // Placed as the inserted mention is committed, before the next key reaches the textarea:
+  // placing it later would move the caret back over text typed meanwhile.
+  useLayoutEffect(() => {
+    const pending = placeCaret.current;
+    const element = textarea.current;
+    if (!pending || pending.value !== value) return;
+    placeCaret.current = null;
+    if (!element) return;
+    element.focus();
+    element.setSelectionRange(pending.position, pending.position);
+  }, [value]);
   useEffect(() => setActive(0), [query, results.length]);
   useEffect(() => {
     document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
@@ -84,14 +97,13 @@ export function MentionTextarea({ mentionSession, value, onValueChange, onKeyDow
     const text = `${formatMention(target)} `;
     const next = value.slice(0, token.start) + text + value.slice(caret);
     const position = token.start + text.length;
+    if (next === value) {
+      textarea.current?.setSelectionRange(position, position);
+    } else {
+      placeCaret.current = { value: next, position };
+    }
     onValueChange(next);
     setCaret(position);
-    requestAnimationFrame(() => {
-      const element = textarea.current;
-      if (!element) return;
-      element.focus();
-      element.setSelectionRange(position, position);
-    });
   }
 
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
