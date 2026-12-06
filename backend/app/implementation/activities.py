@@ -197,7 +197,14 @@ def stage(language: Language, artifact_subdir: str = 'implementation') -> StageS
         sanitize_output=partial(copy_service, language), validate_output=validate_output,
         work=partial(_work_target, language, artifact_subdir),
         owns=partial(is_service_file, language),
+        # An onboarding's author builds and runs the Dockerfile it writes, the whole of
+        # its task, before the outer worker does.
+        docker_daemon=_onboarding,
     )
+
+
+def _onboarding(context: dict[str, Any]) -> bool:
+    return bool(context.get('onboarding'))
 
 
 def _work_target(language: Language, artifact_subdir: str,

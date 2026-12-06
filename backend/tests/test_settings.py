@@ -15,6 +15,7 @@ from app.api.routes.settings import router
 from app.llm import model
 from app.llm.claude import ChatClaude
 from app.llm.pi import ChatPi
+from app.settings import build_cache
 from app.settings import endpoint as endpoints
 from app.settings import storage
 from app.settings import providers
@@ -64,6 +65,16 @@ def endpoint_table(monkeypatch):
     monkeypatch.setattr(endpoints, 'get_stored_endpoint', get_stored_endpoint)
     monkeypatch.setattr(endpoints, 'get_openai_endpoint', get_openai_endpoint)
     monkeypatch.setattr(model, 'get_openai_endpoint', get_openai_endpoint)
+
+    # The build cache registry table: nothing saved to begin with.
+    async def get_stored_registry():
+        return saved.get('registry')
+
+    async def write_registry(stored):
+        saved['registry'] = stored
+
+    monkeypatch.setattr(build_cache, 'get_stored', get_stored_registry)
+    monkeypatch.setattr(build_cache, 'write', write_registry)
     return saved
 
 
@@ -433,3 +444,52 @@ def test_a_workflow_type_with_no_saved_adapter_defaults_to_pi_until_openai_is_se
 
     assert default_model_settings(False).adapter == 'pi'
     assert default_model_settings(True).adapter == 'openai'
+
+
+async def test_build_cache_registry_is_the_administrators_and_never_shows_its_password(
+        database, client, signed_in, endpoint_table):
+    assert (await client.get('/settings')).json()['build_cache'] == {
+        'address': None, 'username': None, 'password_set': False}
+    response = await client.put('/settings/build-cache', json={
+        'address': 'http://Registry.test:5000/team/', 'username': 'cache',
+        'password': 'registry-secret'})
+    assert response.status_code == 200
+    assert response.json() == {'address': 'http://registry.test:5000/team',
+                               'username': 'cache', 'password_set': True}
+    registry = build_cache.resolve(endpoint_table['registry'])
+    assert (registry.host, registry.insecure, registry.password) == (
+        'registry.test:5000', True, 'registry-secret')
+    assert registry.cache_ref('Owner/My..Repo') == (
+        'registry.test:5000/team/build-cache/owner/my-repo-cb90c90e002e9f02:buildcache')
+    # Names made alike for a reference keep caches of their own; one name in any case
+    # (GitHub's names are not case-sensitive) keeps one.
+    assert registry.cache_ref('owner/app_core') != registry.cache_ref('owner/app-core')
+    assert registry.cache_ref('Owner/App-Core') == registry.cache_ref('owner/app-core')
+    assert 'registry-secret' not in (await client.get('/settings')).text
+
+    # Another path on the same host keeps the saved password; another host needs it again.
+    response = await client.put('/settings/build-cache', json={
+        'address': 'registry.test:5000/other', 'username': 'cache'})
+    assert response.json()['password_set'] is True
+    assert build_cache.resolve(endpoint_table['registry']).insecure is False
+    response = await client.put('/settings/build-cache', json={
+        'address': 'elsewhere.test', 'username': 'cache'})
+    assert response.status_code == 422
+    assert endpoint_table['registry'].address == 'registry.test:5000/other'
+
+    for address in ('', 'ftp://registry.test', 'registry.test/Upper', 'registry.test:99999',
+                    'registry test'):
+        response = await client.put('/settings/build-cache', json={'address': address})
+        assert response.status_code == 422, address
+    response = await client.put('/settings/build-cache', json={
+        'address': 'registry.test', 'password': 'registry-secret'})
+    assert response.status_code == 422 and 'registry-secret' not in response.text
+
+    signed_in['id'] = OTHER_ID
+    assert 'build_cache' not in (await client.get('/settings')).json()
+    response = await client.put('/settings/build-cache', json={'address': 'registry.test'})
+    assert response.status_code == 403
+    assert (await client.delete('/settings/build-cache')).status_code == 403
+    signed_in['id'] = ADMIN_ID
+    assert (await client.delete('/settings/build-cache')).json()['address'] is None
+    assert endpoint_table['registry'] is None

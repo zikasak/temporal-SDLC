@@ -101,6 +101,12 @@ REVIEW_SEAM_CHECKS = _flag("REVIEW_SEAM_CHECKS")
 # Secrets scanner and linter results on the changed lines reach the delivery review.
 REVIEW_STATIC_CHECKS = _flag("REVIEW_STATIC_CHECKS")
 
+# An onboarding's agent gets a Docker daemon of its own, a privileged Docker-in-Docker
+# container beside it, to build and run the Dockerfile it writes before it finishes. Only
+# for a worker whose Docker is itself sandboxed (the Sysbox `sandbox` service of
+# docker-compose.coolify.yml): on any other daemon, privileged means root on its host.
+AGENT_DOCKER_DAEMON = _flag("AGENT_DOCKER_DAEMON")
+
 # Shared GitHub connector: encrypts the saved GitHub App private key. Persist it
 # separately from the database.
 GITHUB_TOKEN_ENCRYPTION_KEY = os.getenv("GITHUB_TOKEN_ENCRYPTION_KEY", "")

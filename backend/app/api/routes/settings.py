@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from app.api.errors import http_error, validation_detail
 from app.api.routes.auth import require_user
 from app.auth import storage as auth_storage
+from app.settings import build_cache
 from app.settings import endpoint as endpoints
 from app.settings import storage
 from app.settings.endpoint import EndpointError, OpenAIEndpoint, OpenAIEndpointInput
@@ -48,11 +49,16 @@ async def _is_admin(user: dict) -> bool:
 
 def _view(settings: WorkflowSettings, agent: AgentSettings,
           providers: dict[str, ProviderOptions],
-          stored: endpoints.StoredEndpoint | None, admin: bool) -> dict[str, Any]:
-    return {**settings.model_dump(), 'agent': agent.model_dump(),
+          stored: endpoints.StoredEndpoint | None, admin: bool,
+          registry: build_cache.StoredRegistry | None = None) -> dict[str, Any]:
+    view = {**settings.model_dump(), 'agent': agent.model_dump(),
             'workflow_labels': WORKFLOW_LABELS,
             'providers': {adapter: options.model_dump() for adapter, options in providers.items()},
             'openai_endpoint': endpoints.view(stored, admin=admin)}
+    if admin:
+        # Only the administrator sees the build cache registry, never its password.
+        view['build_cache'] = build_cache.view(registry)
+    return view
 
 
 def _validation_error(exc: ValidationError) -> HTTPException:
@@ -87,9 +93,40 @@ async def read_settings(user: dict = Depends(require_user)):
         settings = await storage.get_settings()
         agent = await storage.get_agent_settings()
         _, providers = await _stored_providers(stored)
-        return _view(settings, agent, providers, stored, admin)
+        registry = await build_cache.get_stored() if admin else None
+        return _view(settings, agent, providers, stored, admin, registry)
     except Exception as exc:
         raise _error(exc) from exc
+
+
+async def _save_build_cache(section: build_cache.BuildCacheInput | None, user: dict):
+    try:
+        if not await _is_admin(user):
+            raise HTTPException(status_code=403, detail=(
+                'Only the administrator can change the build cache registry.'))
+        saved = await build_cache.save(section)
+        logger.info('Removed the build cache registry' if saved is None
+                    else 'Saved the build cache registry')
+        return build_cache.view(saved)
+    except Exception as exc:
+        raise _error(exc) from exc
+
+
+@router.put('/build-cache')
+async def update_build_cache(body: Any = Body(...), user: dict = Depends(require_user)):
+    """Save the build cache registry; administrator only. Returns the build_cache section
+    as GET /settings shows it."""
+    try:
+        section = build_cache.BuildCacheInput.model_validate(body)
+    except ValidationError as exc:
+        raise _validation_error(exc) from None
+    return await _save_build_cache(section, user)
+
+
+@router.delete('/build-cache')
+async def remove_build_cache(user: dict = Depends(require_user)):
+    """Remove the build cache registry: agents then build without a shared cache."""
+    return await _save_build_cache(None, user)
 
 
 @router.get('/providers')
@@ -205,7 +242,8 @@ async def update_settings(body: Any = Body(...), user: dict = Depends(require_us
                 logger.info('Saved the OpenAI endpoint')
         else:
             await storage.save_settings(settings, agent=update.agent)
-        return _view(settings, agent, providers, stored, admin)
+        registry = await build_cache.get_stored() if admin else None
+        return _view(settings, agent, providers, stored, admin, registry)
     except _Conflict as exc:
         return JSONResponse(status_code=409, content=exc.body)
     except Exception as exc:

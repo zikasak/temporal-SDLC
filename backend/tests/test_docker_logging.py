@@ -1,5 +1,6 @@
 """Docker subprocess diagnostics at the real process boundary (no daemon required)."""
 import asyncio
+import json
 import logging
 import os
 import sys
@@ -178,3 +179,106 @@ def test_claude_agent_containers_use_the_five_minute_prompt_cache(monkeypatch):
     args = docker_agents.claude_container_args(
         docker_agents.ModelSettings(adapter='claude', model='claude-sonnet-4-5'))
     assert ('-e', 'FORCE_PROMPT_CACHING_5M=1') in list(zip(args, args[1:]))
+
+
+async def test_an_agent_with_a_docker_daemon_of_its_own_reads_the_cache_without_its_login(
+        tmp_path, monkeypatch):
+    """The agent's own daemon runs beside it on a network of their own, the agent reaches
+    it by DOCKER_HOST, and its builds read the repository's cache through a proxy that
+    alone holds the registry's login; the agent never gets it. The daemon, its storage,
+    the proxy and the network go with the agent."""
+    calls, environments = [], {}
+
+    async def fake_docker(*args, **kwargs):
+        calls.append(args)
+        if args[0] in {'run', 'create'}:
+            environments[args[args.index('--name') + 1]] = kwargs.get('env') or {}
+        if args[0] == 'start':
+            raise RuntimeError('stop at start')
+        return ''
+
+    async def fake_settings(role):
+        return docker_agents.ModelSettings()
+
+    monkeypatch.setattr(docker_agents, 'docker', fake_docker)
+    monkeypatch.setattr(docker_agents, 'get_workflow_settings', fake_settings)
+    monkeypatch.setattr(docker_agents, 'pi_container_args', lambda settings: [])
+    monkeypatch.setattr(docker_agents, 'claude_container_args', lambda settings: [])
+    monkeypatch.setattr(docker_agents, 'container_trace_environment', lambda *a: {})
+    workspace = tmp_path / 'workspace'
+    workspace.mkdir()
+    registry = docker_agents.BuildCacheRegistry(
+        address='registry.test:5000/team', insecure=False, username='cache',
+        password='registry-secret')
+    daemon = docker_agents.DockerDaemon(registry=registry, repository='Octo/Project')
+    assert daemon.cache_ref() == 'cache:5000/build-cache/octo/project-e22085eac688c5cf:buildcache'
+
+    with pytest.raises(RuntimeError, match='stop at start'):
+        await docker_agents.run_agent(
+            'implementation', 's1', workspace, tmp_path / 'out', 'out', tmp_path / 'agent.log',
+            image_build=docker_agents.AgentImageBuild(context=tmp_path, dockerfile=tmp_path / 'Dockerfile'),
+            paused=tmp_path / 'paused', daemon=daemon)
+
+    create = next(args for args in calls if args[0] == 'create')
+    name = create[create.index('--name') + 1]
+    network = next(args for args in calls if args[:2] == ('network', 'create'))[2]
+    sidecar, proxy = (args for args in calls if args[0] == 'run')
+    assert sidecar[sidecar.index('--network') + 1] == network
+    assert sidecar[sidecar.index('--network-alias') + 1] == 'docker'
+    assert '--privileged' in sidecar and docker_agents.DOCKER_DAEMON_IMAGE in sidecar
+    # The sidecar trusts the proxy's plain HTTP alone, never the registry itself.
+    assert sidecar[-2:] == ('--insecure-registry', 'cache:5000')
+    assert proxy[proxy.index('--network') + 1] == network
+    assert proxy[proxy.index('--network-alias') + 1] == 'cache'
+    assert '--privileged' not in proxy and proxy[-1] == '/opt/registry_proxy.py'
+    proxy_environment = environments[proxy[proxy.index('--name') + 1]]
+    assert {key: proxy_environment[key] for key in (
+        'CACHE_UPSTREAM', 'CACHE_LOCAL_REPOSITORY', 'CACHE_REMOTE_REPOSITORY',
+        'CACHE_USERNAME', 'CACHE_PASSWORD')} == {
+        'CACHE_UPSTREAM': 'https://registry.test:5000',
+        'CACHE_LOCAL_REPOSITORY': 'build-cache/octo/project-e22085eac688c5cf',
+        'CACHE_REMOTE_REPOSITORY': 'team/build-cache/octo/project-e22085eac688c5cf',
+        'CACHE_USERNAME': 'cache', 'CACHE_PASSWORD': 'registry-secret'}
+    pairs = list(zip(create, create[1:]))
+    assert ('--network', network) in pairs
+    assert ('-e', f'DOCKER_HOST={docker_agents.DOCKER_DAEMON_HOST}') in pairs
+    # The login is in no argument, nor in the agent's environment.
+    assert not any('registry-secret' in arg for args in calls for arg in args)
+    assert not any(key.startswith('CACHE_') for key in environments[name])
+    assert 'registry-secret' not in environments[name].values()
+    assert not any(args[0] == 'cp' and args[-1].endswith(':/home/agent') for args in calls)
+    assert docker_agents.redact_output('registry-secret') == '[redacted]'
+    removed = [args for args in calls if args[0] == 'rm' or args[:2] == ('network', 'rm')]
+    assert removed == [('rm', '-f', name),
+                       ('rm', '-f', '-v', sidecar[sidecar.index('--name') + 1]),
+                       ('rm', '-f', '-v', proxy[proxy.index('--name') + 1]),
+                       ('network', 'rm', network)]
+
+
+async def test_an_agent_without_a_docker_daemon_starts_as_before(tmp_path, monkeypatch):
+    calls = []
+
+    async def fake_docker(*args, **kwargs):
+        calls.append(args)
+        if args[0] == 'create':
+            raise RuntimeError('stop after create')
+        return ''
+
+    async def fake_settings(role):
+        return docker_agents.ModelSettings()
+
+    monkeypatch.setattr(docker_agents, 'docker', fake_docker)
+    monkeypatch.setattr(docker_agents, 'get_workflow_settings', fake_settings)
+    monkeypatch.setattr(docker_agents, 'pi_container_args', lambda settings: [])
+    monkeypatch.setattr(docker_agents, 'claude_container_args', lambda settings: [])
+    monkeypatch.setattr(docker_agents, 'container_trace_environment', lambda *a: {})
+    workspace = tmp_path / 'workspace'
+    workspace.mkdir()
+    with pytest.raises(RuntimeError, match='stop after create'):
+        await docker_agents.run_agent(
+            'implementation', 's1', workspace, tmp_path / 'out', 'out', tmp_path / 'agent.log',
+            image_build=docker_agents.AgentImageBuild(context=tmp_path, dockerfile=tmp_path / 'Dockerfile'),
+            paused=tmp_path / 'paused')
+    assert not any(args[0] in {'run', 'network'} for args in calls)
+    create = next(args for args in calls if args[0] == 'create')
+    assert '--network' not in create and not any('DOCKER_HOST' in arg for arg in create)
