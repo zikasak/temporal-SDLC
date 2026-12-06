@@ -229,6 +229,10 @@ class ReviewRounds(FlowBase):
             context['instructions'] = instructions
         if earlier:
             context['previous_findings'] = earlier_findings(earlier)
+        if self._onboarding_code_changed():
+            # Its own changes to the existing code, and the unit tests they break, have
+            # authors to correct them.
+            context['existing_code_changed'] = True
         return context
 
     async def _checks_beside_review(self) -> None:
@@ -335,9 +339,10 @@ class ReviewRounds(FlowBase):
         """The authors that correct review findings: the code's, the contract tests' and the
         repository's own unit tests', as far as the delivery has them. A maintenance task
         has no contract tests of its own, and one about the tests alone changes no code;
-        an onboarding changes no test of the repository."""
+        an onboarding changes no test of the repository unless it changed the existing code."""
         if self.spec.onboarding:
-            return ('implementation', 'tests')
+            return (('implementation', 'tests', 'unit_tests')
+                    if self._onboarding_code_changed() else ('implementation', 'tests'))
         concerns = maintenance_concerns(self.spec)
         if concerns == 'tests':
             return ('unit_tests',)

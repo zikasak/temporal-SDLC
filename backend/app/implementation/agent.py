@@ -313,6 +313,17 @@ the `findings` sent to you. Correct those about the Dockerfile and its .dockerig
 existing code stays exactly as it is.
 """
 
+ONBOARDING_CHANGED_REVIEW_PROMPT = """
+This is a correction run after a code review. This delivery already changed the existing
+code to fix a bug the user confirmed, and those changes are yours to correct. The
+`repair.review` entry of the input holds the `findings` sent to you: correct each of them,
+whether it concerns the Dockerfile, its .dockerignore, the checks script or the code, with
+targeted edits using edit_file. Keep the Dockerfile building and serving the service, and
+change no other existing code than the findings require. The repository's unit tests are
+not in your workspace: their own author updates them, so never exclude or skip a test in
+the checks script because the delivery's changes broke it.
+"""
+
 CODE_CHANGE_PROMPT = """
 This run may change the existing code. The `repair` entry of the input describes what to
 correct: a failing contract test that the user confirmed reveals a bug in the existing
@@ -373,6 +384,21 @@ the existing code, do not run it from the script; say so in a comment at the top
 script.
 """
 
+ONBOARDING_CHANGED_CHECKS_REPAIR_PROMPT = """
+This is a repair run. /workspace/service already holds your previous Dockerfile, checks
+script and the changes this delivery made to the existing code to fix a bug the user
+confirmed, and the service passes the contract tests, but the checks script failed. The
+`repair` entry of the input holds `instructions`, an analysis of the failure that puts it on
+your side, and `checks`, the relevant part of the script's output. Correct what it says with
+targeted edits using edit_file: the checks script, the Dockerfile and its .dockerignore, or
+the delivery's own changes to the code; change no other existing code. The repository's
+tests are not in your workspace and have an author of their own, who updates those the
+delivery's changes rightly break: never exclude or skip a test in the script because of
+them. When a test fails on the existing code as the repository holds it, do not run it from
+the script; say so in a comment at the top of the script. Work from the `checks` output,
+and before you finish run again only the script's steps that need no tests.
+"""
+
 
 def checks_prompt(inputs: dict) -> str:
     """The repository's checks script, for an author working in its checkout; an
@@ -387,12 +413,17 @@ def repair_prompt(inputs: dict) -> str:
     if not repair:
         return ''
     if repair.get('checks') is not None:
-        return ONBOARDING_CHECKS_REPAIR_PROMPT if inputs.get('onboarding') else CHECKS_REPAIR_PROMPT
+        if not inputs.get('onboarding'):
+            return CHECKS_REPAIR_PROMPT
+        return (ONBOARDING_CHANGED_CHECKS_REPAIR_PROMPT if inputs.get('existing_code_changed')
+                else ONBOARDING_CHECKS_REPAIR_PROMPT)
     if inputs.get('seam'):
         return SEAM_REVIEW_PROMPT
     if inputs.get('onboarding'):
         if repair.get('code_change') or (repair.get('review') or {}).get('instructions'):
             return CODE_CHANGE_PROMPT
+        if repair.get('review') and inputs.get('existing_code_changed'):
+            return ONBOARDING_CHANGED_REVIEW_PROMPT
         return ONBOARDING_REVIEW_PROMPT if repair.get('review') else ONBOARDING_REPAIR_PROMPT
     return REVIEW_PROMPT if repair.get('review') else REPAIR_PROMPT
 
