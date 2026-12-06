@@ -492,9 +492,15 @@ def test_unit_tests_and_the_code_are_told_apart_in_every_part():
     python = get_language('python')
     for path in ('backend/tests/test_x.py', 'backend/app/test_main.py',
                  'frontend/src/App.test.tsx', 'frontend/src/__mocks__/api.ts',
-                 'frontend/app/test/setup.ts', 'src/test/java/OrdersTest.java'):
+                 'frontend/app/test/setup.ts', 'src/test/java/OrdersTest.java',
+                 # End-to-end, Cypress and integration tests, fixtures and test setup.
+                 'frontend/e2e/login.ts', 'frontend/cypress/support/commands.ts',
+                 'frontend/src/App.cy.tsx', 'frontend/spec/app_spec.js',
+                 'backend/integration_tests/helpers.py', 'frontend/src/__fixtures__/a.json',
+                 'frontend/src/setupTests.ts', 'frontend/vitest.setup.ts'):
         assert is_unit_test_file(python, Path(path)) and not is_service_file(python, Path(path))
-    for path in ('backend/app/main.py', 'frontend/src/App.tsx', 'openapi/spec.openapi.json'):
+    for path in ('backend/app/main.py', 'frontend/src/App.tsx', 'openapi/spec.openapi.json',
+                 'openapi/api_spec.yaml', 'frontend/cypress.config.ts'):
         assert is_service_file(python, Path(path)) and not is_unit_test_file(python, Path(path))
     # Never the contract or component tests, which other authors own.
     for path in ('contract-tests/tests/test_x.py', 'component-tests/test_x.py'):

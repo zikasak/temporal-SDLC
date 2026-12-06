@@ -29,7 +29,9 @@ from app.agent_workflows.host import (
 from app.asyncio_utils import run_sync
 from app.config import GENERATED_CODE_DIR
 from app.docker_agents import default_agent_image
-from app.github.checkout import COMPONENT_TESTS_DIR, COMPONENT_SNAPSHOT, SNAPSHOT_DIR
+from app.github.checkout import (
+    BROWSER_TESTS_DIR, COMPONENT_SNAPSHOT, COMPONENT_TESTS_DIR, SNAPSHOT_DIR,
+)
 from app.implementation.activities import SEAM_DIR
 from app.images import PLAYWRIGHT_IMAGE
 from app.languages import (
@@ -560,7 +562,13 @@ def stage(language: Language, parts: list[ComponentPart], suite: ComponentSuite,
         work=lambda context: (WorkTarget('component-tests', lambda relative: True,
                                          prefix=COMPONENT_TESTS_DIR)
                               if context.get('repository') else None),
+        owns=is_component_test_file,
     )
+
+
+def is_component_test_file(relative: Path) -> bool:
+    """A file of the component or browser tests of any part, which this author writes."""
+    return COMPONENT_TESTS_DIR in relative.parts or BROWSER_TESTS_DIR in relative.parts
 
 
 def frozen_tests(suite: ComponentSuite, repository: dict[str, str], published: Path,

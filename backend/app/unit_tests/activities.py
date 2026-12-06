@@ -56,7 +56,8 @@ CONFIG_NAMES = {
     'pyproject.toml', 'setup.cfg', 'pytest.ini', 'tox.ini',
 }
 CONFIG_PATTERNS = ('requirements*.txt', 'tsconfig*.json', 'vitest.config.*',
-                   'jest.config.*', 'vite.config.*')
+                   'jest.config.*', 'vite.config.*', 'cypress.config.*',
+                   'playwright.config.*')
 # Maven's wrapper settings.
 CONFIG_DIRS = {'.mvn'}
 
@@ -207,6 +208,7 @@ def stage(language: Language, before: Path, context: dict[str, Any]) -> StageSpe
         sanitize_output=partial(copy_unit_tests, language),
         validate_output=partial(validate_output, language, before, context),
         work=lambda context: WorkTarget('unit-tests', partial(is_unit_test_file, language)),
+        owns=partial(is_unit_test_file, language),
     )
 
 

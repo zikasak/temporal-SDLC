@@ -185,7 +185,13 @@ def stage(language: Language, frozen: dict[str, str] | None = None,
         declined_result=(partial(read_unobservable, requirement_ids)
                          if requirement_ids is not None else None),
         work=_work_target,
+        owns=is_contract_test_file,
     )
+
+
+def is_contract_test_file(relative: Path) -> bool:
+    """A file of the repository's contract tests, which this author writes."""
+    return relative.parts[:1] == (REPOSITORY_TESTS_DIR,)
 
 
 def _work_target(context: dict[str, Any]) -> WorkTarget | None:

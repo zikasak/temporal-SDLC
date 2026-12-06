@@ -36,9 +36,13 @@ EXCLUDED = {'.git', '.openapi-generator', '__pycache__', '.agent-output'}
 # The repository's own tests outside its test directories, in any part whatever the
 # service's language: test files beside the code, as JavaScript, TypeScript, Python, Go and
 # Ruby projects keep them, and the directories of tests, mocks and snapshots beside it.
-TEST_FILE_PATTERNS = ('*.test.*', '*.spec.*', 'test_*.py', '*_test.py', 'conftest.py',
-                      '*_test.go', '*_spec.rb')
-TEST_SUPPORT_DIRS = {'__tests__', '__mocks__', '__snapshots__'}
+# Their setup files and Cypress's specs are tests too, and so are the directories of
+# end-to-end and integration tests and of test fixtures.
+TEST_FILE_PATTERNS = ('*.test.*', '*.spec.*', '*.cy.*', '*_spec.js', '*_spec.ts',
+                      '*_spec.rb', 'test_*.py', '*_test.py', 'conftest.py', '*_test.go',
+                      'setuptests.*', 'vitest.setup.*', 'jest.setup.*')
+TEST_SUPPORT_DIRS = {'__tests__', '__mocks__', '__snapshots__', '__fixtures__', 'e2e',
+                     'cypress', 'integration_tests', 'integration-tests'}
 # Where the code with the seam a change adds before it reproduces anything is published,
 # in the session's artifacts: what its baseline runs against and its fix starts from.
 SEAM_DIR = 'seam'
@@ -192,6 +196,7 @@ def stage(language: Language, artifact_subdir: str = 'implementation') -> StageS
         prepare_inputs=partial(prepare_inputs, language),
         sanitize_output=partial(copy_service, language), validate_output=validate_output,
         work=partial(_work_target, language, artifact_subdir),
+        owns=partial(is_service_file, language),
     )
 
 
