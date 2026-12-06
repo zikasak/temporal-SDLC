@@ -19,6 +19,16 @@ class FlowBase:
     _review_next: tuple[str | None, list[Any]] | None
     _review_ahead: dict[str, Any] | None
 
+    def _onboarding_code_changed(self) -> bool:
+        """Whether this is an onboarding that changed the repository's existing code, for a
+        bug the user confirmed, under the workflow code that then lets the code's author
+        correct those changes for review findings and has the repository's unit tests'
+        author update the tests they break."""
+        # Imported here: the stages module imports this one.
+        from app.delivery.flow.stages import ONBOARDING_CODE_CHANGED_PATCH
+        return bool(self.spec.onboarding and self.progress.existing_code_changed
+                    and workflow.patched(ONBOARDING_CODE_CHANGED_PATCH))
+
     if TYPE_CHECKING:
         # The mixins are one workflow: a method of one that another calls is not known
         # to the checker from the mixin's own class.

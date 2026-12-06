@@ -225,9 +225,13 @@ ONBOARDING_FILES = (Path('Dockerfile'), Path('.dockerignore'), CHECKS_SCRIPT)
 
 def code_change_allowed(context: dict[str, Any]) -> bool:
     """Whether an onboarding's author may change the existing code: only to fix a bug the
-    user confirmed, or as the user's own instructions ask."""
+    user confirmed, as the user's own instructions ask, or, once the delivery has changed
+    the code for such a bug, to correct review findings or failed checks."""
     repair = context.get('repair') or {}
-    return bool(repair.get('code_change') or (repair.get('review') or {}).get('instructions'))
+    review = repair.get('review') or {}
+    return bool(repair.get('code_change') or review.get('instructions')
+                or (context.get('existing_code_changed')
+                    and (review or repair.get('checks') is not None)))
 
 
 def keep_existing_code(language: Language, source: Path, output: Path, clean: Path) -> None:

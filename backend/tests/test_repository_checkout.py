@@ -616,6 +616,31 @@ async def test_unit_tests_are_pushed_from_their_authors_tree_alone(
     assert show("contract-tests/src/test/java/StaleTest.java") == "stale"
 
 
+async def test_an_onboarding_that_changed_the_code_pushes_the_unit_tests_it_updated(
+        tmp_path, remote, repository_selection):
+    environment = ActivityEnvironment()
+    await environment.run(activities.checkout_repository, SESSION, repository_selection)
+    session = tmp_path / "generated" / SESSION
+    # The user confirmed a bug: the code was fixed, and the unit test that asserted the
+    # bug was updated by its own author.
+    for name, text in {"implementation/service/src/main/Kept.java": "kept, fixed",
+                       "implementation/service/src/main/Old.java": "obsolete",
+                       "implementation/service/README.md": "project",
+                       "implementation/service/.gitignore": "build/\n",
+                       "implementation/service/Dockerfile": "FROM scratch",
+                       "tests/suite/pom.xml": "pom",
+                       "unit-tests/files/src/test/UnitTest.java": "updated unit test",
+                       "unit-tests/files/src/main/Kept.java": "not a test"}.items():
+        (session / name).parent.mkdir(parents=True, exist_ok=True)
+        (session / name).write_text(text)
+    published = await activities.publish_onboarding_from(
+        activities._workspace(SESSION), SESSION, repository_selection, CONTRACT,
+        code_changed=True)
+    show = lambda path: git("show", f"{published['branch']}:{path}", cwd=remote)  # noqa: E731
+    assert show("src/test/UnitTest.java") == "updated unit test"
+    assert show("src/main/Kept.java") == "kept, fixed"
+
+
 async def test_unit_tests_their_author_removed_are_removed_and_the_code_stays(
         tmp_path, remote, repository_selection):
     environment = ActivityEnvironment()

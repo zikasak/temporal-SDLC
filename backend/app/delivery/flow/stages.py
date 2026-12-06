@@ -29,6 +29,12 @@ BROWSER_TESTS_PATCH = 'browser-tests'
 # findings being corrected, and leaves a finding it finds failing tests no author may
 # change contradict open; and releases the repository's kept tests a finding names.
 FINDING_CONFLICTS_PATCH = 'review-finding-conflicts'
+# Marks the workflow code that, once an onboarding changed the existing code for a bug the
+# user confirmed, tells its authors so (the code's author may then correct those changes
+# for review findings) and gives the repository's own unit tests an author, for failed
+# checks and review findings. Before, an onboarding changed no test of the repository and
+# its code's author corrected only the Dockerfile and the checks script.
+ONBOARDING_CODE_CHANGED_PATCH = 'onboarding-code-changed'
 # Runs of one verification whose result is an infrastructure error, not a verdict.
 VERIFICATION_ATTEMPTS = 2
 # An API change may add more tests than one run reports on singly; the run still
@@ -129,6 +135,9 @@ class Stages(FlowBase):
             context['repository'] = self.spec.repository
         if repair:
             context['repair'] = repair
+        if self._onboarding_code_changed():
+            # The delivery's own changes to the existing code are its authors' to correct.
+            context['existing_code_changed'] = True
         return context
 
     def _component_routes(self) -> dict[str, Any]:

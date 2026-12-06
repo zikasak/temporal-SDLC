@@ -75,6 +75,22 @@ existing code. The user is asked to confirm such a bug before the code is change
 explain in `summary` what the code does and why that contradicts the contract.
 """
 
+REVIEW_FINDINGS_PROMPT = """
+The tests were just corrected for the code review findings in the `review_findings` entry
+of the input: the review read the contract and asked the tests to assert what each finding
+says. A failing test that asserts what such a finding requires is not wrong for asserting
+it. When the service fails it because the code does not do what the finding requires,
+choose the implementation and explain in `summary` what the code does instead. Choose the
+tests for such a test only when it asserts more than the finding requires, or is broken
+itself.
+"""
+
+ONBOARDING_FINDINGS_PROMPT = """
+This holds for the existing code too: such a failure plainly reveals a possible bug in
+it, which the user is asked to confirm. Do not remove what the review asked for only
+because the code was drafted into the contract as it is.
+"""
+
 COMPONENT_PROMPT = """
 Besides the HTTP contract tests, the change has component tests: in-process tests of the
 acceptance criteria that HTTP cannot observe, each driven through a seam of the service's
@@ -138,6 +154,9 @@ def prompt(inputs: dict, language: dict) -> str:
     text = (PROMPT.format(label=language['label'], report_pattern=language['report_pattern'])
             + (CHANGE_PROMPT if inputs.get('brief') else '')
             + (ONBOARDING_PROMPT if inputs.get('onboarding') else ''))
+    if inputs.get('review_findings'):
+        text += REVIEW_FINDINGS_PROMPT + (ONBOARDING_FINDINGS_PROMPT
+                                          if inputs.get('onboarding') else '')
     if 'component_verification' in inputs:
         text += COMPONENT_PROMPT.format(report_pattern=language['report_pattern'])
         if inputs.get('contract_suite') == 'repository':

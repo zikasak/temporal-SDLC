@@ -1,6 +1,6 @@
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
-from typing import Any
+from typing import Any, cast
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
@@ -30,7 +30,8 @@ with workflow.unsafe.imports_passed_through():
     from app.github.checkout import SNAPSHOT_DIR
     from app.requirements.models import CHANGE_KINDS
     from app.review.models import (
-        MAX_FINDINGS, PREVIOUS_SUMMARY_CHARS, review_request, same_finding,
+        MAX_FINDINGS, PREVIOUS_SUMMARY_CHARS, ReviewFinding, for_worker, review_request,
+        same_finding,
     )
 
 # Each round is a diagnosis, a repair of one side and a new verification. Within the
@@ -121,10 +122,11 @@ class Verification(FlowBase):
     def _checks_authors(self) -> list[str]:
         """Who may fix a failure of the repository's checks: the code's author and the
         unit tests' author, each as far as the task lets it change anything. An
-        onboarding changes no test of the repository, and a maintenance task about the
-        tests no code."""
+        onboarding changes no test of the repository unless it changed the existing code,
+        whose tests it then updates, and a maintenance task about the tests no code."""
         if self.spec.onboarding:
-            return ['implementation']
+            return (['implementation', 'unit_tests'] if self._onboarding_code_changed()
+                    else ['implementation'])
         if maintenance_concerns(self.spec) == 'tests':
             return ['unit_tests']
         return ['implementation', 'unit_tests']
@@ -728,6 +730,12 @@ class Verification(FlowBase):
             return await self._repair_maintained(attempt)
         self.progress.verification_status = 'diagnosing'
         context = {**self._coding_context(), 'verification': self.progress.verification}
+        corrected = [{key: item[key] for key in ('summary', 'path') if key in item}
+                     for item in for_worker(cast(list[ReviewFinding], self._correcting), 'tests')]
+        if corrected:
+            # The tests were just corrected for these findings: a failure of what one asks
+            # for is not by itself the tests' fault.
+            context['review_findings'] = corrected
         if self.progress.component_tests:
             # Both suites' runs; the contract tests are the repository's own when the change
             # gave them no criterion.

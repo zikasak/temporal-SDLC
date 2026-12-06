@@ -301,6 +301,15 @@ the delivery writes the contract tests and the root Dockerfile for it. The exist
 not part of the changes unless the user confirmed a bug in it: do not report how the
 existing code could be better, only problems in what the delivery changed.
 """
+
+ONBOARDING_CODE_CHANGED_PROMPT = """
+The delivery changed the existing code (`existing_code_changed`): the code's author may
+correct those changes, and the repository's own unit and integration tests have an author
+of their own, who updates the tests those changes rightly break. Send a finding that such
+a test has to change, or that one is excluded, skipped or weakened instead of updated, to
+"unit_tests"; when the checks script also has to change, send that part to
+"implementation" as a finding of its own.
+"""
 COMPONENT_PROMPT = """
 Some acceptance criteria cannot be observed over HTTP, so the `component_routes` entry of
 the input routes each of them to a seam of the code (`seam`: a dotted module and its
@@ -404,6 +413,8 @@ def prompt(inputs: dict, label: str) -> str:
             + (UNIT_TESTS_PROMPT if 'unit-tests' in (inputs.get('changes') or {}) else '')
             + (PARTS_PROMPT if inputs.get('repository_parts') else '')
             + (ONBOARDING_PROMPT if inputs.get('onboarding') else '')
+            + (ONBOARDING_CODE_CHANGED_PROMPT if inputs.get('onboarding')
+               and inputs.get('existing_code_changed') else '')
             + (COMPONENT_PROMPT if inputs.get('component_routes') else '')
             + (BROWSER_PROMPT if _browser(inputs) else '')
             + (INSTRUCTIONS_PROMPT if inputs.get('instructions') else '')

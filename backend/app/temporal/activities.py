@@ -637,18 +637,26 @@ async def publish_onboarding_from(
     """Commit an onboarding's verified result to its own new branch and push it: the
     contract drafted from the existing code, the contract tests that replace the
     repository's, the root Dockerfile and, where the user confirmed bugs, the existing
-    code as it was fixed. Open review `findings` mark the commit as unverified.
+    code as it was fixed with the repository's unit tests as their author updated them.
+    Open review `findings` mark the commit as unverified.
 
-    Reads the workspace's checkout, service and contract tests; the contract written is
-    `contract`."""
-    service_files = partial(is_service_file, session_language(contract['language']))
+    Reads the workspace's checkout, service, unit tests and contract tests; the contract
+    written is `contract`."""
+    registered = session_language(contract['language'])
+    service_files = partial(is_service_file, registered)
     target, service, suite = workspace.checkout, workspace.service, workspace.suite
     if not await run_sync(all, (item.is_dir() for item in (target, service, suite))):
         raise ApplicationError("The verified sources or the repository checkout are unavailable.",
                                non_retryable=True)
+    unit_tests = workspace.unit_tests
+    has_unit_tests = await run_sync(unit_tests.is_dir)
 
     def update() -> None:
         repository_checkout.replace_files(service, target, service_files)
+        if has_unit_tests:
+            # The tests the changes to the existing code broke, as their author updated them.
+            repository_checkout.replace_files(unit_tests, target,
+                                              partial(is_unit_test_file, registered))
         repository_checkout.replace_files(suite, target / repository_checkout.TESTS_DIR,
                                           lambda relative: True)
         write_contract(target, contract)
