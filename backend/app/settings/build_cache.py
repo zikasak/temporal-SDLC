@@ -3,11 +3,12 @@ given a Docker daemon of their own (docker_agents.DockerDaemon): its address, us
 and password.
 
 Each repository's builds share one cache in it, a BuildKit registry cache at
-`<address>/build-cache/<owner>/<name>:buildcache`, so a fresh daemon does not rebuild
+`<address>/build-cache/<owner>/<name>-<hash>:buildcache`, so a fresh daemon does not rebuild
 every layer from scratch. The worker's own build of an onboarding's Dockerfile writes it
 (app.agent_workflows.host.build_image); the agents only read it, through a proxy that logs
 in for them (app/agent_workflows/registry_proxy.py), so the password never reaches them.
 It is stored encrypted with SETTINGS_ENCRYPTION_KEY and never shown again on the page."""
+import hashlib
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -26,6 +27,8 @@ _ADDRESS = re.compile(
     r'(?P<host>[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::(?P<port>[0-9]{1,5}))?'
     r'(?P<path>(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*)')
 CACHE_TAG = 'buildcache'
+# The hex digits of the hash that keeps each repository's cache its own (cache_repository).
+CACHE_HASH_CHARS = 16
 
 
 def _clean(value: str, label: str) -> str:
@@ -131,10 +134,14 @@ class BuildCacheRegistry:
 
 
 def cache_repository(repository: str) -> str:
-    """`build-cache/<owner>/<name>` for a repository named `owner/name`, each part made a
-    valid path component of an image reference."""
+    """`build-cache/<owner>/<name>-<hash>` for a repository named `owner/name`: each part
+    made a valid path component of an image reference, which can make two names alike
+    (app_core and app-core), so the name ends with a hash of the repository's whole name.
+    GitHub's names are not case-sensitive: neither is the hash."""
     parts = [re.sub(r'[^a-z0-9]+', '-', part.lower()).strip('-') or 'repository'
              for part in repository.split('/') if part]
+    digest = hashlib.sha256(repository.strip('/').lower().encode()).hexdigest()[:CACHE_HASH_CHARS]
+    parts[-1] = f'{parts[-1]}-{digest}'
     return '/'.join(['build-cache', *parts])
 
 

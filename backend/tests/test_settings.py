@@ -460,7 +460,11 @@ async def test_build_cache_registry_is_the_administrators_and_never_shows_its_pa
     assert (registry.host, registry.insecure, registry.password) == (
         'registry.test:5000', True, 'registry-secret')
     assert registry.cache_ref('Owner/My..Repo') == (
-        'registry.test:5000/team/build-cache/owner/my-repo:buildcache')
+        'registry.test:5000/team/build-cache/owner/my-repo-cb90c90e002e9f02:buildcache')
+    # Names made alike for a reference keep caches of their own; one name in any case
+    # (GitHub's names are not case-sensitive) keeps one.
+    assert registry.cache_ref('owner/app_core') != registry.cache_ref('owner/app-core')
+    assert registry.cache_ref('Owner/App-Core') == registry.cache_ref('owner/app-core')
     assert 'registry-secret' not in (await client.get('/settings')).text
 
     # Another path on the same host keeps the saved password; another host needs it again.

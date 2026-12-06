@@ -760,7 +760,7 @@ async def test_a_maintenance_author_is_told_to_keep_behaviour_and_never_sees_the
 @pytest.mark.parametrize('enabled, kind, registry, expected', [
     # Only an onboarding's author, on a worker that allows it, gets a daemon of its own,
     # whose builds use the repository's cache in the saved registry, when one is saved.
-    (True, {'onboarding': True}, True, 'cache:5000/build-cache/octocat/project:buildcache'),
+    (True, {'onboarding': True}, True, 'cache:5000/build-cache/octocat/project-ce20646726ab016b:buildcache'),
     (True, {'onboarding': True}, False, None),
     (True, {'brief': {'requirements': [], 'requirements_document': 'Fix it.'}}, True, 'none'),
     (False, {'onboarding': True}, True, 'none'),
@@ -830,7 +830,7 @@ async def test_an_onboarding_author_builds_its_dockerfile_with_a_daemon_of_its_o
     assert '.docker/config.json' not in sent
     # The outer worker still builds the Dockerfile itself, and it writes the cache.
     build = next(args for args in calls if args[0] == 'build' and '--iidfile' in args)
-    ref = 'registry.test/build-cache/octocat/project:buildcache'
+    ref = 'registry.test/build-cache/octocat/project-ce20646726ab016b:buildcache'
     assert (f'type=registry,ref={ref},mode=max,ignore-error=true' in build) is bool(expected)
     assert build_environment.get('DOCKER_CONFIG') is None or bool(expected)
     if expected:

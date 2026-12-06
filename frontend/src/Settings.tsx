@@ -659,7 +659,7 @@ function BuildCacheSettings({ registry, onSaved }: {
           aria-describedby="build-cache-address-help" aria-invalid={!!trimmed && !validRegistryAddress(trimmed)}
           onChange={(event) => setAddress(event.target.value)} />
         <p id="build-cache-address-help" className="field-hint">
-          A host with an optional port and path. Start it with http:// for a registry without TLS (it then also needs SANDBOX_INSECURE_REGISTRIES on the sandbox daemon). Each repository's cache is kept under build-cache/&lt;owner&gt;/&lt;name&gt; there.
+          A host with an optional port and path. Start it with http:// for a registry without TLS (it then also needs SANDBOX_INSECURE_REGISTRIES on the sandbox daemon). Each repository's cache is kept under build-cache/&lt;owner&gt;/&lt;name&gt;-&lt;hash&gt; there.
         </p>
         <label htmlFor="build-cache-username">Username</label>
         <input id="build-cache-username" type="text" value={username} autoComplete="off" spellCheck={false}

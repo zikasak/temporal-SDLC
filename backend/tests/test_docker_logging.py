@@ -211,7 +211,7 @@ async def test_an_agent_with_a_docker_daemon_of_its_own_reads_the_cache_without_
         address='registry.test:5000/team', insecure=False, username='cache',
         password='registry-secret')
     daemon = docker_agents.DockerDaemon(registry=registry, repository='Octo/Project')
-    assert daemon.cache_ref() == 'cache:5000/build-cache/octo/project:buildcache'
+    assert daemon.cache_ref() == 'cache:5000/build-cache/octo/project-e22085eac688c5cf:buildcache'
 
     with pytest.raises(RuntimeError, match='stop at start'):
         await docker_agents.run_agent(
@@ -236,8 +236,8 @@ async def test_an_agent_with_a_docker_daemon_of_its_own_reads_the_cache_without_
         'CACHE_UPSTREAM', 'CACHE_LOCAL_REPOSITORY', 'CACHE_REMOTE_REPOSITORY',
         'CACHE_USERNAME', 'CACHE_PASSWORD')} == {
         'CACHE_UPSTREAM': 'https://registry.test:5000',
-        'CACHE_LOCAL_REPOSITORY': 'build-cache/octo/project',
-        'CACHE_REMOTE_REPOSITORY': 'team/build-cache/octo/project',
+        'CACHE_LOCAL_REPOSITORY': 'build-cache/octo/project-e22085eac688c5cf',
+        'CACHE_REMOTE_REPOSITORY': 'team/build-cache/octo/project-e22085eac688c5cf',
         'CACHE_USERNAME': 'cache', 'CACHE_PASSWORD': 'registry-secret'}
     pairs = list(zip(create, create[1:]))
     assert ('--network', network) in pairs
