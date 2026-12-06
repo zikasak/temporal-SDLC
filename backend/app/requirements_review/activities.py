@@ -18,7 +18,7 @@ from app.llm.questions import normalize_questions
 from app.requirements.lookup import _read_checkout_requirements, canonical_id
 from app.requirements_review.models import (
     CONTRADICTION_PREFIX, MAX_CONTRADICTIONS, Contradiction, ReviewRoundInput,
-    ReviewRoundResult,
+    ReviewRoundResult, is_onboarding,
 )
 from app.skills.service import AgentSkills, agent_skills
 from app.temporal.tracing import trace_activity
@@ -41,9 +41,11 @@ and never invent one.
 Check the task's requirements against each other and against the existing service's
 requirements listed, if any. When you are told the contradictions of the previous round and
 the user's answers, take the answers as how the user meant to resolve them, and use the
-list of changes since that round to see whether they were resolved. Report a contradiction
-that still holds again, with "same_as" set to its earlier ID; a resolved one is not
-reported.
+list of changes since that round to see whether they were resolved. When you are also told
+what the interview said since those questions, the user's later messages there take
+precedence over their answers: they may have revised how a contradiction is resolved. A
+requirement's rationale counts as part of it. Report a contradiction that still holds
+again, with "same_as" set to its earlier ID; a resolved one is not reported.
 
 Report at most {MAX_CONTRADICTIONS} contradictions, the most serious first. For each one,
 write the question the user is asked on how to resolve it, with 2 to 6 short, distinct
@@ -55,6 +57,14 @@ Answer with JSON alone, no Markdown fence and no other text, in this form:
 "options": ["...", "..."]}}}}]}}
 An empty list means the requirements are free of contradictions. Never reveal credentials
 or secrets."""
+
+
+ONBOARDING_NOTE = """This task onboards an existing repository: its requirements record
+what the existing code does now, since the contract tests run against that code. A
+requirement that states the current behaviour and notes, in its description or rationale,
+the behaviour the user wants instead as a known bug to fix later is consistent: it is no
+contradiction, neither with the user's answer asking for that behaviour nor with another
+requirement that states the intended behaviour as such."""
 
 
 SYSTEM_PROMPT = """You are the requirements reviewer of a software task: you check its
@@ -76,6 +86,9 @@ def _requirement_line(item: Any) -> str:
     if not isinstance(item, dict):
         return ""
     text = " ".join(str(item.get("description", "")).split())
+    rationale = " ".join(str(item.get("rationale") or "").split())
+    if rationale:
+        text += f" Rationale: {rationale}"
     return f'- {item.get("id", "")} ({item.get("priority", "")}): {item.get("title", "")} - {text}'
 
 
@@ -113,14 +126,26 @@ def _previous_text(previous: list[dict[str, Any]]) -> str:
     return "\n".join(lines) if lines else "(none)"
 
 
+def _since_text(messages: list[dict[str, str]]) -> str:
+    names = {"user": "User", "assistant": "Interviewer"}
+    return _bounded("\n\n".join(
+        f'{names.get(item.get("role", ""), "User")}: {item.get("content", "")}'
+        for item in messages))
+
+
 def review_prompt(round_input: ReviewRoundInput, existing: list[Any]) -> str:
-    parts = [PROMPT, f"Review round {round_input.round}.",
+    parts = [PROMPT, *([ONBOARDING_NOTE] if is_onboarding(round_input.session_id) else []),
+             f"Review round {round_input.round}.",
              _section("The task's requirements:", list(round_input.requirements)),
              _section("The existing service's requirements (not retired by the task):",
                       list(existing))]
     if round_input.round > 1 or round_input.previous:
         parts.append("The contradictions of the previous round:\n"
                      + _previous_text(round_input.previous))
+    if round_input.interview_since:
+        parts.append("What the interview said since those questions, oldest first (the "
+                     "user's later messages take precedence over their answers above):\n"
+                     + _since_text(round_input.interview_since))
     if round_input.diff is not None:
         parts.append("What changed in the task's requirements since the previous round:\n"
                      + _diff_text(round_input.diff))

@@ -37,6 +37,11 @@ ROUND_RUNNING = ("A requirements review round is running. Wait for it to finish,
                  "anyway.")
 QUESTIONS_OPEN = ("Answer the contradiction questions of the requirements review first, or "
                   "continue anyway.")
+# Marks the workflow code that tells a round what the interview said since the previous
+# round's questions; rounds handed in before it are not told.
+INTERVIEW_SINCE_PATCH = "review-interview-since"
+# How much of each of those messages a round is told.
+SINCE_MESSAGE_CHARS = 2000
 
 
 class Contradiction(TypedDict):
@@ -57,6 +62,12 @@ def reviewed_session_id(review_workflow_id: str) -> str:
     return review_workflow_id.replace("-review-", "-session-", 1)
 
 
+def is_onboarding(session_id: str) -> bool:
+    """Whether `session_id` is an onboarding's, whose requirements record the existing
+    code's behaviour."""
+    return session_id.startswith("onboarding-session-")
+
+
 @dataclass
 class ReviewRoundInput:
     """One round of the review: the requirements to check and what the reviewer is told
@@ -73,6 +84,9 @@ class ReviewRoundInput:
     # The contradictions of the previous round, each with the user's answer to its
     # question, or None when the question was dropped unanswered.
     previous: list[dict[str, Any]] = field(default_factory=list)
+    # The interview's messages (role and content) since the message that asked those
+    # questions: later replies of the user may revise their answers.
+    interview_since: list[dict[str, str]] = field(default_factory=list)
     # The number the next new contradiction is given (C-<number>).
     next_number: int = 1
     # Whether the existing requirements are those of the contract in the session's
@@ -181,6 +195,33 @@ def previous_round(review: RequirementsReview) -> list[dict[str, Any]]:
     answers = review.answers or []
     return [{**item, "answer": answers[index] if index < len(answers) else None}
             for index, item in enumerate(review.remaining)]
+
+
+def interview_since(review: RequirementsReview,
+                    messages: list[Any]) -> list[dict[str, str]]:
+    """The messages after the last one that asked the last finished round's
+    contradiction questions, each cut to SINCE_MESSAGE_CHARS; none when no message asked
+    them."""
+    questions = [item["question"] for item in review.remaining]
+    if not questions:
+        return []
+    start = None
+    for index, message in enumerate(messages):
+        if (isinstance(message, dict) and message.get("role") == "assistant"
+                and list(message.get("questions") or []) == questions):
+            start = index + 1
+    if start is None:
+        return []
+    since = []
+    for message in messages[start:]:
+        if not isinstance(message, dict) or message.get("role") not in ("user", "assistant"):
+            continue
+        content = str(message.get("content") or "").strip()
+        if len(content) > SINCE_MESSAGE_CHARS:
+            content = content[:SINCE_MESSAGE_CHARS] + "…"
+        if content:
+            since.append({"role": message["role"], "content": content})
+    return since
 
 
 def forked_review(review: RequirementsReview | None,
