@@ -7,9 +7,9 @@ from temporalio import workflow
 
 with workflow.unsafe.imports_passed_through():
     from app.requirements_review.models import (
-        CLEARED, QUESTIONS_OPEN, ROUND_RUNNING, UNREACHABLE, RequirementsReview,
-        ReviewRoundInput, ReviewRoundResult, contradiction_message, previous_round,
-        requirements_diff,
+        CLEARED, INTERVIEW_SINCE_PATCH, QUESTIONS_OPEN, ROUND_RUNNING, UNREACHABLE,
+        RequirementsReview, ReviewRoundInput, ReviewRoundResult, contradiction_message,
+        interview_since, previous_round, requirements_diff,
     )
     from app.temporal.interview import pending_questions
 
@@ -92,11 +92,15 @@ class ReviewedInterview:
         else:
             existing, read_existing = await self._review_existing()
             requirements = list(self.state.requirements)
+            since = (interview_since(review, list(self.state.messages))
+                     if review.remaining and workflow.patched(INTERVIEW_SINCE_PATCH)
+                     else [])
             round_input = ReviewRoundInput(
                 session_id=workflow.info().workflow_id, round=review.round + 1,
                 requirements=requirements, existing=existing,
                 diff=requirements_diff(review.reviewed, requirements),
-                previous=previous_round(review), next_number=review.next_number,
+                previous=previous_round(review), interview_since=since,
+                next_number=review.next_number,
                 read_existing=read_existing, kind=getattr(self.state, "kind", None))
         review.round = round_input.round
         review.round_input = round_input

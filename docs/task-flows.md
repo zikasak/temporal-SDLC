@@ -38,8 +38,13 @@ execution, with the `requirements_review` model settings.
   other and against the existing service's requirements the task does not retire (for an
   onboarding that replaces a contract, that contract's). From the second round on it is
   given the diff of the requirements since the previous round and the previous round's
-  contradictions with the user's answers, or marked unanswered. At most five contradictions
-  are reported per round; IDs (`C-1`, `C-2`, …) stay stable across rounds.
+  contradictions with the user's answers, or marked unanswered, and the interview's messages
+  since the message that asked them: the user's later replies, such as answers to the
+  interviewer's follow-up questions, take precedence over those answers. Requirements are
+  shown with their rationale. An onboarding's round is told that its requirements record
+  the existing code's behaviour, so a requirement that keeps it and notes the intended
+  behaviour as a known bug is no contradiction. At most five contradictions are reported
+  per round; IDs (`C-1`, `C-2`, …) stay stable across rounds.
 - The review signals the result back (`review_result`). Contradictions are asked as one
   assistant message with one question per contradiction. Answering them runs an interviewer
   turn that applies the answers, then the next round; a free message drops them, and
