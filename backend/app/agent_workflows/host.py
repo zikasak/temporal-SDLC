@@ -16,6 +16,7 @@ from typing import Any, cast
 from temporalio.exceptions import ApplicationError
 
 from app import docker_agents
+from app.agent_workflows.separation import for_author
 from app.asyncio_utils import async_context, run_sync
 from app.languages import Language, UnsupportedLanguage, get_language
 from app.settings.storage import get_agent_settings
@@ -69,6 +70,10 @@ class StageSpec:
     # and a published output missing on this worker is restored from them. None for a
     # stage that changes nothing of the project.
     work: Callable[[dict[str, Any]], WorkTarget | None] | None = None
+    # The repository paths that are the author's own side (the code, or one kind of
+    # tests): the text of its `repair` entry keeps only their diffs, and no quoted source
+    # (app.agent_workflows.separation). None for an author that sees every side.
+    owns: Callable[[Path], bool] | None = None
 
 
 # The language's authoring instructions, placed beside the agent's project.
@@ -274,6 +279,8 @@ async def _run_stage(stage: StageSpec, session_id: str, context: dict[str, Any],
     resume = bool(context.get(RESUME_KEY))
     context = {key: value for key, value in context.items()
                if key not in (ANSWERS_KEY, RESUME_KEY)}
+    if stage.owns is not None:
+        context = for_author(context, stage.owns)
     logger.info('%s stage preparing inputs (session=%s)', stage.role, session_id)
     session_dir = generated_code_dir / session_id
     # A repair, or any run continuing the stage's published output, finds it again after

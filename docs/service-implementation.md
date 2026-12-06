@@ -547,12 +547,21 @@ output in every language, so they are never published.
 
 The implementation author never sees a test, in any task: not the contract, component or
 browser tests, and not the repository's own unit tests (the language's test directories,
-such as `backend/tests` or `src/test`, and test files beside the code, such as `*.test.ts`,
-`test_*.py` or `__mocks__/`: `is_unit_test_file`). Those are the
+such as `backend/tests` or `src/test`, test files beside the code, such as `*.test.ts`,
+`*.cy.ts`, `test_*.py` or `setupTests.ts`, and directories of tests and fixtures, such as
+`__mocks__/`, `__fixtures__/`, `e2e/`, `cypress/` or `integration_tests/`:
+`is_unit_test_file`). Those are the
 [unit test author's](#the-repositorys-own-unit-tests), on the test side. The
 implementation author builds what it changes and leaves
 [the repository's checks](#the-repositorys-checks) to verification, which sends it the
 failures that are its to fix.
+
+Text an author is sent that was written from both sides is cut to its own side before
+it reaches the container (`app/agent_workflows/separation.py`, by each stage's `owns`):
+of a `git diff` in its `repair` entry, such as a merge fix round's instructions, only the
+files it owns are kept, the others named as left out; and the source lines that
+tracebacks and code frames quote, in a failed run's or the CI's output, are dropped,
+keeping what failed, where and with what message. The service's own log is kept whole.
 
 The checkout itself is untouched until verification passes. Then the main worker makes the
 files the implementation author could see equal to `implementation/service` (files it

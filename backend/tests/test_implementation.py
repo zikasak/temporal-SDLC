@@ -150,6 +150,131 @@ async def test_repair_continues_from_the_published_service(tmp_path, monkeypatch
     assert (Path(result['path']) / 'Service.java').read_text() == 'repaired implementation'
 
 
+# What a merge fix round's instructions carry: the diff of the conflicting files, of
+# both sides. And what pytest quotes of a failed test when the repository's checks fail.
+MERGE_DIFF = '''Take in the commits.
+
+diff --git a/src/orders.py b/src/orders.py
+index 1111111..2222222 100644
+--- a/src/orders.py
++++ b/src/orders.py
+@@ -1 +1 @@
+-TOTAL = 1
++TOTAL = 2
+diff --git a/tests/test_orders.py b/tests/test_orders.py
+index 3333333..4444444 100644
+--- a/tests/test_orders.py
++++ b/tests/test_orders.py
+@@ -1 +1 @@
+-    assert total() == 1
++    assert total() == {"hidden": "expectation"}
+diff --git a/contract-tests/test_api.py b/contract-tests/test_api.py
+--- a/contract-tests/test_api.py
++++ b/contract-tests/test_api.py
+@@ -1 +1 @@
++    assert response.json() == {"secret": "contract"}
+'''
+PYTEST_FAILURE = '''Tests that failed (1):
+FAILED tests/test_orders.py::test_total - AssertionError: assert 2 == 3
+
+=============================== FAILURES ===============================
+______________________________ test_total ______________________________
+    def test_total():
+        fixture = make_orders(hidden_setup=True)
+>       assert total() == 3
+E       AssertionError: assert 2 == 3
+tests/test_orders.py:3: AssertionError
+Traceback (most recent call last):
+  File "/repo/tests/helpers.py", line 4, in check
+    assert private_helper()
+    ^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+ FAIL  src/App.test.tsx > App > shows the total
+    > 12 |   expect(screen.getByText('hidden frontend expectation')).toBeVisible()
+         |                    ^
+ ❯ src/App.test.tsx:12:20
+======================= short test summary info ========================
+FAILED tests/test_orders.py::test_total - AssertionError: assert 2 == 3
+'''
+
+
+async def test_a_repair_is_given_no_test_source_from_a_merge_diff_or_a_failed_run(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(activities, 'GENERATED_CODE_DIR', tmp_path)
+    published = tmp_path / 'session/implementation/service'
+    published.mkdir(parents=True)
+    (published / 'Service.java').write_text('previous implementation')
+    service_log = '  File "/app/src/orders.py", line 2\n    TOTAL = own_code()'
+    repair = {'attempt': 1, 'checks': PYTEST_FAILURE, 'service_log': service_log,
+              'test_failures': [{'class_name': 'tests.test_orders', 'name': 'test_total',
+                                 'message': 'AssertionError: assert 2 == 3'}],
+              'review': {'findings': [], 'instructions': MERGE_DIFF}}
+    sent = {}
+
+    async def docker(*args, **kwargs):
+        if args[0] == 'inspect':
+            return json.dumps({'ExitCode': 0})
+        if args[0] == 'cp' and args[1] == '-a':
+            import tarfile
+            with tarfile.open(fileobj=kwargs['stdin']) as archive:
+                sent.update({item.name: archive.extractfile(item).read().decode()
+                             for item in archive.getmembers() if item.isfile()})
+        if args[0] == 'cp' and args[1].endswith(':/workspace/service/.'):
+            (Path(args[2]) / 'Dockerfile').write_text('FROM scratch')
+        if args[0] == 'build' and '--iidfile' in args:
+            Path(args[args.index('--iidfile') + 1]).write_text('sha256:' + 'c' * 64)
+        return ''
+
+    monkeypatch.setattr(docker_agents, 'docker', docker)
+    await ActivityEnvironment().run(activities.implement_service, 'session',
+                                    {'requirements': [], 'language': 'python', 'repair': repair})
+    given = json.loads(sent['input.json'])['repair']
+    text = json.dumps(given)
+    # No line of a test reaches the code's author, from either text.
+    for secret in ('hidden', 'secret', 'private_helper', 'make_orders', 'assert total()'):
+        assert secret not in text
+    # The diff of its own file stays whole, and it is told what was left out.
+    instructions = given['review']['instructions']
+    assert MERGE_DIFF.split('diff --git a/tests')[0] in instructions
+    assert '(The changes to tests/test_orders.py are left out' in instructions
+    assert '(The changes to contract-tests/test_api.py are left out' in instructions
+    # What failed, where and with what stays; so does the service's own log.
+    for kept in ('FAILED tests/test_orders.py::test_total - AssertionError: assert 2 == 3',
+                 'E       AssertionError: assert 2 == 3', 'tests/test_orders.py:3: AssertionError',
+                 'File "/repo/tests/helpers.py", line 4', ' FAIL  src/App.test.tsx > App',
+                 '❯ src/App.test.tsx:12:20'):
+        assert kept in given['checks']
+    assert given['test_failures'] == repair['test_failures']
+    assert given['service_log'] == service_log
+
+
+def test_each_author_keeps_the_diff_of_its_own_files_only():
+    from app.agent_workflows.separation import own_text
+    from app.test_generation import activities as contract_tests, components
+    from app.unit_tests import activities as unit_tests
+    python = get_language('python')
+    assert python.component_suite is not None
+    diff = '\n'.join(f'diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n+{path} line'
+                     for path in ('src/orders.py', 'tests/test_orders.py',
+                                  'contract-tests/test_api.py', 'component-tests/test_seam.py',
+                                  'frontend/browser-tests/tests/a.spec.ts'))
+    authors = {
+        'implementation': (activities.stage(python).owns, ['src/orders.py']),
+        'unit tests': (unit_tests.stage(python, Path(), {}).owns, ['tests/test_orders.py']),
+        'contract tests': (contract_tests.stage(python).owns, ['contract-tests/test_api.py']),
+        'component tests': (components.stage(python, [], python.component_suite, Path(), {},
+                                             None).owns,
+                            ['component-tests/test_seam.py',
+                             'frontend/browser-tests/tests/a.spec.ts']),
+    }
+    for name, (owns, own) in authors.items():
+        assert owns is not None, name
+        text = own_text(diff, owns)
+        seen = sorted(line[1:-5] for line in text.splitlines() if line.startswith('+') and
+                      not line.startswith('+++'))
+        assert seen == sorted(own), name
+
+
 async def test_session_with_a_repository_is_implemented_inside_its_checkout(tmp_path, monkeypatch):
     monkeypatch.setattr(activities, 'GENERATED_CODE_DIR', tmp_path)
     generated = tmp_path / 'session/server'
