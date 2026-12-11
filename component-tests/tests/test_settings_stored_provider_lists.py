@@ -209,14 +209,16 @@ async def put_outcome(body: Any) -> tuple[int, Any]:
 
 def install_live(monkeypatch: pytest.MonkeyPatch, live: dict[str, ProviderOptions],
                  queried: list[Any]) -> None:
-    """Fake the live discovery PUT /settings checks against: both the PROVIDERS entries and
-    get_provider_options answer `live`."""
+    """Observe the live discovery PUT /settings checks against: the real
+    get_provider_options runs over the faked PROVIDERS entries (installed with
+    install_discovery) and every call of it is recorded in `queried`. `live` documents what
+    those entries answer."""
+    real = providers.get_provider_options
 
     async def get_provider_options(adapters: Any = None, *,
                                    endpoint: Any = None) -> dict[str, ProviderOptions]:
         queried.append(list(adapters) if adapters is not None else None)
-        return {name: options for name, options in live.items()
-                if adapters is None or name in list(adapters)}
+        return await real(adapters, endpoint=endpoint)
 
     replace_everywhere(monkeypatch, providers, "get_provider_options", get_provider_options)
 
@@ -238,14 +240,16 @@ class TestUpdateSettingsChecksLive:
             "pi": ProviderOptions(label="Pi", models=[model("other-model")]),
             "claude": ProviderOptions(label="Claude", models=[model("c")]),
         }, queried)
-        install_discovery(monkeypatch, {"pi": fixed([model("other-model")]),
-                                        "claude": fixed([model("c")])})
+        calls = install_discovery(monkeypatch, {"pi": fixed([model("other-model")]),
+                                                "claude": fixed([model("c")])})
         body = self.changed()
 
         status, detail = await put_outcome(body)
 
         assert status == 422, f"the stored list must not be trusted; got {status}: {detail}"
         assert queried, "the live discovery was not consulted"
+        assert "pi" in calls, f"the provider of the changed workflow was not discovered: {calls}"
+        assert store.saved_lists == [], "the check against the live discovery stores no list"
         assert store.saved_settings == [], "nothing is saved when the model is not offered"
 
     async def test_a_thinking_level_the_live_discovery_does_not_offer_answers_422(
@@ -259,13 +263,15 @@ class TestUpdateSettingsChecksLive:
         install_live(monkeypatch, {"pi": ProviderOptions(label="Pi", models=live_models),
                                    "claude": ProviderOptions(label="Claude", models=[])},
                      queried)
-        install_discovery(monkeypatch, {"pi": fixed(live_models), "claude": fixed([])})
+        calls = install_discovery(monkeypatch, {"pi": fixed(live_models), "claude": fixed([])})
         body = self.changed(thinking_level="high")
 
         status, detail = await put_outcome(body)
 
         assert status == 422, f"got {status}: {detail}"
         assert queried, "the live discovery (get_provider_options) was not consulted"
+        assert "pi" in calls, f"the provider of the changed workflow was not discovered: {calls}"
+        assert store.saved_lists == [], "the check against the live discovery stores no list"
         assert store.saved_settings == []
 
     async def test_a_failed_live_discovery_answers_503_with_the_provider_error(
@@ -278,14 +284,16 @@ class TestUpdateSettingsChecksLive:
             "pi": ProviderOptions(label="Pi", models=[], error="pi is unreachable"),
             "claude": ProviderOptions(label="Claude", models=[]),
         }, queried)
-        install_discovery(monkeypatch, {"pi": failing("pi is unreachable"),
-                                        "claude": fixed([])})
+        calls = install_discovery(monkeypatch, {"pi": failing("pi is unreachable"),
+                                                "claude": fixed([])})
         body = self.changed()
 
         status, detail = await put_outcome(body)
 
         assert status == 503, f"got {status}: {detail}"
         assert "pi is unreachable" in str(detail)
+        assert "pi" in calls, f"the provider of the changed workflow was not discovered: {calls}"
+        assert store.saved_lists == [], "the check against the live discovery stores no list"
         assert store.saved_settings == []
 
     async def test_a_model_the_live_discovery_offers_is_saved_and_unchanged_workflows_are_not_checked(
@@ -299,12 +307,14 @@ class TestUpdateSettingsChecksLive:
         install_live(monkeypatch, {"pi": ProviderOptions(label="Pi", models=live_models),
                                    "claude": ProviderOptions(label="Claude", models=[])},
                      queried)
-        install_discovery(monkeypatch, {"pi": fixed(live_models), "claude": fixed([])})
+        calls = install_discovery(monkeypatch, {"pi": fixed(live_models), "claude": fixed([])})
         body = self.changed(thinking_level="high")
 
         status, detail = await put_outcome(body)
 
         assert status == 200, f"got {status}: {detail}"
+        assert queried and "pi" in calls, f"the live discovery did not run: {calls}"
+        assert store.saved_lists == [], "the check against the live discovery stores no list"
         assert len(store.saved_settings) == 1, "the settings are saved once"
         saved = store.saved_settings[0].workflows
         assert saved["chat"].model == "new-model"
