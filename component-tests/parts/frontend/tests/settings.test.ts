@@ -31,6 +31,11 @@ describe('which stored provider lists are refreshed when the Settings tab opens'
       claude: { discovered_at: ago(HOUR - 1) },
     }, NOW, HOUR);
     expect(stale).toEqual([]);
+    // The same lists are returned once they are older than a shorter maximum age.
+    expect(sorted(staleProviderAdapters({
+      pi: { discovered_at: ago(60) },
+      claude: { discovered_at: ago(HOUR - 1) },
+    }, NOW, 30))).toEqual(['claude', 'pi']);
   });
 
   test('does not return a list exactly as old as the maximum age', () => {
@@ -76,5 +81,7 @@ describe('which stored provider lists are refreshed when the Settings tab opens'
   test('returns nothing when there are no providers', () => {
     // requirement: FR-304
     expect(staleProviderAdapters({}, NOW, HOUR)).toEqual([]);
+    // With a provider that has no stored list, it is returned, so the function does answer.
+    expect(staleProviderAdapters({ pi: { discovered_at: null } }, NOW, HOUR)).toEqual(['pi']);
   });
 });

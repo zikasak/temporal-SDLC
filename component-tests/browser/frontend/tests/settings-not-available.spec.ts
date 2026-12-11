@@ -93,6 +93,9 @@ test.describe('selections that the provider lists no longer offer', () => {
       await openSettings(page, undefined, [PI_MODEL]);
       const save = page.getByRole('button', SAVE);
       await expect(save).toBeVisible();
+      // Saving is blocked because these selections show "Not Available".
+      expect(await shown(select(page, 'Chat model'))).toMatch(NOT_AVAILABLE);
+      expect(await shown(select(page, 'Requirements review thinking level'))).toMatch(NOT_AVAILABLE);
       await expect(save).toBeDisabled();
 
       // Fixing the model alone is not enough: the thinking level is still not available.

@@ -425,6 +425,8 @@ class TestUpdateSettings:
                           "PUT /settings")
 
         assert refused.value.status_code == 422
+        # The refusal comes from the live discovery of the provider, not from the stored list.
+        assert "pi" in world.discoveries
         assert world.saved_settings == []
 
     async def test_a_failed_live_discovery_answers_503_with_the_providers_error(
