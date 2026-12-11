@@ -1,79 +1,80 @@
 import { describe, expect, test } from 'vitest';
 import { staleProviderAdapters } from '@part/src/Settings';
 
-const NOW = Date.parse('2026-12-01T12:00:00Z');
-const MAX_AGE_SECONDS = 3600;
+// A fixed "now": 2026-12-11T12:00:00Z, in milliseconds since the epoch.
+const NOW = Date.UTC(2026, 11, 11, 12, 0, 0);
+const HOUR = 3600;
 
-/** An ISO 8601 time `seconds` before NOW. */
+/** The ISO 8601 time `seconds` before NOW. */
 function ago(seconds: number): string {
   return new Date(NOW - seconds * 1000).toISOString();
 }
 
-describe('stale provider lists on opening the Settings tab', () => {
-  test('only the lists older than the maximum age are returned', () => {
-    // requirement: FR-304
-    const stale = staleProviderAdapters(
-      {
-        pi: { discovered_at: ago(2 * 3600) },
-        claude: { discovered_at: ago(600) },
-        openai: { discovered_at: ago(3601) },
-      },
-      NOW,
-      MAX_AGE_SECONDS,
-    );
+function sorted(names: string[]): string[] {
+  return [...names].sort();
+}
 
-    expect([...stale].sort()).toEqual(['openai', 'pi']);
+describe('which stored provider lists are refreshed when the Settings tab opens', () => {
+  test('returns only the providers whose stored list is older than the maximum age', () => {
+    // requirement: FR-304
+    const stale = staleProviderAdapters({
+      pi: { discovered_at: ago(2 * HOUR) },
+      claude: { discovered_at: ago(10 * 60) },
+    }, NOW, HOUR);
+    expect(stale).toEqual(['pi']);
   });
 
-  test('lists younger than the maximum age are not refreshed on opening', () => {
+  test('returns nothing when every stored list is younger than the maximum age', () => {
     // requirement: FR-304
-    const stale = staleProviderAdapters(
-      {
-        pi: { discovered_at: ago(0) },
-        claude: { discovered_at: ago(3599) },
-        openai: { discovered_at: ago(2 * 3600) },
-      },
-      NOW,
-      MAX_AGE_SECONDS,
-    );
-
-    expect(stale).toEqual(['openai']);
+    const stale = staleProviderAdapters({
+      pi: { discovered_at: ago(60) },
+      claude: { discovered_at: ago(HOUR - 1) },
+    }, NOW, HOUR);
+    expect(stale).toEqual([]);
   });
 
-  test('a list exactly as old as the maximum age is not stale', () => {
+  test('does not return a list exactly as old as the maximum age', () => {
     // requirement: FR-304
-    const stale = staleProviderAdapters(
-      {
-        pi: { discovered_at: ago(MAX_AGE_SECONDS) },
-        claude: { discovered_at: ago(MAX_AGE_SECONDS + 1) },
-      },
-      NOW,
-      MAX_AGE_SECONDS,
-    );
-
+    const stale = staleProviderAdapters({
+      pi: { discovered_at: ago(HOUR) },
+      claude: { discovered_at: ago(HOUR + 1) },
+    }, NOW, HOUR);
     expect(stale).toEqual(['claude']);
   });
 
-  test('a provider with no stored list is returned with the stale ones', () => {
+  test('also returns the providers that have no stored list', () => {
     // requirement: FR-304
-    const stale = staleProviderAdapters(
-      {
-        pi: { discovered_at: null },
-        claude: { discovered_at: ago(60) },
-        openai: { discovered_at: ago(86400) },
-      },
-      NOW,
-      MAX_AGE_SECONDS,
-    );
-
-    expect([...stale].sort()).toEqual(['openai', 'pi']);
+    const stale = staleProviderAdapters({
+      pi: { discovered_at: null },
+      claude: { discovered_at: ago(60) },
+      openai: { discovered_at: null },
+    }, NOW, HOUR);
+    expect(sorted(stale)).toEqual(['openai', 'pi']);
   });
 
-  test('the maximum age given decides which lists are stale', () => {
+  test('uses the maximum age it is given', () => {
     // requirement: FR-304
-    const providers = { pi: { discovered_at: ago(600) } };
+    const providers = {
+      pi: { discovered_at: ago(10 * 60) },
+      claude: { discovered_at: ago(2 * 60) },
+    };
+    expect(sorted(staleProviderAdapters(providers, NOW, 5 * 60))).toEqual(['pi']);
+    expect(staleProviderAdapters(providers, NOW, 15 * 60)).toEqual([]);
+    expect(sorted(staleProviderAdapters(providers, NOW, 60))).toEqual(['claude', 'pi']);
+  });
 
-    expect(staleProviderAdapters(providers, NOW, 300)).toEqual(['pi']);
-    expect(staleProviderAdapters(providers, NOW, 900)).toEqual([]);
+  test('returns every provider when all lists are older than the maximum age', () => {
+    // requirement: FR-304
+    const stale = staleProviderAdapters({
+      pi: { discovered_at: ago(5 * HOUR) },
+      claude: { discovered_at: ago(24 * HOUR) },
+      openai: { discovered_at: ago(HOUR + 60) },
+    }, NOW, HOUR);
+    expect(sorted(stale)).toEqual(['claude', 'openai', 'pi']);
+  });
+
+  test('returns nothing when there are no providers', () => {
+    // requirement: FR-304
+    expect(staleProviderAdapters({}, NOW, HOUR)).toEqual([]);
   });
 });
