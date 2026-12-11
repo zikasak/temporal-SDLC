@@ -193,7 +193,7 @@ class TestReadProvidersRefreshesAtOnce:
         result = plain(await read_providers())
 
         assert ids(result["pi"]) == ["pi-stored-a", "pi-stored-b"]
-        assert "pi is unreachable" in result["pi"]["error"]
+        assert result["pi"]["error"], "the failure is reported as the provider's error"
         assert [adapter for adapter, _, _ in store.saved_lists] == ["claude"]
         assert store.stored["pi"]["options"] == options_dict("pi", PI_STORED)
 

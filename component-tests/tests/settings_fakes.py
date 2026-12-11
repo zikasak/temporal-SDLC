@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sys
 from datetime import datetime
-from typing import Any, Awaitable, Callable, get_type_hints
+from typing import Any, Awaitable, Callable
 
 import pytest
 from pydantic import BaseModel
@@ -203,12 +203,5 @@ def failing(message: str) -> Behaviour:
 
 def put_body(settings: WorkflowSettings) -> Any:
     """The body of a PUT /settings with only the workflow settings (no OpenAI endpoint,
-    agent or other section), in the model the route declares for its body."""
-    data = {"workflows": {name: item.model_dump() for name, item in settings.workflows.items()}}
-    try:
-        hint = get_type_hints(settings_routes.update_settings).get("body")
-    except Exception:
-        hint = None
-    if isinstance(hint, type) and issubclass(hint, BaseModel):
-        return hint.model_validate(data)
-    return WorkflowSettings.model_validate(data)
+    agent or other section): the plain JSON object an HTTP client would send."""
+    return {"workflows": {name: item.model_dump() for name, item in settings.workflows.items()}}

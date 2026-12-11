@@ -8,6 +8,13 @@ async function openSettings(page: Page, getSettingsCase?: string): Promise<void>
   await fixture(page, 'getAuthMe');
   await fixture(page, 'getSettings', getSettingsCase);
   await fixture(page, 'getSkills');
+  // The page may refresh stale or missing provider lists in the background after opening
+  // (GET /settings/providers, not an operation with a fixture). Leave that request
+  // pending, as a refresh that is still running, so the lists the page displays stay
+  // those of the getSettings fixture. A page route takes precedence over the harness's.
+  await page.route(/\/settings\/providers(\?.*)?$/, () => {
+    /* never answered: the refresh is still running */
+  });
   await page.goto(SETTINGS_ENTRY);
 }
 
