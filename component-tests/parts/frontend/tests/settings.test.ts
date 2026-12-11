@@ -31,23 +31,27 @@ describe('stale provider lists on opening the Settings tab', () => {
       {
         pi: { discovered_at: ago(0) },
         claude: { discovered_at: ago(3599) },
+        openai: { discovered_at: ago(2 * 3600) },
       },
       NOW,
       MAX_AGE_SECONDS,
     );
 
-    expect(stale).toEqual([]);
+    expect(stale).toEqual(['openai']);
   });
 
   test('a list exactly as old as the maximum age is not stale', () => {
     // requirement: FR-304
     const stale = staleProviderAdapters(
-      { pi: { discovered_at: ago(MAX_AGE_SECONDS) } },
+      {
+        pi: { discovered_at: ago(MAX_AGE_SECONDS) },
+        claude: { discovered_at: ago(MAX_AGE_SECONDS + 1) },
+      },
       NOW,
       MAX_AGE_SECONDS,
     );
 
-    expect(stale).toEqual([]);
+    expect(stale).toEqual(['claude']);
   });
 
   test('a provider with no stored list is returned with the stale ones', () => {

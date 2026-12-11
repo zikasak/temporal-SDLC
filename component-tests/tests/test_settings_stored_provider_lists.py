@@ -265,6 +265,7 @@ class TestUpdateSettingsChecksLive:
         status, detail = await put_outcome(body)
 
         assert status == 422, f"got {status}: {detail}"
+        assert queried, "the live discovery (get_provider_options) was not consulted"
         assert store.saved_settings == []
 
     async def test_a_failed_live_discovery_answers_503_with_the_provider_error(
