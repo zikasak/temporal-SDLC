@@ -76,6 +76,16 @@ async def get_settings() -> WorkflowSettings:
         workflow_type: saved.get(workflow_type, default) for workflow_type in WORKFLOW_LABELS})
 
 
+async def save_provider_options(adapter: str, options: dict[str, Any], discovered_at: datetime) -> None:
+    """Saves the model list of the provider `adapter` with the time of its discovery."""
+    return None
+
+
+async def get_stored_provider_options() -> dict[str, dict[str, Any]]:
+    """The stored provider lists by adapter name; adapters with no stored list are absent."""
+    return {}
+
+
 async def get_workflow_settings(workflow_type: WorkflowType) -> ModelSettings:
     async with await connect() as conn:
         row = await (await conn.execute(
@@ -86,16 +96,6 @@ async def get_workflow_settings(workflow_type: WorkflowType) -> ModelSettings:
                 raise ValueError(f'Missing settings for workflow: {workflow_type}')
             return default_model_settings(await _openai_ready(conn))
     return ModelSettings.model_validate(row['settings'])
-
-
-async def save_provider_options(adapter: str, options: dict[str, Any], discovered_at: datetime) -> None:
-    """Saves the model list of the provider `adapter` with the time of its discovery."""
-    return None
-
-
-async def get_stored_provider_options() -> dict[str, dict[str, Any]]:
-    """The stored provider lists by adapter name; adapters with no stored list are absent."""
-    return {}
 
 
 async def get_agent_settings() -> AgentSettings:

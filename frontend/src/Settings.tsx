@@ -59,6 +59,18 @@ function providerResponse(value: unknown): Providers {
   return providers;
 }
 
+/** The adapters whose stored lists should be refreshed in the background. */
+export function staleProviderAdapters(
+  providers: Record<string, { discovered_at: string | null }>,
+  now: number,
+  maxAgeSeconds: number,
+): string[] {
+  void providers;
+  void now;
+  void maxAgeSeconds;
+  return [];
+}
+
 function selectedModel(providers: Providers, item: ModelSettings) {
   return providers[item.adapter]?.models.find((model) => model.id === item.model);
 }
@@ -140,17 +152,6 @@ function settingsResponse(value: unknown): SettingsResponse {
     throw new Error("The backend returned invalid workflow settings.");
   }
   return data;
-}
-
-export function staleProviderAdapters(
-  providers: Record<string, { discovered_at: string | null }>,
-  now: number,
-  maxAgeSeconds: number,
-): string[] {
-  void providers;
-  void now;
-  void maxAgeSeconds;
-  return [];
 }
 
 export default function Settings() {
