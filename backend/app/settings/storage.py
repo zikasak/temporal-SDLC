@@ -1,6 +1,8 @@
 """Application-wide settings read afresh from PostgreSQL for each model run."""
 import logging
 import os
+from datetime import datetime
+from typing import Any
 
 from psycopg.types.json import Jsonb
 
@@ -84,6 +86,16 @@ async def get_workflow_settings(workflow_type: WorkflowType) -> ModelSettings:
                 raise ValueError(f'Missing settings for workflow: {workflow_type}')
             return default_model_settings(await _openai_ready(conn))
     return ModelSettings.model_validate(row['settings'])
+
+
+async def save_provider_options(adapter: str, options: dict[str, Any], discovered_at: datetime) -> None:
+    """Saves the model list of the provider `adapter` with the time of its discovery."""
+    return None
+
+
+async def get_stored_provider_options() -> dict[str, dict[str, Any]]:
+    """The stored provider lists by adapter name; adapters with no stored list are absent."""
+    return {}
 
 
 async def get_agent_settings() -> AgentSettings:

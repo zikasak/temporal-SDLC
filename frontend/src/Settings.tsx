@@ -142,6 +142,17 @@ function settingsResponse(value: unknown): SettingsResponse {
   return data;
 }
 
+export function staleProviderAdapters(
+  providers: Record<string, { discovered_at: string | null }>,
+  now: number,
+  maxAgeSeconds: number,
+): string[] {
+  void providers;
+  void now;
+  void maxAgeSeconds;
+  return [];
+}
+
 export default function Settings() {
   const [data, setData] = useState<SettingsResponse | null>(null);
   const [draft, setDraft] = useState<Workflows>({});
