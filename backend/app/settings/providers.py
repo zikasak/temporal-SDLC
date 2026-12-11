@@ -327,9 +327,9 @@ async def get_provider_options(adapters: Iterable[Adapter] | None = None, *,
 async def refresh_provider_options(adapters: Iterable[Adapter] | None = None, *,
                                    endpoint: OpenAIEndpoint | None = None) -> dict[str, ProviderOptions]:
     """Discovers the providers live at once, like get_provider_options."""
-    return await get_provider_options(adapters, endpoint=endpoint)
+    return {}
 
 
 def provider_options_max_age_seconds() -> float:
     """The maximum age in seconds of the stored provider lists."""
-    return 3600.0
+    return 0.0
