@@ -282,7 +282,7 @@ async def update_settings(body: Any = Body(...), user: dict = Depends(require_us
         settings = WorkflowSettings(workflows=update.workflows)
         stored = await endpoints.get_stored_endpoint()
         saved = (await storage.get_settings()).workflows
-        if changes_endpoint and update.openai_endpoint is None and stored is not None:
+        if changes_endpoint and update.openai_endpoint is None:
             using = [workflow for workflow in WORKFLOW_LABELS
                      if saved[workflow].adapter == 'openai'
                      or settings.workflows[workflow].adapter == 'openai']
