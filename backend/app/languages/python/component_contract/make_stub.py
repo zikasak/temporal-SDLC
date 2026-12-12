@@ -736,6 +736,21 @@ def _named_as_code(name: str, text: str) -> bool:
     return bool(re.search(rf'`{re.escape(name)}\b|\b{re.escape(name)}\(', text))
 
 
+def _acknowledged(module: str, qualified: str, seams: set[tuple[str, str]] | None,
+                  reasons: dict[tuple[str, str], str] | None) -> str:
+    """The route reasons that may leave a collaborator of `module.qualified` to run as it
+    is: those of the routes whose seam names it (or its class), as a reason states what
+    its own route's behaviour reaches; a symbol no route names (one stubbed as another's
+    collaborator) has no route of its own, so any route's reason holds for it."""
+    reasons = reasons or {}
+    klass = qualified.rpartition('.')[0]
+    keys = [(module, qualified), *([(module, klass)] if klass else [])]
+    routed = set(seams or ()) | set(reasons)
+    if any(key in routed for key in keys):
+        return '\n'.join(reasons[key] for key in keys if key in reasons)
+    return '\n'.join(reasons.values())
+
+
 def _reaching(repository: Path, components: Path, source_root: str,
               only: set[tuple[str, str]] | None, seams: set[tuple[str, str]] | None,
               published: Path | None):
@@ -769,16 +784,16 @@ def stub_collaborators(repository: Path, components: Path, source_root: str,
                        reasons: dict[tuple[str, str], str] | None = None,
                        published: Path | None = None) -> list[str]:
     """Stub, without a docstring, each collaborator `unstubbed` would name for being
-    declared by no stub and named by no route `reason`: a function, class or computed
+    declared by no stub and named by no reason of the route that reaches it: a function, class or computed
     constant in the stub of its own module, a name a module imports as that module's
     re-export (with its signature stubbed where it is defined). A collaborator only
     declared, not documented, is not followed in turn, so one pass declares them all.
     Returns the collaborators stubbed, as `module.name`; one the tool cannot stub is left
     for `unstubbed` to name."""
-    acknowledged = '\n'.join(reasons.values()) if reasons else ''
     wanted: dict[str, None] = {}
-    for _, _, reached, _ in list(_reaching(repository, components, source_root, only,
-                                           seams, published)):
+    for module, qualified, reached, _ in list(_reaching(repository, components, source_root,
+                                                        only, seams, published)):
+        acknowledged = _acknowledged(module, qualified, seams, reasons)
         for name in reached:
             if not _named(name.rpartition('.')[2], acknowledged):
                 wanted.setdefault(name)
@@ -804,17 +819,18 @@ def unstubbed(repository: Path, components: Path, source_root: str,
               published: Path | None = None) -> list[str]:
     """For each documented function of the stubs in `components` that the published stubs
     do not hold, plus any published symbol named in `only` or `seams` (promoted seams),
-    the collaborators its code reaches that no stub declares and no route `reason` names
-    as left to run as it is. A docstring is the contract's statement of behaviour, so one
+    the collaborators its code reaches that no stub declares and no `reason` of a route
+    whose seam names the symbol names as left to run as it is (see `_acknowledged`). A
+    docstring is the contract's statement of behaviour, so one
     the delivery writes that names such a collaborator is reported too: the name of a
     helper of the code is how the code does it, not what the symbol does. The published
     stubs are read from `published`, by default `repository`/contracts/components: a
     caller whose `repository` is a copy without contracts/ (the host's baseline) passes
     the checkout's."""
-    acknowledged = '\n'.join(reasons.values()) if reasons else ''
     problems: list[str] = []
     for module, qualified, reached, docstring in _reaching(
             repository, components, source_root, only, seams, published):
+        acknowledged = _acknowledged(module, qualified, seams, reasons)
         leaked = [name for name in reached
                   if _named_as_code(name.rpartition('.')[2], docstring)]
         if leaked:
@@ -956,10 +972,11 @@ class Run:
 
 
 def make_stub(module: str, symbols: list[str], repository: Path, components: Path,
-              source_root: str, reasons: dict[tuple[str, str], str] | None = None) -> Path:
+              source_root: str, seams: set[tuple[str, str]] | None = None,
+              reasons: dict[tuple[str, str], str] | None = None) -> Path:
     """Write or extend the module's stub with the symbols, the stubs of the types their
-    signatures name and those of the collaborators their code reaches that no route
-    `reasons` names as left to run as it is; returns the stub's path."""
+    signatures name and those of the collaborators their code reaches that no reason of
+    a route naming the symbol (`seams`, `reasons`) leaves to run as it is; returns the stub's path."""
     run = Run(repository, components, source_root)
     stub = run.stub(module, symbols)
     if run.followed:
@@ -972,11 +989,12 @@ def make_stub(module: str, symbols: list[str], repository: Path, components: Pat
               file=sys.stderr)
     named = {(module, symbol) for symbol in symbols}
     collaborators = stub_collaborators(repository, components, source_root, named,
-                                       reasons=reasons)
+                                       seams=seams, reasons=reasons)
     if collaborators:
         print(f'Also stubbed the collaborators the symbols reach, so a test can replace '
               f'them: {", ".join(collaborators)}')
-    problems = unstubbed(repository, components, source_root, named, reasons=reasons)
+    problems = unstubbed(repository, components, source_root, named, seams=seams,
+                         reasons=reasons)
     if problems:
         print('\n'.join(problems) + '\n' + UNSTUBBED_ADVICE, file=sys.stderr)
     return stub
@@ -1050,10 +1068,10 @@ def main() -> int:
         return 0
     if not arguments.module or not arguments.symbols:
         parser.error('a module and at least one symbol are required, or --check')
+    seams, reasons = _route_seams(arguments.routes)
     try:
         stub = make_stub(arguments.module, arguments.symbols, arguments.repository,
-                         arguments.components, source_root,
-                         reasons=_route_seams(arguments.routes)[1])
+                         arguments.components, source_root, seams=seams, reasons=reasons)
     except (StubError, SyntaxError) as exc:
         print(f'make_stub: {exc}', file=sys.stderr)
         return 1
