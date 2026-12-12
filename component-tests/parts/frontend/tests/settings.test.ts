@@ -109,48 +109,94 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+const PLAIN_SETTINGS = '/api/settings';
+const REFRESH_SETTINGS = '/api/settings?refresh=true';
+const REFRESH_PROVIDERS = '/api/settings/providers';
+
 interface Deferred {
-  resolve: (body: unknown) => void;
+  /** Answers the call: the providers object, or the whole settings body for a settings refresh. */
+  resolve: (providers: Record<string, ProviderBody>) => void;
 }
 
 interface FakeApi {
-  /** Paths of every request made, in order, query strings dropped. */
+  /** Every request made, in order: '/api/settings', '/api/settings?refresh=true', ... */
   paths: string[];
-  /** How many GET /api/settings/providers calls were made. */
-  providerCalls: () => number;
-  /** Answers the n-th (0-based) GET /api/settings/providers call. */
+  /**
+   * How many background/manual refresh requests were made: GET /api/settings/providers or
+   * GET /api/settings?refresh=true (either way of asking for a refresh counts).
+   */
+  refreshCalls: () => number;
+  /** Answers the n-th (0-based) refresh request, whichever form it took. */
   answerProviders: (n: number, providers: Record<string, ProviderBody>) => void;
 }
 
+function isStale(providers: Record<string, ProviderBody>, maxAgeSeconds: number): boolean {
+  return Object.values(providers).some(
+    (p) => p.refreshed_at === null || Date.now() - Date.parse(p.refreshed_at) > maxAgeSeconds * 1000,
+  );
+}
+
 /**
- * Fakes fetch: GET /api/settings answers `settings`, each GET /api/settings/providers waits
- * until the test answers it, GET /api/skills answers [].
+ * Fakes fetch: GET /api/settings answers the stored settings (with a `stale` flag consistent with
+ * refreshed_at and provider_max_age_seconds, at the top level and on each provider); a refresh,
+ * asked either as GET /api/settings/providers or as GET /api/settings?refresh=true, waits until
+ * the test answers it; GET /api/skills answers [].
  */
-function stubApi(settings: Record<string, unknown>): FakeApi {
+function stubApi(initial: Record<string, unknown>): FakeApi {
   const paths: string[] = [];
   const pending: Deferred[] = [];
+  let current = initial;
+
+  const body = (): Record<string, unknown> => {
+    const providers = current.providers as Record<string, ProviderBody>;
+    const maxAge = current.provider_max_age_seconds as number;
+    const withFlags: Record<string, unknown> = {};
+    for (const [name, p] of Object.entries(providers)) {
+      withFlags[name] = { ...p, stale: isStale({ [name]: p }, maxAge) };
+    }
+    return { ...current, providers: withFlags, stale: isStale(providers, maxAge) };
+  };
+
   vi.stubGlobal(
     'fetch',
-    vi.fn((input: RequestInfo | URL) => {
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const path = new URL(raw, 'http://localhost').pathname;
-      paths.push(path);
-      if (path === '/api/settings') return Promise.resolve(jsonResponse(settings));
-      if (path === '/api/settings/providers') {
+      const url = new URL(raw, 'http://localhost');
+      const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+      const refresh = ['true', '1'].includes(url.searchParams.get('refresh') ?? '');
+      if (url.pathname === '/api/settings' && method === 'GET') {
+        paths.push(refresh ? REFRESH_SETTINGS : PLAIN_SETTINGS);
+        if (!refresh) return Promise.resolve(jsonResponse(body()));
         return new Promise<Response>((resolve) => {
-          pending.push({ resolve: (body) => resolve(jsonResponse(body)) });
+          pending.push({
+            resolve: (providers) => {
+              current = { ...current, providers };
+              resolve(jsonResponse(body()));
+            },
+          });
         });
       }
-      if (path === '/api/skills') return Promise.resolve(jsonResponse([]));
+      paths.push(url.pathname);
+      if (url.pathname === REFRESH_PROVIDERS) {
+        return new Promise<Response>((resolve) => {
+          pending.push({
+            resolve: (providers) => {
+              current = { ...current, providers };
+              resolve(jsonResponse(providers));
+            },
+          });
+        });
+      }
+      if (url.pathname === '/api/skills') return Promise.resolve(jsonResponse([]));
       return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
     }),
   );
   return {
     paths,
-    providerCalls: () => paths.filter((p) => p === '/api/settings/providers').length,
+    refreshCalls: () => paths.filter((p) => p === REFRESH_SETTINGS || p === REFRESH_PROVIDERS).length,
     answerProviders: (n, providers) => {
       const call = pending[n];
-      if (!call) throw new Error(`no GET /api/settings/providers call ${n} is waiting`);
+      if (!call) throw new Error(`no refresh request ${n} is waiting`);
       call.resolve(providers);
     },
   };
@@ -213,19 +259,23 @@ function selectionsInclude(host: HTMLElement, ...needles: string[]): boolean {
   });
 }
 
+/** An option whose value equals `needle`, or whose text contains it (case-insensitively). */
+function matchesOption(o: HTMLOptionElement, needle: string): boolean {
+  return o.value === needle || (o.textContent ?? '').toLowerCase().includes(needle.toLowerCase());
+}
+
 function findSelect(
   host: HTMLElement,
   selected: (s: HTMLSelectElement) => boolean,
   offeredLabel: string,
 ): HTMLSelectElement | undefined {
   return selectsOf(host).find(
-    (s) =>
-      selected(s) && Array.from(s.options).some((o) => (o.textContent ?? '').includes(offeredLabel)),
+    (s) => selected(s) && Array.from(s.options).some((o) => matchesOption(o, offeredLabel)),
   );
 }
 
 async function choose(select: HTMLSelectElement, optionLabel: string): Promise<void> {
-  const option = Array.from(select.options).find((o) => (o.textContent ?? '').includes(optionLabel));
+  const option = Array.from(select.options).find((o) => matchesOption(o, optionLabel));
   if (!option) throw new Error(`the select has no option "${optionLabel}"`);
   await act(async () => {
     select.value = option.value;
@@ -273,10 +323,13 @@ describe('Settings tab: refresh of stale stored provider lists', () => {
       const host = await renderSettings();
 
       await waitFor(() => offers(host, 'Pi Alpha'), 'the stored lists were not displayed');
-      await waitFor(() => api.providerCalls() === 1, 'no background call to GET /api/settings/providers');
-      expect(api.paths.indexOf('/api/settings')).toBeLessThan(
-        api.paths.indexOf('/api/settings/providers'),
+      await waitFor(
+        () => api.refreshCalls() === 1,
+        'no background refresh call (GET /api/settings/providers or GET /api/settings?refresh=true)',
       );
+      // The stored lists were fetched (and shown) before the refresh was asked for.
+      const firstRefresh = api.paths.findIndex((p) => p !== PLAIN_SETTINGS && p !== '/api/skills');
+      expect(api.paths.indexOf(PLAIN_SETTINGS)).toBeLessThan(firstRefresh);
       // The refresh has not answered yet: the stored lists are still what is displayed.
       expect(offers(host, 'Pi Gamma')).toBe(false);
 
@@ -285,7 +338,7 @@ describe('Settings tab: refresh of stale stored provider lists', () => {
         claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(0)),
       });
       await waitFor(() => offers(host, 'Pi Gamma'), 'the displayed lists were not replaced by the refresh');
-      expect(api.providerCalls()).toBe(1);
+      expect(api.refreshCalls()).toBe(1);
     },
     SLOW,
   );
@@ -304,7 +357,7 @@ describe('Settings tab: refresh of stale stored provider lists', () => {
 
       await waitFor(() => offers(host, 'Pi Alpha'), 'the stored lists were not displayed');
       await waitFor(
-        () => api.providerCalls() === 1,
+        () => api.refreshCalls() === 1,
         'no background call although the Claude list is older than the maximum age',
       );
     },
@@ -328,7 +381,7 @@ describe('Settings tab: refresh of stale stored provider lists', () => {
       const freshHost = await renderSettings();
       await waitFor(() => offers(freshHost, 'Pi Alpha'), 'the stored lists were not displayed');
       await tick(300);
-      expect(fresh.providerCalls()).toBe(0);
+      expect(fresh.refreshCalls()).toBe(0);
       await unmountAll();
       vi.unstubAllGlobals();
 
@@ -345,7 +398,7 @@ describe('Settings tab: refresh of stale stored provider lists', () => {
       const staleHost = await renderSettings();
       await waitFor(() => offers(staleHost, 'Pi Alpha'), 'the stored lists were not displayed');
       await waitFor(
-        () => stale.providerCalls() === 1,
+        () => stale.refreshCalls() === 1,
         'no background call for lists older than provider_max_age_seconds',
       );
     },
@@ -364,7 +417,7 @@ describe('Settings tab: refresh of stale stored provider lists', () => {
       );
       const host = await renderSettings();
 
-      await waitFor(() => api.providerCalls() === 1, 'the background refresh was not started');
+      await waitFor(() => api.refreshCalls() === 1, 'the background refresh was not started');
       // The refresh is still pending (never answered): everything below comes from the stored lists.
       for (const label of Object.values(LABELS)) {
         expect(host.textContent ?? '').toContain(label);
@@ -447,7 +500,7 @@ describe('Settings tab: a refresh that drops a selection', () => {
         }),
       );
       const host = await renderSettings();
-      await waitFor(() => api.providerCalls() === 1, 'the background refresh was not started');
+      await waitFor(() => api.refreshCalls() === 1, 'the background refresh was not started');
 
       // An edit of the chat's thinking level makes the form dirty; the stored lists offer everything.
       const thinking = findSelect(host, (s) => s.value === 'high', 'low');
@@ -497,7 +550,7 @@ describe('Settings tab: no stored list yet', () => {
       const host = await renderSettings();
 
       // The tab is shown while the refresh runs.
-      await waitFor(() => api.providerCalls() === 1, 'the refresh of the missing list was not started');
+      await waitFor(() => api.refreshCalls() === 1, 'the refresh of the missing list was not started');
       expect(host.textContent ?? '').toContain(LABELS.chat);
       expect(loadingIndicators(host).length).toBeGreaterThan(0);
       expect(host.textContent ?? '').toContain('Not Available');
@@ -542,7 +595,7 @@ describe('Settings tab: Refresh provider options button', () => {
       const host = await renderSettings();
 
       // The background refresh answers; every list is now as young as can be.
-      await waitFor(() => api.providerCalls() === 1, 'the background refresh was not started');
+      await waitFor(() => api.refreshCalls() === 1, 'the background refresh was not started');
       api.answerProviders(0, {
         pi: piList([PI_ALPHA, PI_BETA, PI_GAMMA], minutesAgo(0)),
         claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(0)),
@@ -554,7 +607,7 @@ describe('Settings tab: Refresh provider options button', () => {
         buttonNamed(host, 'Refresh provider options').click();
       });
       await waitFor(
-        () => api.providerCalls() === 2,
+        () => api.refreshCalls() === 2,
         'the button did not call GET /api/settings/providers although the lists are young',
       );
       api.answerProviders(1, {
