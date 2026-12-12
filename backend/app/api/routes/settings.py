@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -88,20 +89,65 @@ async def _stored_providers(stored: endpoints.StoredEndpoint | None,
     return endpoint, await get_provider_options(endpoint=endpoint)
 
 
-@router.get('')
-async def read_settings(user: dict = Depends(require_user)):
+def _is_stale(refreshed_at: Any, max_age: float) -> bool:
+    """Whether a stored list is missing (no discovery time) or older than the maximum age."""
+    if not refreshed_at:
+        return True
+    try:
+        stored = datetime.fromisoformat(str(refreshed_at))
+    except ValueError:
+        return True
+    if stored.tzinfo is None:
+        stored = stored.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - stored).total_seconds() > max_age
+
+
+async def _settings_view(user: dict, refresh: bool) -> dict[str, Any]:
+    """The settings view with the providers from the database, or, with `refresh`, from a
+    discovery made at once (stored when it succeeds). Each provider carries `stale`: its
+    stored list is missing or older than the maximum age."""
     try:
         admin = await _is_admin(user)
         stored = await endpoints.get_stored_endpoint()
         settings = await storage.get_settings()
         agent = await storage.get_agent_settings()
-        providers = await _database_providers(stored)
+        providers = await _refreshed_providers() if refresh else await _database_providers(stored)
         registry = await build_cache.get_stored() if admin else None
         view = _view(settings, agent, providers, stored, admin, registry)
-        view['provider_max_age_seconds'] = lists_max_age_seconds()
+        max_age = lists_max_age_seconds()
+        view['provider_max_age_seconds'] = max_age
+        for entry in view['providers'].values():
+            entry['stale'] = _is_stale(entry.get('refreshed_at'), max_age)
         return view
     except Exception as exc:
         raise _error(exc) from exc
+
+
+async def read_settings(user: dict = Depends(require_user)):
+    """The settings with the provider lists from the database; never a live discovery."""
+    return await _settings_view(user, False)
+
+
+@router.get('')
+async def read_settings_route(refresh: bool = False, user: dict = Depends(require_user)):
+    """GET /settings; with `refresh=true` the provider lists are discovered at once,
+    stored when they succeed, and answered."""
+    return await _settings_view(user, refresh)
+
+
+async def _refreshed_providers() -> dict[str, ProviderOptions]:
+    """A discovery of every provider's models at once, stored when it succeeds. A saved
+    key that cannot be decrypted is reported on the openai entry."""
+    try:
+        endpoint = await endpoints.get_openai_endpoint()
+    except EndpointError as endpoint_error:
+        stored = await endpoints.get_stored_endpoint()
+        assert stored is not None
+        providers = await refresh_provider_options(endpoint=None)
+        providers['openai'] = ProviderOptions(
+            label=stored.display_name or endpoints.DEFAULT_LABEL, error=endpoint_error.detail)
+        return providers
+    return await refresh_provider_options(endpoint=endpoint)
 
 
 async def _database_providers(stored: endpoints.StoredEndpoint | None) -> dict[str, ProviderOptions]:
@@ -157,18 +203,7 @@ async def remove_build_cache(user: dict = Depends(require_user)):
 @router.get('/providers')
 async def read_providers():
     try:
-        try:
-            endpoint = await endpoints.get_openai_endpoint()
-        except EndpointError:
-            # The saved key cannot be decrypted: reported on the openai entry instead.
-            stored = await endpoints.get_stored_endpoint()
-            assert stored is not None
-            providers = await refresh_provider_options(endpoint=None)
-            providers['openai'] = ProviderOptions(
-                label=stored.display_name or endpoints.DEFAULT_LABEL,
-                error=exc.detail)
-            return providers
-        return await refresh_provider_options(endpoint=endpoint)
+        return await _refreshed_providers()
     except Exception as exc:
         raise _error(exc) from exc
 

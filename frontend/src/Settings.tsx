@@ -17,6 +17,8 @@ type AgentSettings = { contract_embed_chars: number; agents_md_chars: number };
 type ProviderOptions = {
   label: string; models: ModelOption[]; error: string | null; hint: string | null;
   refreshed_at: string | null;
+  // stale: the stored list is missing or older than the maximum age (set by the backend).
+  stale?: boolean;
 };
 // The openai adapter is listed only while an OpenAI endpoint is set up.
 type Providers = Partial<Record<Adapter, ProviderOptions>>;
@@ -69,14 +71,18 @@ function providerResponse(value: unknown): Providers {
   return providers;
 }
 
-/** Whether a provider's stored list is missing or older than the maximum age. */
+/** Whether the backend flags any provider's stored list as missing or older than the
+ * maximum age. */
 function providersStale(data: SettingsResponse) {
-  const maxAge = (data.provider_max_age_seconds ?? DEFAULT_PROVIDER_MAX_AGE_SECONDS) * 1000;
-  return Object.values(data.providers).some((provider) => {
-    if (!provider || !provider.refreshed_at) return true;
-    const stored = Date.parse(provider.refreshed_at);
-    return Number.isNaN(stored) || Date.now() - stored > maxAge;
-  });
+  return Object.values(data.providers).some((provider) => !!provider && provider.stale === true);
+}
+
+/** The provider lists of a repeated GET /settings?refresh=true: they replace the displayed ones. */
+async function fetchRefreshedProviders(signal?: AbortSignal): Promise<Providers> {
+  const response = await fetch("/api/settings?refresh=true", { signal });
+  const body = await readBody(response);
+  if (!response.ok) throw new Error(errorMessage(body, response.status));
+  return providerResponse((body as { providers?: unknown } | null)?.providers);
 }
 
 function selectedModel(providers: Providers, item: ModelSettings) {
@@ -230,10 +236,7 @@ export default function Settings() {
     setBackgroundRefreshing(true);
     void (async () => {
       try {
-        const response = await fetch("/api/settings/providers", { signal: controller.signal });
-        const body = await readBody(response);
-        if (!response.ok) throw new Error(errorMessage(body, response.status));
-        const providers = providerResponse(body);
+        const providers = await fetchRefreshedProviders(controller.signal);
         if (!controller.signal.aborted) {
           setData((latest) => latest ? { ...latest, providers } : latest);
         }
@@ -284,10 +287,7 @@ export default function Settings() {
     setError("");
     setNotice("");
     try {
-      const response = await fetch("/api/settings/providers");
-      const body = await readBody(response);
-      if (!response.ok) throw new Error(errorMessage(body, response.status));
-      const providers = providerResponse(body);
+      const providers = await fetchRefreshedProviders();
       setData((current) => current ? { ...current, providers } : current);
     } catch (caught) {
       setError(failure(caught, "Could not refresh provider options."));
@@ -498,7 +498,8 @@ export default function Settings() {
               ...saved,
               providers: Object.fromEntries(Object.entries(saved.providers).map(([adapter, provider]) =>
                 [adapter, { ...provider, refreshed_at: adapter === "openai" ? null
-                  : current?.providers[adapter as Adapter]?.refreshed_at ?? null }])) as Providers,
+                  : current?.providers[adapter as Adapter]?.refreshed_at ?? null,
+                  stale: adapter === "openai" ? true : current?.providers[adapter as Adapter]?.stale ?? false }])) as Providers,
             }));
             setStaleCheck((value) => value + 1);
             setNotice("");
