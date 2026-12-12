@@ -33,9 +33,10 @@ type BaselineStatus = "not_applicable" | "waiting" | "running" | "reproduced" | 
   "skipped" | "error";
 // Which suite can prove each acceptance criterion of a change: `routed` when every one has
 // one, `unobservable` when one has none and the delivery stopped before its tests ran,
+// `already_met` when the code already meets one and the delivery stopped there too,
 // `unsupported` when a delivery started before browser tests existed routed one to them.
 type RoutingStatus = "not_applicable" | "waiting" | "running" | "routed" | "unobservable" |
-  "unsupported" | "error";
+  "already_met" | "unsupported" | "error";
 // The module and symbols of the code at which a `component` route observes its criterion;
 // `added` are those the code does not have yet, which the change adds first. `part` names
 // the part of the repository the seam is in, such as `frontend`; absent for the service.
@@ -51,10 +52,12 @@ type Page = { part: string; entry: string; viewports: string[]; roles: PageEleme
 type SeamStatus = "not_applicable" | "waiting" | "running" | "prepared" | "error";
 // `source`: who decided the route, the routing stage or the test author. For an unobservable
 // criterion, `suggestion` rephrases it as behaviour a suite observes, and `covered_by` names
-// the other criteria that already prove all of it any suite could.
+// the other criteria that already prove all of it any suite could. For a criterion the code
+// already meets, `evidence` names the places of the code that do it, as `path:line`.
 type RequirementRoute = {
-  route: "contract" | "component" | "browser" | "unobservable"; reason: string; source: "routing" | "tests";
-  seam?: Seam; page?: Page; suggestion?: string; covered_by?: string[];
+  route: "contract" | "component" | "browser" | "unobservable" | "already_met"; reason: string;
+  source: "routing" | "tests";
+  seam?: Seam; page?: Page; suggestion?: string; covered_by?: string[]; evidence?: string[];
 };
 // `tests` are the failing tests the diagnosis found broken: the only ones a repair may change.
 // `suite` names the tests a repair of a change with component tests corrected.
@@ -265,7 +268,8 @@ const baselineStatuses: BaselineStatus[] = [
   "not_applicable", "waiting", "running", "reproduced", "not_reproduced", "skipped", "error",
 ];
 const routingStatuses: RoutingStatus[] = [
-  "not_applicable", "waiting", "running", "routed", "unobservable", "unsupported", "error",
+  "not_applicable", "waiting", "running", "routed", "unobservable", "already_met", "unsupported",
+  "error",
 ];
 const seamStatuses: SeamStatus[] = ["not_applicable", "waiting", "running", "prepared", "error"];
 const publicationStatuses: PublicationStatus[] = [
@@ -321,7 +325,7 @@ export function elementLabel(element: PageElement): string {
 function routes(value: unknown): Record<string, RequirementRoute> | null {
   if (!isObject(value)) return null;
   return Object.fromEntries(Object.entries(value).filter(([, item]) => isObject(item) &&
-    (item.route === "contract" || item.route === "unobservable" ||
+    (item.route === "contract" || item.route === "unobservable" || item.route === "already_met" ||
       item.route === "component" && seam(item.seam) !== undefined ||
       item.route === "browser" && page(item.page) !== undefined) && typeof item.reason === "string" &&
     (item.source === "routing" || item.source === "tests"))
@@ -332,20 +336,28 @@ function routes(value: unknown): Record<string, RequirementRoute> | null {
         ? (item as RequirementRoute).suggestion || undefined : undefined,
       covered_by: strings((item as RequirementRoute).covered_by).length > 0
         ? strings((item as RequirementRoute).covered_by) : undefined,
+      evidence: strings((item as RequirementRoute).evidence).length > 0
+        ? strings((item as RequirementRoute).evidence) : undefined,
     }]));
 }
 
-/** The message that rephrases the unobservable criteria as the routing proposed, for a
- * fork of the interview; null when it proposed nothing. */
+/** The message that rephrases the unobservable criteria as the routing proposed, and
+ * removes those the code already meets, for a fork of the interview; null when there is
+ * nothing to propose. */
 function rephrasing(routing: Record<string, RequirementRoute> | null): string | null {
-  const lines = Object.entries(routing ?? {}).filter(([, item]) => item.route === "unobservable")
+  const entries = Object.entries(routing ?? {});
+  const lines = entries.filter(([, item]) => item.route === "unobservable")
     .map(([requirement, item]) => item.covered_by?.length
       ? `Remove ${requirement}: ${item.covered_by.join(", ")} already ${item.covered_by.length === 1 ? "proves" : "prove"} what can be observed of it.`
       : item.suggestion ? `Replace ${requirement} with: ${item.suggestion}` : null)
     .filter((line): line is string => line !== null);
-  return lines.length > 0
-    ? `No test can observe some acceptance criteria as they are written.\n${lines.join("\n")}`
-    : null;
+  const met = entries.filter(([, item]) => item.route === "already_met")
+    .map(([requirement, item]) => `Remove ${requirement}, or keep only what the change adds to it: ` +
+      `the code already does it (${item.reason}${item.evidence ? ` ${item.evidence.join(", ")}` : ""}).`);
+  return [
+    ...(lines.length > 0 ? [`No test can observe some acceptance criteria as they are written.\n${lines.join("\n")}`] : []),
+    ...(met.length > 0 ? [`The code already meets some acceptance criteria.\n${met.join("\n")}`] : []),
+  ].join("\n\n") || null;
 }
 
 function reviewRounds(value: unknown): ReviewRound[] {
@@ -891,6 +903,9 @@ function Routing({ progress, retrying, disabled, onRetry, onRephrase }: {
       {stage === "unobservable" && <p className="verification-outcome verification-failed" role="status">
         Some acceptance criteria cannot be proved by any test
       </p>}
+      {stage === "already_met" && <p className="verification-outcome verification-failed" role="status">
+        The code already meets some acceptance criteria, so no test of them could fail before the change
+      </p>}
       {stage === "unsupported" && <p className="verification-outcome verification-failed" role="status">
         Some acceptance criteria were routed to browser tests, which this run cannot run
       </p>}
@@ -902,11 +917,14 @@ function Routing({ progress, retrying, disabled, onRetry, onRephrase }: {
           <strong>{requirement}: {item.route === "contract" ? "contract tests"
             : item.route === "component" ? (item.seam?.part ? `component tests of part ${item.seam.part}` : "component tests")
             : item.route === "browser" ? `browser tests of part ${item.page?.part ?? ""}`
+            : item.route === "already_met" ? "already met by the code"
             : "cannot be observed"}</strong>
           <span>{item.reason}{item.source === "tests" ? " (found by the test author)" : ""}</span>
           {item.covered_by && <span>
             Already proved by {item.covered_by.join(", ")} as far as any test can: it can be removed</span>}
           {!item.covered_by && item.suggestion && <span>Proposed instead: {item.suggestion}</span>}
+          {item.evidence && <span>Where: {item.evidence.map((place, index) =>
+            <span key={place}>{index > 0 && ", "}<code>{place}</code></span>)}</span>}
           {item.seam && <span>Seam: <code>{item.seam.part ? `${item.seam.part}: ` : ""}{item.seam.module}</code>
             {item.seam.symbols.length > 0 && <> ({item.seam.symbols.map((symbol, index) =>
               <span key={symbol}>{index > 0 && ", "}<code>{symbol}</code></span>)})</>}</span>}
@@ -941,7 +959,7 @@ function Routing({ progress, retrying, disabled, onRetry, onRephrase }: {
           onClick={() => onRetry("tests")}>
           {retrying === "tests" ? "Routing the criteria again…" : "Route the criteria again"}
         </button>
-        {stage === "unobservable" && onRephrase && proposal && <button type="button"
+        {(stage === "unobservable" || stage === "already_met") && onRephrase && proposal && <button type="button"
           className="generate-button" disabled={disabled} onClick={() => onRephrase(proposal)}>
           Take the proposals to a fork of the interview
         </button>}

@@ -180,6 +180,15 @@ async def test_routing_reads_the_repository_and_returns_one_route_per_criterion(
     ({'routes': [{**ROUTES['routes'][1], 'requirement_id': 'FR-2'},
                  {**ROUTES['routes'][1], 'covered_by': ['FR-2']}]},
      'no suite observes either: FR-2'),
+    # A criterion the code already meets stops the delivery: the routing says where.
+    ({'routes': [ROUTES['routes'][0], {**ROUTES['routes'][1], 'route': 'already_met'}]},
+     'already_met route of requirement FR-3 names no place of the code'),
+    ({'routes': [ROUTES['routes'][0], {**ROUTES['routes'][1], 'route': 'already_met',
+                                       'evidence': ['the rooms handler']}]},
+     'already_met route of requirement FR-3 names no place of the code'),
+    ({'routes': [{**ROUTES['routes'][0], 'route': 'already_met', 'evidence': ['src/A.java:3']},
+                 {**ROUTES['routes'][1], 'covered_by': ['FR-2']}]},
+     'no suite observes either: FR-2'),
 ])
 async def test_an_unusable_routing_routes_nothing(session, monkeypatch, routes, error):
     fake_docker(monkeypatch, routes, {})
@@ -199,6 +208,19 @@ async def test_an_unobservable_criterion_comes_with_what_the_routing_proposes_in
     assert result['routes']['FR-3'] == {
         'route': 'unobservable', 'reason': 'Needs a merged pull request.',
         'suggestion': 'Closing a flow signals it.', 'covered_by': ['FR-2']}
+
+
+async def test_a_criterion_the_code_already_meets_comes_with_where(session, monkeypatch):
+    routes = {'routes': [
+        ROUTES['routes'][0],
+        {'requirement_id': 'FR-3', 'route': 'already_met',
+         'reason': 'Closing a room already marks it closed.',
+         'evidence': [' src/main/java/Rooms.java:12-18 ', 'src/main/java/Rooms.java:12-18']}]}
+    fake_docker(monkeypatch, routes, {})
+    result = await ActivityEnvironment().run(activities.route_requirements, 'session', CONTEXT)
+    assert result['routes']['FR-3'] == {
+        'route': 'already_met', 'reason': 'Closing a room already marks it closed.',
+        'evidence': ['src/main/java/Rooms.java:12-18']}
 
 
 async def test_routing_needs_the_checkout_and_a_brief(session, monkeypatch):
@@ -245,6 +267,25 @@ def test_unobservable_criteria_are_named_with_their_reasons():
     error = judge_routes(routes)[1] or ''
     assert 'FR-2: R2. Proposed instead: "The client is called with the trace."; ' in error
     assert 'FR-3: R3. FR-1 already proves what can be observed of it, so it can be removed;' in error
+
+
+def test_criteria_the_code_already_meets_stop_the_delivery_with_where_it_does():
+    met: RequirementRoute = {'route': 'already_met', 'reason': 'Saving is disabled.',
+                             'source': 'routing', 'evidence': ['frontend/src/Settings.tsx:162']}
+    routes: dict[str, RequirementRoute] = {
+        'FR-1': {'route': 'contract', 'reason': 'GET /rooms.', 'source': 'routing'},
+        'FR-2': met}
+    status, error = judge_routes(routes)
+    assert status == 'already_met'
+    assert (error or '').startswith(
+        'The code as the repository holds it already meets 1 of the 2 acceptance criteria')
+    assert 'FR-2: Saving is disabled. (frontend/src/Settings.tsx:162). Remove each' in (error or '')
+    # With a criterion no suite observes beside it, the user is told of both.
+    routes['FR-3'] = {'route': 'unobservable', 'reason': 'R3.', 'source': 'routing'}
+    status, error = judge_routes(routes)
+    assert status == 'unobservable'
+    assert (error or '').startswith('The contract tests cannot observe 1 of the 3')
+    assert 'already meets 1 of the 3 acceptance criteria' in (error or '')
 
 
 def test_criteria_declined_at_a_seam_are_offered_a_new_routing():

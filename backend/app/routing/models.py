@@ -11,20 +11,26 @@ from typing import Any, Literal, NotRequired, TypedDict, cast
 # described by the stubs of the component contract. `browser`: observable only on a page
 # of a part's built web client in a real browser, where layout, painting, stacking, focus
 # or input events decide it, described by the part's page contract. `unobservable`: no
-# suite of the delivery can observe it.
-Route = Literal['contract', 'component', 'browser', 'unobservable']
-ROUTES = ('contract', 'component', 'browser', 'unobservable')
+# suite of the delivery can observe it. `already_met`: the code as the repository holds it
+# already does all of it, so no test of it can fail before the change.
+Route = Literal['contract', 'component', 'browser', 'unobservable', 'already_met']
+ROUTES = ('contract', 'component', 'browser', 'unobservable', 'already_met')
 # Who decided the route: the routing stage, or the test author, who may find a criterion
 # routed to the contract tests unobservable after all.
 RouteSource = Literal['routing', 'tests']
 # `routed`: every criterion has a suite that observes it. `unobservable`: one has none,
-# and the delivery stopped before its tests were run.
+# and the delivery stopped before its tests were run. `already_met`: the code already meets
+# one, which no regression test could show failing, and the delivery stopped there too.
 # `unsupported`: a delivery started before the browser tests existed routed a criterion
 # to them, and stopped (the `browser-tests` workflow patch).
 RoutingStatus = Literal['not_applicable', 'waiting', 'running', 'routed', 'unobservable',
-                        'unsupported', 'error']
+                        'already_met', 'unsupported', 'error']
 REASON_CHARS = 800
 NAMED_CRITERIA = 5
+# The places of the code an `already_met` route names as doing what its criterion states.
+MAX_EVIDENCE = 10
+EVIDENCE_CHARS = 200
+EVIDENCE = re.compile(r'[^\s:]+:\d+(?:-\d+)?')
 MAX_SEAM_SYMBOLS = 50
 SYMBOL_CHARS = 200
 # The file in which the test author names criteria it cannot test, instead of a suite.
@@ -101,6 +107,9 @@ class RequirementRoute(TypedDict):
     # could, so it can be removed. Either is absent when the routing found none.
     suggestion: NotRequired[str]
     covered_by: NotRequired[list[str]]
+    # For an `already_met` route: the places of the code, as `path:line` within the
+    # repository, that already do what the criterion states.
+    evidence: NotRequired[list[str]]
 
 
 def read_seam(requirement: str, seam: Any, parts: tuple[str, ...] = ()) -> Seam:
@@ -350,6 +359,8 @@ def read_routes(data: Any, requirement_ids: list[str], routes: tuple[str, ...] =
         result[requirement] = {'route': item['route'], 'reason': reason[:REASON_CHARS]}
         if item['route'] == 'unobservable':
             result[requirement].update(_rephrasing(requirement, item, requirement_ids))
+        elif item['route'] == 'already_met':
+            result[requirement]['evidence'] = _evidence(requirement, item.get('evidence'))
         elif item['route'] == 'component':
             result[requirement]['seam'] = read_seam(requirement, item.get('seam'), parts)
         elif item['route'] == 'browser':
@@ -360,11 +371,23 @@ def read_routes(data: Any, requirement_ids: list[str], routes: tuple[str, ...] =
         raise RuntimeError(f'Requirements without a route: {", ".join(missing)}')
     for requirement, item in result.items():
         unproved = [other for other in item.get('covered_by', [])
-                    if result[other]['route'] == 'unobservable']
+                    if result[other]['route'] in ('unobservable', 'already_met')]
         if unproved:
             raise RuntimeError(f'Requirement {requirement} is covered by requirements no suite '
                                f'observes either: {", ".join(unproved)}')
     return result
+
+
+def _evidence(requirement: str, evidence: Any) -> list[str]:
+    """An `already_met` route's untrusted evidence: the places of the code, each
+    `path:line` or `path:first-last`, that already do what the criterion states. A
+    criterion the code meets stops the delivery, so the routing has to say where."""
+    if (not isinstance(evidence, list) or not evidence or len(evidence) > MAX_EVIDENCE
+            or not all(isinstance(item, str) and len(item.strip()) <= EVIDENCE_CHARS
+                       and EVIDENCE.fullmatch(item.strip()) for item in evidence)):
+        raise RuntimeError(f'The already_met route of requirement {requirement} names no '
+                           'place of the code that meets it, as path:line')
+    return list(dict.fromkeys(item.strip() for item in evidence))
 
 
 def _rephrasing(requirement: str, item: dict[str, Any], requirement_ids: list[str]
@@ -419,7 +442,11 @@ def judge_routes(routes: dict[str, RequirementRoute], parts: bool = False
     web client, whose seams or pages could show a criterion."""
     unobservable = [(requirement, item) for requirement, item in routes.items()
                     if item['route'] == 'unobservable']
+    met = [(requirement, item) for requirement, item in routes.items()
+           if item['route'] == 'already_met']
     if not unobservable:
+        if met:
+            return 'already_met', _met_message(met, len(routes))
         return 'routed', None
     named = '; '.join(f'{requirement}: {item["reason"]}{_rephrased(item)}'
                       for requirement, item in unobservable[:NAMED_CRITERIA])
@@ -445,4 +472,18 @@ def judge_routes(routes: dict[str, RequirementRoute], parts: bool = False
            f'rephrase each of them as behaviour {shows_at_seam}, in a fork of the interview.'
            if at_seam else
            f'Rephrase each of them as behaviour {shows}, in a fork of the interview.')
-        + layout)
+        + layout + (f' {_met_message(met, len(routes))}' if met else ''))
+
+
+def _met_message(met: list[tuple[str, RequirementRoute]], total: int) -> str:
+    """What the user is told of the criteria the code already meets."""
+    named = '; '.join(f'{requirement}: {item["reason"]} '
+                      f'({", ".join(item.get("evidence", []))})'
+                      for requirement, item in met[:NAMED_CRITERIA])
+    more = len(met) - NAMED_CRITERIA
+    return (f'The code as the repository holds it already meets {len(met)} of the {total} '
+            'acceptance criteria, so no regression test of them could fail before the '
+            f'change and nothing was changed: {named}{f"; {more} more" if more > 0 else ""}. '
+            'Remove each of them, or rephrase it as only what the change adds, in a fork of '
+            'the interview. If the code does not meet one after all, route the criteria '
+            'again.')

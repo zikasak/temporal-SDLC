@@ -395,7 +395,8 @@ class FakeStages:
         self.routed.append(context)
         kinds = {'component-added': 'component', 'browser-added': 'browser'}
         details = {'component': {'seam': SEAM}, 'component-added': {'seam': ADDED_SEAM},
-                   'browser': {'page': PAGE}, 'browser-added': {'page': ADDED_PAGE}}
+                   'browser': {'page': PAGE}, 'browser-added': {'page': ADDED_PAGE},
+                   'already_met': {'evidence': ['src/service/rooms.py:3']}}
         return {'session_id': session_id, 'path': '/routing', 'routes': {
             item['id']: {'route': kinds.get(routes.get(item['id'], 'contract'),
                                             routes.get(item['id'], 'contract')),

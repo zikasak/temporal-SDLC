@@ -489,7 +489,7 @@ def test_the_routing_offers_the_browser_route_only_for_such_a_part(tmp_path):
     language = {'label': 'Python', 'components': 'C', 'part_components': {'typescript': 'T'},
                 'part_browser': {'typescript': 'B'}}
     text = prompt(language)
-    assert '"contract", "component", "browser" or "unobservable"' in text
+    assert '"contract", "component", "browser", "unobservable" or "already_met"' in text
     assert 'only the laid-out' in text and '"page": {"part": "…", "entry": "/…"' in text
     assert '"browser"' not in prompt({**language, 'part_browser': {}})
 
