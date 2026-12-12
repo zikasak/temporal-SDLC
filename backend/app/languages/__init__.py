@@ -187,6 +187,11 @@ class ComponentContract:
     # stub source or None, repository, normalized runtime) -> descriptions, checked in
     # what the stub adds to the published one only. None where the language cannot tell.
     erased_types: Callable[[str, str, str | None, Path, dict], list[str]] | None = None
+    # The statements of a stub (as `statements`) without their docstrings or doc
+    # comments: two versions of a stub that differ in those alone give the same, so the
+    # component tests' author may be let correct a docstring and nothing else. None where
+    # the language cannot tell.
+    undocumented: Callable[[str], list[str]] | None = None
 
 
 @dataclass(frozen=True)

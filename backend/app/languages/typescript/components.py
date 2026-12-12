@@ -174,6 +174,8 @@ class _Stub:
         self.local_values: set[str] = set()
         self.default: tuple[str, int] | None = None
         self.statements: list[str] = []
+        # The statements without their doc comments.
+        self.shapes: list[str] = []
 
     # ---- tokens ----
 
@@ -214,6 +216,7 @@ class _Stub:
 
     def record(self, scope: str, doc: str, words: list[str]) -> None:
         self.statements.append(f"{scope}|{doc}|{' '.join(words)}")
+        self.shapes.append(f"{scope}|{' '.join(words)}")
 
     # ---- types ----
 
@@ -592,6 +595,10 @@ def _statements(source: str) -> list[str]:
     return _read(source).statements
 
 
+def _undocumented(source: str) -> list[str]:
+    return _read(source).shapes
+
+
 def _manifest(file: Path) -> dict:
     if file.is_symlink() or not file.is_file() or file.stat().st_size > MAX_MANIFEST_BYTES:
         return {}
@@ -642,6 +649,7 @@ def runner_build_args(runtime: dict) -> dict[str, str]:
 COMPONENT_CONTRACT = ComponentContract(
     instructions=INSTRUCTIONS.replace("{tools}", TOOLS),
     stub_suffix=STUB_SUFFIX, module=_module, read_stub=_read_stub, statements=_statements,
+    undocumented=_undocumented,
     read_runtime=_read_runtime, conformance=RUNNER, build_args=runner_build_args,
     tools=(CHECK_TOOL,),
 )

@@ -239,6 +239,25 @@ authority: where the instructions contradict them, follow them. The service's so
 stays unavailable.
 """
 
+STUB_CORRECTIONS_PROMPT = """
+A finding about a stub of the component contract (its file starts with contracts/) is
+about a docstring this change added to it, as the review found it states something the
+brief or the user's decisions do not. /workspace/contracts stays read-only: write the
+corrected stub, whole, to /workspace/tests/contract-corrections/ at its path below
+contracts/ (contracts/components/app/x.pyi goes to
+/workspace/tests/contract-corrections/components/app/x.pyi, and
+contracts/parts/web/components/src/X.d.ts to
+/workspace/tests/contract-corrections/parts/web/components/src/X.d.ts). Copy the stub
+exactly as /workspace/contracts holds it and change only the docstrings (or doc comments)
+the finding concerns, to state what the brief and the user's decisions say: every
+declaration, signature, type, import and their order stay as they are. The outer worker
+rejects a corrected stub that changes anything else, adds a stub, or changes a docstring the
+repository already published; such a finding is the user's, so leave it. The corrected
+stub replaces the contract's once your suite is published, and the review reads it there.
+Then correct the tests that relied on what the old docstring stated, as for any finding.
+Write nothing there for a run without such a finding.
+"""
+
 COMPONENT_REVIEW_PROMPT = """
 This is a correction run after a code review. /workspace/tests already holds your previous
 component suite, which passes with the changed code. A code review of the delivery's
@@ -494,9 +513,10 @@ def prompt(inputs: dict, language: dict) -> str:
                 + (COMPONENT_PARTS_PROMPT if inputs.get('parts') else '')
                 + (COMPONENT_BROWSER_PROMPT if _browser_routes(inputs) else '')
                 + (COMPONENT_UNOBSERVABLE_PROMPT if not repair
-                   else COMPONENT_REGRESSION_REVIEW_PROMPT
+                   else COMPONENT_REGRESSION_REVIEW_PROMPT + STUB_CORRECTIONS_PROMPT
                    if (repair.get('review') or {}).get('before_fix')
-                   else COMPONENT_REVIEW_PROMPT if repair.get('review')
+                   else COMPONENT_REVIEW_PROMPT + STUB_CORRECTIONS_PROMPT
+                   if repair.get('review')
                    else COMPONENT_BOUND_PROMPT if repair.get('bound')
                    else COMPONENT_REPRODUCE_PROMPT + corrected_prompt(repair)
                    if repair.get('reproduce')

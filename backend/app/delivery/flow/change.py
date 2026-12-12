@@ -9,7 +9,7 @@ with workflow.unsafe.imports_passed_through():
     from app.config import IMPLEMENTATION_TASK_QUEUE, REVIEW_TASK_QUEUE, ROUTING_TASK_QUEUE
     from app.review.models import (
         BASELINE_KEY, MAX_STAGE_REVIEW_ROUNDS, SCOPE_KEY, ReviewFinding, ReviewRound,
-        correctable, earlier_findings, review_request,
+        SCOPE_TARGETS, correctable, earlier_findings, for_worker, review_request,
     )
     from app.routing.models import (
         ROUTING_ERROR, ROUTING_ERROR_CHARS, SEAM_ERROR, SEAM_MISMATCH, RequirementRoute,
@@ -174,7 +174,8 @@ class Change(FlowBase):
         again. True when the delivery goes on with it."""
         async def correct(findings: list[ReviewFinding], number: int) -> bool:
             return await self._add_seam(
-                added, review_request(findings, 'implementation', number))
+                added, review_request(findings, 'implementation', number,
+                                      stubs=self._stub_findings()))
 
         reviewed = await self._stage_review_rounds(
             'seam', self.progress.seam_reviews, correct, lambda: {'seam': added})
@@ -196,7 +197,8 @@ class Change(FlowBase):
         async def correct(findings: list[ReviewFinding], number: int) -> bool:
             self.progress.baseline_status = 'running'
             await self._generate_tests(
-                review_request(findings, 'tests', number, before_fix=True))
+                review_request(findings, 'tests', number, before_fix=True,
+                               stubs=self._stub_findings()))
             if self.progress.tests_error or self.progress.component_tests_error:
                 self.progress.baseline_status = 'skipped'
                 return False
@@ -233,7 +235,12 @@ class Change(FlowBase):
             findings = await self._stage_review(scope, rounds, earlier, extra())
             if findings is None:
                 return None
-            new = [item for item in findings if 'repeats' not in item and correctable(item)]
+            # A finding about a stub is the component tests' author's alone: a review of
+            # the seam has none to send it to.
+            stubs = self._stub_findings()
+            new = [item for item in findings if 'repeats' not in item and (
+                for_worker([item], SCOPE_TARGETS[scope], stubs) if stubs
+                else correctable(item))]
             if not new:
                 return True
             if count == MAX_STAGE_REVIEW_ROUNDS:

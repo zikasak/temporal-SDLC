@@ -1,6 +1,7 @@
 """Settings API and provider selection against an in-memory stand-in of the settings
 and OpenAI endpoint tables: no database is used."""
 import copy
+from datetime import datetime, timezone
 
 import httpx
 import psycopg
@@ -46,6 +47,17 @@ def provider_catalog(monkeypatch):
     monkeypatch.setattr(providers, 'PROVIDERS', {
         adapter: (adapter.title(), discover(adapter)) for adapter in catalog})
     return catalog
+
+
+PROVIDER_LABELS = {'openai': 'OpenAI', 'pi': 'Pi', 'claude': 'Claude'}
+
+
+async def store_catalog(catalog):
+    """Store the catalog's lists as the discovery of each provider would have: GET /settings
+    answers the stored lists, never a live discovery."""
+    for adapter, models in catalog.items():
+        options = providers.ProviderOptions(label=PROVIDER_LABELS[adapter], models=models)
+        await storage.save_provider_list(adapter, options.model_dump(), datetime.now(timezone.utc))
 
 
 @pytest.fixture
@@ -203,6 +215,7 @@ async def test_invalid_settings_never_partially_overwrite_saved_choices(database
 async def test_compaction_starts_within_the_model_window_and_agent_settings_are_shared(
         database, client, provider_catalog):
     provider_catalog['pi'][0].context_window = 200000
+    await store_catalog(provider_catalog)
     # Saved before the threshold existed: it compacts where the old default did.
     del database['review']['compaction_tokens']
     initial = (await client.get('/settings')).json()
@@ -258,8 +271,11 @@ async def test_compaction_starts_within_the_model_window_and_agent_settings_are_
 
 async def test_catalog_changes_and_provider_failure_never_overwrite_settings(
         database, client, provider_catalog, monkeypatch):
+    await store_catalog(provider_catalog)
     initial = (await client.get('/settings')).json()
-    assert initial['providers']['claude']['models'][0]['thinking_levels'] == ['default']
+    # The stored list carries the thinking levels the discovery declared for each model.
+    assert [model['thinking_levels'] for model in initial['providers']['claude']['models']] == [
+        item.thinking_levels for item in provider_catalog['claude']]
     original = initial['workflows']
     workflows = copy.deepcopy(original)
     workflows['chat'] = {'adapter': 'claude', 'model': 'sonnet', 'thinking_level': 'max'}
@@ -273,10 +289,17 @@ async def test_catalog_changes_and_provider_failure_never_overwrite_settings(
         raise RuntimeError('private-token-must-not-leak')
 
     monkeypatch.setitem(providers.PROVIDERS, 'claude', ('Claude', offline))
+    # The failed refresh reports its error and keeps the stored list; GET /settings
+    # still answers the stored lists.
+    response = await client.get('/settings/providers')
+    assert response.status_code == 200
+    assert response.json()['claude']['error']
+    assert response.json()['claude']['models']
+    assert 'private-token' not in response.text
     response = await client.get('/settings')
     assert response.status_code == 200
     assert response.json()['providers']['openai']['models']
-    assert response.json()['providers']['claude']['error']
+    assert response.json()['providers']['claude']['models']
     assert 'private-token' not in response.text
     assert (await client.put('/settings', json={'workflows': workflows})).status_code == 503
     assert (await client.get('/settings')).json()['workflows'] == original
@@ -318,7 +341,7 @@ async def test_endpoint_section_is_shaped_by_role_and_never_holds_the_key(
     assert response.status_code == 200
     assert response.json()['openai_endpoint'] == {
         'base_url': 'http://localhost:1234/v1', 'display_name': None, 'api_key_set': True}
-    assert response.json()['providers']['openai']['label'] == 'Openai'
+    assert response.json()['providers']['openai']['label'] == 'OpenAI'
     assert SAVED_KEY not in response.text
     signed_in['id'] = OTHER_ID
     response = await client.get('/settings')

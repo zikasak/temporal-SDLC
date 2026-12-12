@@ -154,6 +154,27 @@ def test_findings_about_the_stubs_go_to_no_author_and_tests_findings_to_their_su
     assert [item['summary'] for item in for_suite(tests, 'contract')] == ['H', 'A']
 
 
+def test_findings_about_the_stubs_go_to_the_component_tests_author_under_the_patch():
+    from app.review.models import (
+        ReviewFinding, correctable, for_suite, for_worker, review_request,
+    )
+    service: ReviewFinding = {'summary': 'S', 'target': 'both', 'reason': 'R',
+                              'path': 'contracts/components/a.pyi'}
+    part: ReviewFinding = {'summary': 'P', 'target': 'both', 'reason': 'R',
+                           'path': 'contracts/parts/web/components/src/A.d.ts'}
+    code: ReviewFinding = {'summary': 'I', 'target': 'both', 'reason': 'R',
+                           'path': 'app/a.py'}
+    findings = [service, part, code]
+    assert all(correctable(item, stubs=True) for item in findings)
+    assert for_worker(findings, 'implementation', stubs=True) == [code]
+    assert for_worker(findings, 'unit_tests', stubs=True) == []
+    tests = review_request(findings, 'tests', 1, stubs=True)['review']['findings']
+    assert [item['summary'] for item in tests] == ['S', 'P', 'I']
+    assert [item['summary'] for item in for_suite(tests, 'component', stubs=True)] == [
+        'S', 'P', 'I']
+    assert [item['summary'] for item in for_suite(tests, 'contract', stubs=True)] == ['I']
+
+
 def _session(tmp_path, files):
     session = tmp_path / 'session'
     for path, text in files.items():

@@ -333,8 +333,10 @@ anything of the service's code the stubs do not declare; send those to "tests".
 Check every docstring of the stubs the delivery added or changed: it has to state
 behaviour that the brief or the existing contract supports, as the tests rely on it, and
 never how the code does it, such as its private names, internal steps or data structures.
-Report each docstring that breaks this rule, with the stub's path and target "both". No
-author of this delivery may change the stubs, so such a finding is left for the user.
+Report each docstring that breaks this rule, with the stub's path and target "both". The
+component tests' author corrects the docstrings the delivery added; a docstring of a stub
+the repository already published cannot change, so a finding about one is left for the
+user.
 """
 
 BROWSER_PROMPT = """

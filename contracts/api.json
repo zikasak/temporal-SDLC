@@ -5260,8 +5260,8 @@
       ]
     },
     {
-      "name": "MentionSkill",
       "description": "A skill the session's model gets, as the mention picker lists it.",
+      "name": "MentionSkill",
       "properties": [
         {
           "array": false,
@@ -5280,19 +5280,19 @@
         {
           "array": false,
           "description": "local for the repository's .agents/skills, global for one uploaded through the web client.",
-          "name": "source",
-          "required": true,
-          "type": "string",
           "enum": [
             "local",
             "global"
-          ]
+          ],
+          "name": "source",
+          "required": true,
+          "type": "string"
         }
       ]
     },
     {
-      "name": "MentionIndex",
       "description": "What the user of a session can mention: the files of its repository checkout and the skills its model gets.",
+      "name": "MentionIndex",
       "properties": [
         {
           "array": false,
@@ -5325,8 +5325,8 @@
       ]
     },
     {
-      "name": "MentionedFile",
       "description": "A file of a session's repository checkout, for the read-only viewer.",
+      "name": "MentionedFile",
       "properties": [
         {
           "array": false,
@@ -5373,8 +5373,8 @@
       ]
     },
     {
-      "name": "MentionedSkill",
       "description": "A skill the session's model gets, for the read-only viewer.",
+      "name": "MentionedSkill",
       "properties": [
         {
           "array": false,
@@ -5393,13 +5393,13 @@
         {
           "array": false,
           "description": "local or global.",
-          "name": "source",
-          "required": true,
-          "type": "string",
           "enum": [
             "local",
             "global"
-          ]
+          ],
+          "name": "source",
+          "required": true,
+          "type": "string"
         },
         {
           "array": false,

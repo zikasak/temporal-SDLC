@@ -35,6 +35,12 @@ FINDING_CONFLICTS_PATCH = 'review-finding-conflicts'
 # checks and review findings. Before, an onboarding changed no test of the repository and
 # its code's author corrected only the Dockerfile and the checks script.
 ONBOARDING_CODE_CHANGED_PATCH = 'onboarding-code-changed'
+# Marks the workflow code that sends review findings about the stubs of a component
+# contract, the service's or a part's, to the component tests' author, which may correct
+# the docstrings of the stubs the delivery added. Before, those about the service's stubs
+# were left to the user and those about a part's were sent to authors that could not
+# change them.
+STUB_DOCSTRINGS_PATCH = 'stub-docstring-findings'
 # Runs of one verification whose result is an infrastructure error, not a verdict.
 VERIFICATION_ATTEMPTS = 2
 # An API change may add more tests than one run reports on singly; the run still
@@ -232,7 +238,7 @@ class Stages(FlowBase):
         for name in suites:
             own = repair
             if review and not suite:
-                findings = for_suite(review['findings'], name)
+                findings = for_suite(review['findings'], name, self._stub_findings())
                 if not findings and not review.get('instructions'):
                     continue
                 own = {**repair, 'review': {**review, 'findings': findings}}
