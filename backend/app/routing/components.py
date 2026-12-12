@@ -13,6 +13,7 @@ from app.asyncio_utils import run_sync
 from app.github.checkout import COMPONENTS_DIR, CONTRACTS_DIR
 from app.languages import RUNTIME_FILE, ComponentContract
 from app.routing.agent import match_module
+from app.routing.models import RoutingRejected
 
 logger = logging.getLogger(__name__)
 
@@ -124,11 +125,27 @@ def read_components(contract: ComponentContract, output: Path, repository: Path,
     return {'runtime': runtime, 'modules': modules}
 
 
+def _elsewhere_hint(missing: list[str], module: str, modules: dict[str, set[str]]) -> str:
+    """Where the stubs define the symbols a seam names but its module's stub lacks: the
+    usual slip is a symbol of another module listed among the seam's own."""
+    found = {symbol: sorted(other for other, symbols in modules.items()
+                            if other != module and symbol in symbols)
+             for symbol in missing}
+    found = {symbol: others for symbol, others in found.items() if others}
+    if not found:
+        return ''
+    where = '; '.join(f'{symbol} in {", ".join(others)}' for symbol, others in found.items())
+    return (f'. The stubs define {where[:400]}: a seam\'s `symbols` and `added` are those of '
+            f'its own module ({module}); name a symbol of another module there only in '
+            '`added_elsewhere`, when the change adds it, or leave it out')
+
+
 def check_seams(routes: dict[str, dict[str, Any]], modules: dict[str, set[str]]) -> None:
     """Every symbol a `component` route names, or adds to another module, is stubbed in
     the module it names. A module written in path form ('app/docker_agents' or
     'app/docker_agents.py') that names exactly one stubbed module is rewritten in the
-    route, in place, to that module's name."""
+    route, in place, to that module's name. A seam that fails raises RoutingRejected: the
+    agent, told why, can correct it."""
     for requirement, route in routes.items():
         seam = route.get('seam')
         if route['route'] != 'component' or seam is None:
@@ -149,22 +166,26 @@ def check_seams(routes: dict[str, dict[str, Any]], modules: dict[str, set[str]])
                 elsewhere.clear()
                 elsewhere.update(renamed)
         if seam['module'] not in modules:
-            raise RuntimeError(f'The seam of requirement {requirement} names a module the '
-                               f'component contract has no stub of: {seam["module"]}')
+            raise RoutingRejected(f'The seam of requirement {requirement} names a module '
+                                  f'the component contract has no stub of: '
+                                  f'{seam["module"]}')
         missing = [symbol for symbol in [*seam['symbols'], *seam.get('added', [])]
                    if symbol not in modules[seam['module']]]
         if missing:
-            raise RuntimeError(f'The seam of requirement {requirement} names symbols its stub '
-                               f'does not define: {", ".join(missing)[:400]}')
+            raise RoutingRejected(
+                f'The seam of requirement {requirement} names symbols its stub does not '
+                f'define: {", ".join(missing)[:400]}'
+                + _elsewhere_hint(missing, seam['module'], modules))
         for module, symbols in (seam.get('added_elsewhere') or {}).items():
             if module not in modules:
-                raise RuntimeError(f'The seam of requirement {requirement} adds symbols to a '
-                                   f'module the component contract has no stub of: {module}')
+                raise RoutingRejected(f'The seam of requirement {requirement} adds symbols '
+                                      f'to a module the component contract has no stub of: '
+                                      f'{module}')
             missing = [symbol for symbol in symbols if symbol not in modules[module]]
             if missing:
-                raise RuntimeError(f'The seam of requirement {requirement} adds symbols to '
-                                   f'{module} its stub does not define: '
-                                   f'{", ".join(missing)[:400]}')
+                raise RoutingRejected(f'The seam of requirement {requirement} adds symbols '
+                                      f'to {module} its stub does not define: '
+                                      f'{", ".join(missing)[:400]}')
 
 
 def stub_modules(contract: ComponentContract, components: Path) -> list[str]:
