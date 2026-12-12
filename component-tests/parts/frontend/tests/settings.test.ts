@@ -365,7 +365,7 @@ describe('Settings tab: refresh of stale stored provider lists', () => {
   );
 
   test(
-    'compares the age of the lists with provider_max_age_seconds of the answer: no refresh while younger, a refresh once older',
+    'follows the maximum age the answer carries: no refresh while the lists are younger, a refresh once they are older',
     async () => {
       // requirement: FR-304
       // Lists 5 minutes old against a maximum age of 10 minutes: no call.
@@ -399,7 +399,7 @@ describe('Settings tab: refresh of stale stored provider lists', () => {
       await waitFor(() => offers(staleHost, 'Pi Alpha'), 'the stored lists were not displayed');
       await waitFor(
         () => stale.refreshCalls() === 1,
-        'no background call for lists older than provider_max_age_seconds',
+        'no background call for lists older than the maximum age',
       );
     },
     SLOW,
@@ -608,7 +608,7 @@ describe('Settings tab: Refresh provider options button', () => {
       });
       await waitFor(
         () => api.refreshCalls() === 2,
-        'the button did not call GET /api/settings/providers although the lists are young',
+        'the button did not ask for a refresh (GET /api/settings?refresh=true) although the lists are young',
       );
       api.answerProviders(1, {
         pi: piList([PI_ALPHA, PI_BETA, PI_GAMMA, PI_DELTA], minutesAgo(0)),

@@ -339,11 +339,15 @@ class TestReadSettingsAnswersFromTheDatabase:
         assert claude["error"] is None
         assert store.saved == []
 
-    async def test_the_maximum_age_of_the_lists_is_part_of_the_answer(
+    async def test_each_provider_is_flagged_stale_by_the_maximum_age(
         self, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        # requirement: TR-21, FR-307
-        store = FakeStore({"pi": _stored("Pi", ["pi-a"], datetime.now(timezone.utc))})
+        # requirement: TR-21, FR-307, FR-304
+        now = datetime.now(timezone.utc)
+        store = FakeStore({
+            "pi": _stored("Pi", ["pi-a"], now - timedelta(minutes=5)),
+            "claude": _stored("Claude", ["claude-a"], now - timedelta(minutes=20)),
+        })
         _install_store(monkeypatch, store)
         _install_settings_collaborators(monkeypatch)
         _install_hanging_discovery(monkeypatch)
@@ -351,4 +355,21 @@ class TestReadSettingsAnswersFromTheDatabase:
 
         answer = await _read()
 
-        assert answer["provider_max_age_seconds"] == 900
+        # Maximum age 15 minutes: the 5-minute-old list is current, the 20-minute-old one is stale.
+        assert answer["providers"]["pi"]["stale"] is False
+        assert answer["providers"]["claude"]["stale"] is True
+
+    async def test_a_provider_without_a_stored_list_is_flagged_stale(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # requirement: FR-308, FR-304
+        store = FakeStore({"pi": _stored("Pi", ["pi-a"], datetime.now(timezone.utc))})
+        _install_store(monkeypatch, store)
+        _install_settings_collaborators(monkeypatch)
+        _install_hanging_discovery(monkeypatch)
+
+        answer = await _read()
+
+        assert answer["providers"]["pi"]["stale"] is False
+        assert answer["providers"]["claude"]["models"] == []
+        assert answer["providers"]["claude"]["stale"] is True
