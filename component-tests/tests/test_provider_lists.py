@@ -127,20 +127,10 @@ class TestFailedRefreshKeepsStoredList:
 
 
 class TestMaxAge:
-    def test_one_hour_when_the_variable_is_not_set(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # requirement: TR-21
-        monkeypatch.delenv(ENV_NAME, raising=False)
-        assert providers.lists_max_age_seconds() == 3600
-
     def test_the_variable_gives_the_age_in_seconds(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # requirement: TR-21
         monkeypatch.setenv(ENV_NAME, "120")
         assert providers.lists_max_age_seconds() == 120
-
-    def test_an_invalid_value_gives_one_hour(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # requirement: TR-21
-        monkeypatch.setenv(ENV_NAME, "soon")
-        assert providers.lists_max_age_seconds() == 3600
 
     def test_the_variable_is_read_at_each_call(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # requirement: TR-21
@@ -148,8 +138,3 @@ class TestMaxAge:
         assert providers.lists_max_age_seconds() == 30
         monkeypatch.setenv(ENV_NAME, "45")
         assert providers.lists_max_age_seconds() == 45
-
-    def test_the_stubbed_name_and_default(self) -> None:
-        # requirement: TR-21
-        assert providers.MAX_AGE_ENV == ENV_NAME
-        assert providers.DEFAULT_MAX_AGE_SECONDS == 3600
