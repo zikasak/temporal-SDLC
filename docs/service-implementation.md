@@ -657,7 +657,7 @@ flowchart LR
     sreview -- findings --> seam
     sreview -- none left --> components
     seam -- anything else --> stop
-    routing -- a criterion unobservable --> stop
+    routing -- a criterion unobservable or already met --> stop
     tests -- a criterion unobservable --> stop
     components -- a criterion unobservable --> stop
     tests --> baseline[Baseline run]
@@ -687,7 +687,16 @@ flowchart LR
    `unobservable`, `routing_error` names the criteria with their reasons and asks the user
    to rephrase them in a fork of the interview, and the delivery stops with the baseline
    and verification `skipped`: no test is written and nothing is pushed. A routing that
-   failed sets `routing_status: error`. A routing with every criterion `contract`
+   failed sets `routing_status: error`. A requirement the code as the repository holds it
+   already meets, all of it as written, is routed `already_met`, with `evidence`: the
+   places of the code that do it, each `path:line` or `path:first-last` (a route without
+   them is rejected). No regression test of it could fail before the change, so any such
+   route stops the delivery the same way, with `routing_status: already_met` and a
+   `routing_error` naming each criterion, what the code does and where, and asking the
+   user to remove it or keep only what the change adds, in a fork of the interview. With
+   an `unobservable` route beside it the status stays `unobservable` and the message names
+   both. A requirement the code meets only in part is routed as usual, its `reason`
+   saying which part the change adds. A routing with every criterion `contract`
    (`routed`) is kept for later retries of the tests; any other is done again.
    In a language with component contracts (Python and Java: `component_contract` of its
    `Language`), a requirement the contract tests cannot observe may be routed

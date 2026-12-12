@@ -56,6 +56,16 @@ the service does with such a system's answer as being about the service given th
 Route it by that reading, and route it `unobservable` only when even the service's side
 of it needs what no suite has.
 
+A requirement is `already_met` when the code as the repository holds it today already does
+everything the requirement states, exactly as it is written: then no test of it can fail
+before the change, so it can be no regression test, and the delivery stops for the user to
+remove or rephrase it. Route a requirement `already_met` only when you have read the code
+that does all of it, wherever it lives (the service, or a part such as a web client), and
+never because the requirement looks like an existing one. When the code does only part of
+it, such as the behaviour but under other wording, at other times or for fewer cases,
+route it as you would otherwise, and say in `reason` which part the change adds: its test
+asserts that part.
+
 Decide from the code, not from the requirement's wording. For each requirement, find the
 endpoints that would set it up and observe it, read how the service handles them, and read
 the root Dockerfile and contract-tests/README.md to see what the running service has
@@ -72,7 +82,8 @@ they record.
 {component}
 Finish by writing routes.json in /workspace/routing with write_file, containing exactly
 this JSON object, with one entry for every requirement of the brief and no other:
-{{"routes": [{{"requirement_id": "FR-…", "route": {routes}, "reason": "…"{seam}}}]}}
+{{"routes": [{{"requirement_id": "FR-…", "route": {routes}, "reason": "…"{seam},
+  "evidence": ["path:line", "…"] for `already_met` only}}]}}
 `requirement_id` is the requirement's `id` as the brief gives it. For `contract`, `reason`
 names the requests that set up and observe the behaviour.{component_reason} For
 `unobservable`, `reason` says in one or two sentences, for the user who wrote the
@@ -84,7 +95,10 @@ the same change that one of the routes you may choose observes, such as what the
 sends the outside system rather than what that system records. Give it `covered_by`, a
 list of the IDs of other requirements of the brief that you did not route `unobservable`,
 when those already observe everything of it any suite could, so it can simply be removed.
-Leave out either when there is none. Only finish once routes.json is written.
+Leave out either when there is none. For `already_met`, `reason` says in one or two
+sentences, for the user who wrote the requirement, what the code already does that meets
+it, and `evidence` lists each place of that code as `path:line` (or `path:first-last`),
+the path within the repository. Only finish once routes.json is written.
 """
 
 COMPONENT_PROMPT = """
@@ -240,8 +254,9 @@ def prompt(language: dict) -> str:
                                    else []), *parts.values(), *browser.values()])
     if not instructions:
         return PROMPT.format(label=language['label'], component='', component_reason='', writes='',
-                             routes='"contract" or "unobservable"', seam='')
-    routes = ['"contract"', '"component"', *(['"browser"'] if browser else []), '"unobservable"']
+                             routes='"contract", "unobservable" or "already_met"', seam='')
+    routes = ['"contract"', '"component"', *(['"browser"'] if browser else []), '"unobservable"',
+              '"already_met"']
     page = (',\n  "page": {"part": "…", "entry": "/…", "viewports": ["…"], '
             '"roles": [{"role": "…", "name": "…"} or {"testid": "…"}], "added": [the same]} '
             'for `browser` only, `added` only for elements the page does not have yet'

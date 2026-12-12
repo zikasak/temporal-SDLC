@@ -975,6 +975,25 @@ async def test_a_criterion_no_suite_can_observe_stops_the_bugfix_before_its_test
     assert state.baseline_status == 'reproduced' and state.publication_status == 'completed'
 
 
+async def test_a_criterion_the_code_already_meets_stops_the_change_before_its_tests_run(
+        env, worker, repository_selection):
+    worker.routes = [{'FR-2': 'already_met'}, {}]
+    handle, state = await fixed(env, repository_selection)
+    # No test of it could fail before the change: nothing is written, run or pushed.
+    assert worker.stages == ['routing']
+    assert state.tests is None and state.baseline_status == 'skipped'
+    assert state.verification_status == 'skipped' and not worker.published
+    assert state.routing_status == 'already_met'
+    assert state.routing['FR-2']['evidence'] == ['src/service/rooms.py:3']
+    # The user is told which criterion, what the code does and where.
+    assert 'FR-2: Route of FR-2. (src/service/rooms.py:3)' in (state.routing_error or '')
+    # Routing again, as after a fork of the interview, goes on with the change.
+    await requirements_service.retry_generation(handle.id, 'tests')
+    state = await delivered(env, handle.id)
+    assert state.routing_status == 'routed' and state.routing_error is None
+    assert state.baseline_status == 'reproduced' and state.publication_status == 'completed'
+
+
 @pytest.mark.parametrize('outcome', ['written', 'declined', 'failed'])
 async def test_criteria_routed_to_a_seam_get_component_tests_written_from_their_stubs(
         env, worker, outcome, repository_selection):
