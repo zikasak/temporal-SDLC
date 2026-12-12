@@ -418,6 +418,28 @@ def saved_model_settings(monkeypatch):
     return settings
 
 
+@pytest.fixture(autouse=True)
+def stored_provider_lists(monkeypatch):
+    """The stored provider model lists, in memory instead of PostgreSQL: none stored to
+    begin with, and what is saved is what a later read returns. A test of the lists
+    replaces these functions with stand-ins of its own."""
+    import copy
+
+    from app.settings import storage
+
+    lists = {}
+
+    async def save_provider_list(adapter, options, discovered_at):
+        lists[adapter] = {**copy.deepcopy(options), "refreshed_at": discovered_at.isoformat()}
+
+    async def get_provider_lists():
+        return copy.deepcopy(lists)
+
+    monkeypatch.setattr(storage, "save_provider_list", save_provider_list)
+    monkeypatch.setattr(storage, "get_provider_lists", get_provider_lists)
+    return lists
+
+
 @pytest.fixture
 def created_container(tmp_path, monkeypatch):
     """Run the lifecycle against stand-in Docker; return create args and settings input."""

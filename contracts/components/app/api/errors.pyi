@@ -1,0 +1,3 @@
+from fastapi import HTTPException
+def http_error(exc: Exception) -> HTTPException:
+    ...

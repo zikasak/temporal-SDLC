@@ -2528,5 +2528,110 @@
     "priority": "must",
     "rationale": "User approved adding the library; server-side filtering for larger repositories is left for later.",
     "title": "Fuzzy matching in the browser"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "When the Settings tab is opened and the stored provider model lists are older than the set maximum age, they are refreshed asynchronously after the tab is shown with the stored lists; when the refresh completes, the displayed lists are replaced with the current values without blocking the page. Lists younger than the maximum age are not refreshed on opening.",
+    "id": "FR-304",
+    "priority": "must",
+    "rationale": "User chose: refresh only when the stored lists are older than a set age (e.g. 1 hour).",
+    "title": "Asynchronous refresh of stale provider lists"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "When a workflow's selected model, or its selected thinking level, is not offered in the displayed provider lists, the Settings tab shows \"Not Available\" for that selection; the \"(unavailable)\" wording is no longer used anywhere on the tab.",
+    "id": "FR-305",
+    "priority": "must",
+    "rationale": "User chose: model and thinking level can become Not Available; use \"Not Available\" everywhere instead of \"(unavailable)\".",
+    "title": "Show \"Not Available\" for entries that disappeared"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "The Settings tab's existing rule that disables the \"Save settings\" button while any workflow's selected model or thinking level is not offered in the provider lists keeps applying, now checked against the lists loaded from the database and against the lists that replace them after an asynchronous refresh, so a selection that becomes \"Not Available\" after a refresh disables saving until the user chooses an available value.",
+    "id": "FR-306",
+    "priority": "must",
+    "rationale": "User: the code already blocks saving when a selection is unavailable (Settings.tsx: valid requires validSelection for every workflow; the Save button is disabled when not valid).",
+    "title": "Existing save block also applies to stored and refreshed lists"
+  },
+  {
+    "category": "functional",
+    "component": "Model settings",
+    "description": "Each successful discovery of a provider's model list is saved in the database together with the time of the discovery, and GET /settings returns the provider lists from the database instead of discovering them.",
+    "id": "FR-307",
+    "priority": "must",
+    "title": "Provider lists stored in the database"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "While no model list is stored for a provider (such as on first start, while the first refresh is loading or after it failed), the Settings tab opens at once and shows a loading indicator on that provider's lists while the refresh runs, shows \"Not Available\" for the model and thinking level of every workflow using that provider, and blocks saving until a list for that provider is stored.",
+    "id": "FR-308",
+    "priority": "must",
+    "rationale": "Resolving C-1, the user chose: show \"Not Available\" and block saving until a list is stored.",
+    "title": "No stored lists yet: Not Available and saving blocked"
+  },
+  {
+    "category": "functional",
+    "component": "Model settings",
+    "description": "When a provider's refresh fails (error or timeout), the stored list of that provider stays in the database and on the Settings tab, and the provider's error is shown next to it; its entries are not marked \"Not Available\" because of the failure.",
+    "id": "FR-309",
+    "priority": "must",
+    "title": "Failed refresh keeps the stored list"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "The \"Refresh provider options\" button on the Settings tab stays; it discovers the provider model lists at once regardless of the age of the stored lists, stores the successful results in the database and shows them.",
+    "id": "FR-310",
+    "priority": "must",
+    "title": "Refresh provider options button refreshes at once"
+  },
+  {
+    "category": "non_functional",
+    "component": "Model settings",
+    "description": "Opening the Settings tab shows the settings and the provider model lists from the database, without waiting for any provider's model discovery to finish.",
+    "id": "NFR-19",
+    "priority": "must",
+    "rationale": "The Settings tab takes an eternity to load because availability is checked every time it opens.",
+    "title": "Settings tab loads without live availability check"
+  },
+  {
+    "category": "technical",
+    "component": "Model settings",
+    "description": "The maximum age of the stored provider model lists is read from an environment variable of the API and is 1 hour when the variable is not set.",
+    "id": "TR-21",
+    "priority": "must",
+    "rationale": "User chose: 1 hour by default, configurable through an environment variable.",
+    "title": "Maximum age of stored lists set by environment variable"
+  },
+  {
+    "category": "technical",
+    "component": "Model settings",
+    "description": "A backend test stores provider model lists younger than the maximum age, replaces every provider discovery with one that never finishes, and shows that GET /settings answers successfully with the stored lists and that no provider discovery was called.",
+    "id": "TR-22",
+    "priority": "must",
+    "rationale": "User's acceptance criterion; no time limit, only no waiting for discovery.",
+    "title": "Test: GET /settings answers without discovery when lists are fresh"
+  },
+  {
+    "category": "technical",
+    "component": "Web client",
+    "description": "A browser test opens the Settings tab with stored provider lists older than the maximum age while the background refresh has not finished, and shows that every workflow's saved adapter, model and thinking level are already displayed from the stored lists.",
+    "id": "TR-23",
+    "priority": "must",
+    "rationale": "User's acceptance criterion.",
+    "title": "Test: stored selections shown while the background refresh runs"
+  },
+  {
+    "category": "technical",
+    "component": "Web client",
+    "description": "A browser test opens the Settings tab with a stored list that offers a workflow's selected model, lets the background refresh return a list without that model, and shows that the model selection then shows \"Not Available\", the \"Save settings\" button is disabled, and it becomes enabled again once the user chooses a model the refreshed list offers.",
+    "id": "TR-24",
+    "priority": "must",
+    "rationale": "User's acceptance criterion.",
+    "title": "Test: refresh that drops the selected model blocks saving"
   }
 ]
