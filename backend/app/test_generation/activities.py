@@ -235,8 +235,7 @@ async def generate_service_tests(session_id: str, context: dict[str, Any]) -> di
                 **repair, 'review': {**repair['review'], 'restore': restore}}}
     elif repair:
         # Only the tests the diagnosis found broken may differ from the published suite.
-        broken = {suite.case_id(item['class_name'], item['name'])
-                  for item in repair.get('broken_tests', [])}
+        broken = suite.named_cases(repair.get('broken_tests', []))
         frozen = {
             case: source
             for case, source in (

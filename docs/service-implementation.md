@@ -1080,7 +1080,13 @@ flowchart LR
    (`not_reproduced`) or did not run at all. `reproduce_request` gives the author those
    tests as `broken_tests`, the only ones it may change, split into `passing_tests` and
    `missing_tests`, with instructions to make each assert what the brief requires and so
-   fail without the fix, never by failing unconditionally. A run that could not complete,
+   fail without the fix, never by failing unconditionally. A passing test whose expectation
+   already holds without the fix, because that code already meets that part of its
+   criterion or the seam the change added already gives the expected result (such as a
+   stub's empty list), cannot fail there whatever it asserts: the author removes it
+   instead. The worker resolves `broken_tests` back to test identities whichever way they
+   were split (`TestSuite.named_cases`), as a browser test's class name holds a `#` of its
+   own. A run that could not complete,
    failing existing tests, skipped tests or tests the change did not add that did not run
    are not corrected this way. Anything but `reproduced` after these rounds ends the
    delivery with `baseline_error`, verification `skipped` and nothing pushed.

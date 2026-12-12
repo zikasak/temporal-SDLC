@@ -495,8 +495,12 @@ REPRODUCE_INSTRUCTIONS = (
     'each one has to assert the behaviour the brief requires, which that code does not have '
     'yet, and so fail there. Those in `missing_tests` did not run at all, as when the file '
     'is not collected, the test is not discovered, or it does not compile: make each one '
-    'run. Rewrite only these tests. Never make one fail by asserting what the brief does '
-    'not state, nor by failing unconditionally: it must pass once the problem is fixed.')
+    'run. Change only these tests. Never make one fail by asserting what the brief does '
+    'not state, nor by failing unconditionally: it must pass once the problem is fixed. A '
+    'test of `passing_tests` whose expectation already holds there, as when that code '
+    'already meets that part of the criterion or the seam the change added already gives '
+    'the expected result, cannot fail there whatever it asserts: remove it instead, unless '
+    'the brief says that this very behaviour is what is wrong.')
 
 
 # What the author is told in addition when the tests were corrected for code review findings

@@ -583,8 +583,7 @@ def frozen_tests(suite: ComponentSuite, repository: dict[str, str], published: P
     if repair.get('review'):
         return {case: source for case, source in repository.items()
                 if cases.get(case) == source}
-    broken = {suite.case_id(item['class_name'], item['name'])
-              for item in repair.get('broken_tests', [])}
+    broken = suite.named_cases(repair.get('broken_tests', []))
     return {case: source for case, source in cases.items() if case not in broken}
 
 

@@ -19,6 +19,7 @@ from temporalio.testing import ActivityEnvironment
 from app import docker_agents
 from app.images import PLAYWRIGHT_IMAGE, PLAYWRIGHT_VERSION, PREPULLED_IMAGES
 from app.languages import get_language, get_part_language
+from app.delivery.models import reproduce_request
 from app.languages.composite import CompositeSuite
 from app.languages.typescript.browser import BROWSER_SUITE, CONTRACT_RUNNER
 from app.routing import activities as routing
@@ -671,6 +672,32 @@ async def test_a_browser_test_tagged_with_a_viewport_the_contract_lacks_is_refus
             'desktop, narrow)')):
         await ActivityEnvironment().run(components.generate_component_tests, 'session',
                                         CONTEXT)
+
+
+async def test_a_reproduce_round_may_change_the_browser_tests_it_names_and_no_other(
+        session, monkeypatch):
+    """The baseline names the browser tests that passed without the change by their
+    identities, whose class name holds a `#` of its own; the round correcting them may
+    change those tests, while every other one stays as published."""
+    other = POPUP_TEST.replace("test('is fully visible'", "test('is focusable'")
+    published_suite = {**AUTHOR, 'browser/frontend/tests/other.spec.ts': other}
+    fake_docker(monkeypatch, published_suite, {}, [])
+    first = await ActivityEnvironment().run(components.generate_component_tests, 'session',
+                                            CONTEXT)
+    named = [f'frontend~browser:{case}' for case in POPUP_CASES]
+    context = {**CONTEXT, 'repair': reproduce_request({'passing': named}, 1)}
+    corrected = POPUP_TEST.replace("expectFullyVisible(page.getByRole('tooltip'))",
+                                   "expectFullyVisible(page.getByRole('dialog'))")
+    fake_docker(monkeypatch, {**published_suite,
+                              'browser/frontend/tests/popup.spec.ts': corrected}, {}, [])
+    result = await ActivityEnvironment().run(components.generate_component_tests, 'session',
+                                             context)
+    assert result['added_tests'] == first['added_tests']
+    fake_docker(monkeypatch, {**published_suite, 'browser/frontend/tests/other.spec.ts':
+                              other.replace("'tooltip'", "'dialog'")}, {}, [])
+    with pytest.raises(RuntimeError, match='may not touch: frontend~browser:tests/other.spec.ts'):
+        await ActivityEnvironment().run(components.generate_component_tests, 'session',
+                                        context)
 
 
 async def test_repository_browser_tests_the_contract_cannot_run_stop_before_the_author(

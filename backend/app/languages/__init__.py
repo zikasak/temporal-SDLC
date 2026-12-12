@@ -61,6 +61,15 @@ class TestSuite:
         """Whether the project holds a test file, as a complete suite does."""
         return any(project.glob(self.test_glob))
 
+    def named_cases(self, refs: list[dict[str, str]]) -> set[str]:
+        """The identities of the tests a repair names (its `broken_tests`). Each is a
+        report entry's class name and name, which `case_id` joins, or a test's identity
+        split at its first `#` (app.delivery.models.case_ref), which `case_id` cannot
+        always rejoin: a browser test's class name holds a `#` of its own."""
+        return {case for item in refs for case in (
+            self.case_id(item['class_name'], item['name']),
+            f"{item['class_name']}#{item['name']}")}
+
 
 @dataclass(frozen=True)
 class ComponentSuite(TestSuite):
