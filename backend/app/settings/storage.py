@@ -1,6 +1,8 @@
 """Application-wide settings read afresh from PostgreSQL for each model run."""
 import logging
 import os
+from datetime import datetime, timezone
+from typing import Any
 
 from psycopg.types.json import Jsonb
 
@@ -42,6 +44,14 @@ async def ensure_schema() -> None:
             CREATE TABLE IF NOT EXISTS app.agent_settings (
                 id boolean PRIMARY KEY DEFAULT true CHECK (id),
                 settings jsonb NOT NULL
+            )
+        ''')
+        # The last successful model discovery of each adapter, with its time.
+        await conn.execute('''
+            CREATE TABLE IF NOT EXISTS app.provider_lists (
+                adapter text PRIMARY KEY,
+                options jsonb NOT NULL,
+                discovered_at timestamptz NOT NULL
             )
         ''')
         await endpoint_storage.ensure_schema(conn)
@@ -92,6 +102,31 @@ async def get_agent_settings() -> AgentSettings:
         row = await (await conn.execute(
             'SELECT settings FROM app.agent_settings')).fetchone()
     return AgentSettings.model_validate(row['settings']) if row else AgentSettings()
+
+
+async def save_provider_list(adapter: str, options: dict[str, Any], discovered_at: datetime) -> None:
+    """Stores in the database the model list `options` (a ProviderOptions as a dict: label,
+    models, error, hint) of the adapter, replacing its previous list, together with the
+    discovery time `discovered_at` (timezone-aware UTC)."""
+    stored = {key: options.get(key) for key in ('label', 'models', 'error', 'hint')}
+    async with await connect() as conn:
+        await conn.execute('''
+            INSERT INTO app.provider_lists (adapter, options, discovered_at) VALUES (%s, %s, %s)
+            ON CONFLICT (adapter) DO UPDATE
+            SET options = EXCLUDED.options, discovered_at = EXCLUDED.discovered_at
+        ''', (adapter, Jsonb(stored), discovered_at))
+
+
+async def get_provider_lists() -> dict[str, dict[str, Any]]:
+    """The stored model list of each adapter that has one, by adapter name: a ProviderOptions
+    as a dict (label, models, error, hint) plus `refreshed_at`, the ISO 8601 UTC string of
+    its discovery time. An adapter with no stored list is absent."""
+    async with await connect() as conn:
+        rows = await (await conn.execute(
+            'SELECT adapter, options, discovered_at FROM app.provider_lists')).fetchall()
+    return {row['adapter']: {**row['options'],
+                             'refreshed_at': row['discovered_at'].astimezone(timezone.utc).isoformat()}
+            for row in rows}
 
 
 async def save_settings(settings: WorkflowSettings, endpoint: object = UNCHANGED,

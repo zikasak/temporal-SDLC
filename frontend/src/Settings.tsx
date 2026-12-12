@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { errorMessage, failure, readBody } from "./api";
 import GlobalSkills from "./GlobalSkills";
 
@@ -13,7 +13,11 @@ type ModelOption = { id: string; label: string; thinking_levels: string[]; conte
 // Shared by the agents of every workflow type. agents_md_chars: the AGENTS.md size limit,
 // 0 for unlimited.
 type AgentSettings = { contract_embed_chars: number; agents_md_chars: number };
-type ProviderOptions = { label: string; models: ModelOption[]; error: string | null; hint: string | null };
+// refreshed_at: ISO 8601 UTC time of the stored list's discovery; null while no list is stored.
+type ProviderOptions = {
+  label: string; models: ModelOption[]; error: string | null; hint: string | null;
+  refreshed_at: string | null;
+};
 // The openai adapter is listed only while an OpenAI endpoint is set up.
 type Providers = Partial<Record<Adapter, ProviderOptions>>;
 // Base URL and api_key_set are shown to the administrator only; the key never is.
@@ -28,8 +32,11 @@ type SettingsResponse = {
   workflow_labels: Record<string, string>;
   providers: Providers;
   openai_endpoint: OpenAIEndpointView;
+  // The maximum age of a stored provider list, in seconds.
+  provider_max_age_seconds?: number;
 };
 
+const DEFAULT_PROVIDER_MAX_AGE_SECONDS = 3600;
 const adapters: Adapter[] = ["pi", "openai", "claude"];
 const adapterLabels: Record<Adapter, string> = { pi: "Pi", openai: "OpenAI", claude: "Claude" };
 // The backend's bounds (app/settings/models.py).
@@ -56,16 +63,31 @@ function providerResponse(value: unknown): Providers {
         model.thinking_levels.every((level) => typeof level === "string") &&
         (model.context_window === null || Number.isInteger(model.context_window)));
   })) throw new Error("The backend returned invalid provider options.");
+  for (const provider of Object.values(providers)) {
+    if (provider && provider.refreshed_at === undefined) provider.refreshed_at = null;
+  }
   return providers;
+}
+
+/** Whether a provider's stored list is missing or older than the maximum age. */
+function providersStale(data: SettingsResponse) {
+  const maxAge = (data.provider_max_age_seconds ?? DEFAULT_PROVIDER_MAX_AGE_SECONDS) * 1000;
+  return Object.values(data.providers).some((provider) => {
+    if (!provider || !provider.refreshed_at) return true;
+    const stored = Date.parse(provider.refreshed_at);
+    return Number.isNaN(stored) || Date.now() - stored > maxAge;
+  });
 }
 
 function selectedModel(providers: Providers, item: ModelSettings) {
   return providers[item.adapter]?.models.find((model) => model.id === item.model);
 }
 
+// A failed refresh keeps the stored models offered, so a provider's error alone does not
+// make a selection invalid; a provider with no stored models offers nothing.
 function validSelection(providers: Providers, item: ModelSettings) {
   const provider = providers[item.adapter];
-  return !!provider && !provider.error &&
+  return !!provider &&
     !!selectedModel(providers, item)?.thinking_levels.includes(item.thinking_level);
 }
 
@@ -119,6 +141,9 @@ function settingsResponse(value: unknown): SettingsResponse {
   if (typeof value !== "object" || value === null) throw new Error("Invalid settings response.");
   const data = value as SettingsResponse;
   providerResponse(data.providers);
+  if (typeof data.provider_max_age_seconds !== "number" || !(data.provider_max_age_seconds > 0)) {
+    data.provider_max_age_seconds = DEFAULT_PROVIDER_MAX_AGE_SECONDS;
+  }
   endpointResponse(data.openai_endpoint);
   if (data.build_cache !== undefined) buildCacheResponse(data.build_cache);
   if (!data.agent || !Number.isInteger(data.agent.contract_embed_chars)) {
@@ -152,6 +177,13 @@ export default function Settings() {
   const [notice, setNotice] = useState("");
   const [reload, setReload] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  // The automatic refresh of stale or missing provider lists: it runs behind the shown
+  // stored lists and does not lock the form.
+  const [backgroundRefreshing, setBackgroundRefreshing] = useState(false);
+  // Counts the loads (and endpoint changes) after which stale lists are refreshed.
+  const [staleCheck, setStaleCheck] = useState(0);
+  const dataRef = useRef<SettingsResponse | null>(null);
+  dataRef.current = data;
   // An endpoint save or removal in flight: it writes the saved workflow settings back, so the
   // workflow form stays locked until it ends rather than have its save overwritten.
   const [endpointBusy, setEndpointBusy] = useState(false);
@@ -178,6 +210,7 @@ export default function Settings() {
           setData(settings);
           setDraft(settings.workflows);
           setAgentDraft(settings.agent);
+          setStaleCheck((value) => value + 1);
         }
       } catch (caught) {
         if (!controller.signal.aborted) setError(failure(caught, "Could not load settings."));
@@ -187,6 +220,31 @@ export default function Settings() {
     })();
     return () => controller.abort();
   }, [reload]);
+
+  // After the stored lists are shown: refresh them in the background when any is missing
+  // or older than the maximum age, and replace the displayed lists with the answer.
+  useEffect(() => {
+    const current = dataRef.current;
+    if (!staleCheck || !current || !providersStale(current)) return;
+    const controller = new AbortController();
+    setBackgroundRefreshing(true);
+    void (async () => {
+      try {
+        const response = await fetch("/api/settings/providers", { signal: controller.signal });
+        const body = await readBody(response);
+        if (!response.ok) throw new Error(errorMessage(body, response.status));
+        const providers = providerResponse(body);
+        if (!controller.signal.aborted) {
+          setData((latest) => latest ? { ...latest, providers } : latest);
+        }
+      } catch (caught) {
+        if (!controller.signal.aborted) setError(failure(caught, "Could not refresh provider options."));
+      } finally {
+        if (!controller.signal.aborted) setBackgroundRefreshing(false);
+      }
+    })();
+    return () => { controller.abort(); setBackgroundRefreshing(false); };
+  }, [staleCheck]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -253,7 +311,8 @@ export default function Settings() {
       });
       const body = await readBody(response);
       if (!response.ok) throw new Error(errorMessage(body, response.status));
-      const saved = settingsResponse({ ...data, ...(body as object) });
+      // The displayed lists stay as they are: the save's own check is not a stored discovery.
+      const saved = settingsResponse({ ...data, ...(body as object), providers: data.providers });
       setData(saved);
       setDraft(saved.workflows);
       setAgentDraft(saved.agent);
@@ -287,6 +346,10 @@ export default function Settings() {
           {Object.entries(data.providers).map(([adapter, provider]) => provider.error && (
             <p className="connector-error" role="alert" key={adapter}>{provider.error}</p>
           ))}
+          {backgroundRefreshing && Object.entries(data.providers).map(([adapter, provider]) =>
+            !provider.refreshed_at && !provider.models.length && (
+              <p className="field-hint" role="status" key={adapter}>Loading {provider.label} models…</p>
+          ))}
           <div className="settings-column-labels" aria-hidden="true">
             <span>Workflow</span><span>Adapter</span><span>Model</span><span>Thinking level</span><span>Compact at (tokens)</span>
           </div>
@@ -295,7 +358,7 @@ export default function Settings() {
             // Missing for a saved openai choice while no OpenAI endpoint is set up.
             const provider = data.providers[item.adapter];
             const providerModels = provider?.models ?? [];
-            const unavailable = !provider || !!provider.error;
+            const unavailable = !provider;
             const model = selectedModel(data.providers, item);
             const levels = model?.thinking_levels ?? [];
             const selectionValid = validSelection(data.providers, item);
@@ -310,7 +373,7 @@ export default function Settings() {
                     <select id={`${key}-adapter`} aria-label={`${label} adapter`} value={draft[key].adapter}
                       onChange={(event) => update(key, { adapter: event.target.value as Adapter })}>
                       {Object.entries(data.providers).map(([value, options]) => (
-                        <option key={value} value={value} disabled={!!options.error || !options.models.length}>{options.label}</option>
+                        <option key={value} value={value} disabled={!options.models.length}>{options.label}</option>
                       ))}
                       {!provider && <option value={item.adapter} disabled>{adapterLabels[item.adapter]} (not set up)</option>}
                     </select>
@@ -320,7 +383,7 @@ export default function Settings() {
                       disabled={unavailable || !providerModels.length} aria-invalid={!model}
                       aria-describedby={!selectionValid ? `${key}-selection-error` : undefined}
                       onChange={(event) => update(key, { model: event.target.value })}>
-                      {!model && <option value={item.model} disabled>{item.model ? `${item.model} (unavailable)` : "Choose a model"}</option>}
+                      {!model && <option value={item.model} disabled>{item.model || !providerModels.length ? "Not Available" : "Choose a model"}</option>}
                       {providerModels.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
                     </select>
                   </label>
@@ -330,7 +393,7 @@ export default function Settings() {
                       aria-invalid={!!model && !levels.includes(item.thinking_level)}
                       aria-describedby={!selectionValid ? `${key}-selection-error` : undefined}
                       onChange={(event) => update(key, { thinking_level: event.target.value })}>
-                      {!levels.includes(item.thinking_level) && <option value={item.thinking_level} disabled>{item.thinking_level} (unavailable)</option>}
+                      {!levels.includes(item.thinking_level) && <option value={item.thinking_level} disabled>Not Available</option>}
                       {levels.map((level) => (
                         <option value={level} key={level}>{level === "default" ? "Model default" : level === "xhigh" ? "Extra high" : level.charAt(0).toUpperCase() + level.slice(1)}</option>
                       ))}
@@ -357,7 +420,9 @@ export default function Settings() {
                   {compaction && <p id={`${key}-compaction-error`} className="settings-selection-error connector-error">{compaction}</p>}
                   {!selectionValid && <p id={`${key}-selection-error`} className="settings-selection-error connector-error">
                     {!provider ? "The OpenAI endpoint is not set up, so this choice fails until it is. Choose another adapter, or have the administrator set up the endpoint." :
-                      provider.error ? "Refresh provider options or choose another adapter to verify this selection." :
+                      !providerModels.length ? (provider.error
+                        ? "Refresh provider options or choose another adapter to verify this selection."
+                        : "No model list is stored for this provider yet. Saving waits until one is.") :
                       !model ? "This model is no longer available. Choose an available model." :
                       "This thinking level is no longer supported. Choose an available level."}
                   </p>}
@@ -427,7 +492,15 @@ export default function Settings() {
           onBusyChange={setEndpointBusy}
           onSaved={(saved) => {
             // Unsaved workflow edits stay in the draft.
-            setData(saved);
+            // The saved answer carries live lists without their stored times: keep the times
+            // and refresh in the background so the database holds the new endpoint's list.
+            setData((current) => ({
+              ...saved,
+              providers: Object.fromEntries(Object.entries(saved.providers).map(([adapter, provider]) =>
+                [adapter, { ...provider, refreshed_at: adapter === "openai" ? null
+                  : current?.providers[adapter as Adapter]?.refreshed_at ?? null }])) as Providers,
+            }));
+            setStaleCheck((value) => value + 1);
             setNotice("");
           }} />
       )}

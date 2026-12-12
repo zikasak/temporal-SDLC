@@ -13,7 +13,10 @@ from app.settings import endpoint as endpoints
 from app.settings import storage
 from app.settings.endpoint import EndpointError, OpenAIEndpoint, OpenAIEndpointInput
 from app.settings.models import WORKFLOW_LABELS, Adapter, AgentSettings, WorkflowSettings
-from app.settings.providers import ProviderOptions, get_provider_options
+from app.settings.providers import (
+    PROVIDERS, ProviderOptions, get_provider_options, lists_max_age_seconds,
+    refresh_provider_options,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix='/settings')
@@ -92,11 +95,33 @@ async def read_settings(user: dict = Depends(require_user)):
         stored = await endpoints.get_stored_endpoint()
         settings = await storage.get_settings()
         agent = await storage.get_agent_settings()
-        _, providers = await _stored_providers(stored)
+        providers = await _database_providers(stored)
         registry = await build_cache.get_stored() if admin else None
-        return _view(settings, agent, providers, stored, admin, registry)
+        view = _view(settings, agent, providers, stored, admin, registry)
+        view['provider_max_age_seconds'] = lists_max_age_seconds()
+        return view
     except Exception as exc:
         raise _error(exc) from exc
+
+
+async def _database_providers(stored: endpoints.StoredEndpoint | None) -> dict[str, ProviderOptions]:
+    """The stored model list of each adapter; never a live discovery. An adapter with no
+    stored list is listed with its label and no models. The openai adapter only while an
+    OpenAI endpoint is saved."""
+    lists = await storage.get_provider_lists()
+    providers: dict[str, ProviderOptions] = {}
+    for adapter, (label, _) in PROVIDERS.items():
+        if adapter == 'openai':
+            if stored is None:
+                continue
+            label = stored.display_name or endpoints.DEFAULT_LABEL
+        entry = lists.get(adapter)
+        if entry is None:
+            providers[adapter] = ProviderOptions(label=label)
+        else:
+            providers[adapter] = ProviderOptions.model_validate(
+                {**entry, 'label': label if adapter == 'openai' else entry.get('label') or label})
+    return providers
 
 
 async def _save_build_cache(section: build_cache.BuildCacheInput | None, user: dict):
@@ -136,11 +161,16 @@ async def read_providers():
             endpoint = await endpoints.get_openai_endpoint()
         except EndpointError:
             # The saved key cannot be decrypted: reported on the openai entry instead.
-            _, providers = await _stored_providers(await endpoints.get_stored_endpoint())
+            stored = await endpoints.get_stored_endpoint()
+            assert stored is not None
+            providers = await refresh_provider_options(endpoint=None)
+            providers['openai'] = ProviderOptions(
+                label=stored.display_name or endpoints.DEFAULT_LABEL,
+                error=exc.detail)
             return providers
+        return await refresh_provider_options(endpoint=endpoint)
     except Exception as exc:
         raise _error(exc) from exc
-    return await get_provider_options(endpoint=endpoint)
 
 
 async def _endpoint_change(section: OpenAIEndpointInput | None,

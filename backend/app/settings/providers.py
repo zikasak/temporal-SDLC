@@ -5,11 +5,13 @@ provider's default is safe; model names are never used to guess capabilities.
 """
 import asyncio
 import json
+import math
 import os
 import tempfile
 import time
 from collections.abc import Iterable
-from typing import Any
+from datetime import datetime, timezone
+from typing import Any, Final
 from urllib.parse import urlparse
 
 import httpx
@@ -17,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from app.asyncio_utils import async_context
 from app.config import PI_CREDENTIALS_DIR
+from app.settings import storage
 from app.settings.endpoint import OpenAIEndpoint, authorization, models_url
 from app.settings.models import Adapter
 
@@ -35,6 +38,9 @@ class ProviderOptions(BaseModel):
     models: list[ModelOption] = Field(default_factory=list)
     error: str | None = None
     hint: str | None = None
+    # UTC time (ISO 8601) of the discovery that produced the stored list; None while no
+    # list is stored for the provider.
+    refreshed_at: str | None = None
 
 
 class ProviderDiscoveryError(RuntimeError):
@@ -322,3 +328,46 @@ async def get_provider_options(adapters: Iterable[Adapter] | None = None, *,
     selected = [adapter for adapter in (PROVIDERS if adapters is None else sorted(set(adapters)))
                 if adapter in PROVIDERS and (adapter != 'openai' or endpoint is not None)]
     return dict(await asyncio.gather(*(discover(adapter) for adapter in selected)))
+
+
+MAX_AGE_ENV: Final = 'PROVIDER_LISTS_MAX_AGE_SECONDS'
+DEFAULT_MAX_AGE_SECONDS: Final = 3600
+
+
+def lists_max_age_seconds() -> float:
+    """The maximum age in seconds of the stored provider lists: the value of the environment
+    variable MAX_AGE_ENV, read at each call; a value that is not a positive number counts
+    as not set."""
+    try:
+        value = float(os.environ.get(MAX_AGE_ENV, ''))
+    except ValueError:
+        return float(DEFAULT_MAX_AGE_SECONDS)
+    return value if math.isfinite(value) and value > 0 else float(DEFAULT_MAX_AGE_SECONDS)
+
+
+async def refresh_provider_options(adapters: Iterable[Adapter] | None = None, *,
+                                   endpoint: OpenAIEndpoint | None = None) -> dict[str, ProviderOptions]:
+    """Discovers the models of each adapter (or of `adapters`) at once, whatever the age of
+    the stored lists. A successful discovery is stored with its time; a failed one keeps
+    the stored list, shown with the failure as its error."""
+    discovered = await get_provider_options(adapters, endpoint=endpoint)
+    stored = await storage.get_provider_lists()
+    result: dict[str, ProviderOptions] = {}
+    for adapter, options in discovered.items():
+        if not options.error and options.models:
+            now = datetime.now(timezone.utc)
+            options = options.model_copy(update={'refreshed_at': now.isoformat()})
+            await storage.save_provider_list(
+                adapter, options.model_dump(exclude={'refreshed_at'}), now)
+        elif adapter in stored:
+            old = stored[adapter]
+            options = ProviderOptions(
+                label=options.label, models=old.get('models') or [],
+                error=options.error or f'{options.label} reported no available models.',
+                hint=old.get('hint'), refreshed_at=old.get('refreshed_at'))
+        else:
+            options = options.model_copy(update={
+                'error': options.error or f'{options.label} reported no available models.',
+                'refreshed_at': None})
+        result[adapter] = options
+    return result
