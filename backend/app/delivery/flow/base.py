@@ -29,6 +29,14 @@ class FlowBase:
         return bool(self.spec.onboarding and self.progress.existing_code_changed
                     and workflow.patched(ONBOARDING_CODE_CHANGED_PATCH))
 
+    def _stub_findings(self) -> bool:
+        """Whether review findings about the stubs of a component contract go to the
+        component tests' author, which corrects the docstrings the delivery added, under
+        the workflow code that does so. Before, they were left to the user."""
+        # Imported here: the stages module imports this one.
+        from app.delivery.flow.stages import STUB_DOCSTRINGS_PATCH
+        return workflow.patched(STUB_DOCSTRINGS_PATCH)
+
     if TYPE_CHECKING:
         # The mixins are one workflow: a method of one that another calls is not known
         # to the checker from the mixin's own class.

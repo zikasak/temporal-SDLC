@@ -1543,22 +1543,20 @@ async def test_review_findings_go_to_the_suite_they_are_about(env, worker, repos
                  'path': 'component-tests/tests/test_rooms.py'}
     stub = {'summary': 'The docstring names a private helper.', 'target': 'both',
             'reason': 'R', 'path': 'contracts/components/app/rooms.pyi'}
-    worker.review_findings = [[component, stub], [stub]]
+    worker.review_findings = [[component, stub], []]
     _, state = await fixed(env, repository_selection)
-    # The component tests' author alone corrects its finding, and the corrected tests are
-    # shown to fail without the fix again.
+    # The component tests' author alone corrects both: its tests, and the docstring of the
+    # stub the change added. The corrected tests are shown to fail without the fix again.
     (side, repair), = worker.repairs
     assert side == 'component-tests'
     assert repair['review']['findings'] == [
-        {key: value for key, value in component.items() if key != 'target'}]
+        {key: value for key, value in item.items() if key != 'target'}
+        for item in (component, stub)]
     assert worker.stages.count('tests') == 1 and worker.stages.count('implementation') == 1
     assert worker.stages.count('component-baseline') == 2
-    # No author may change the stubs: that finding is left open for the user.
-    assert len(worker.reviewed) == 2
-    assert state.verification_status == 'findings_open'
-    # Pushed as unverified, with the open finding, for the user to decide about.
+    assert len(worker.reviewed) == 2 and state.verification_status == 'completed'
     assert state.publication_status == 'completed' and state.publication_error is None
-    assert worker.published_findings == [stub] and state.open_findings
+    assert worker.published_findings == [] and not state.open_findings
     assert worker.published_components == {'contract_tests': True}
 
 
@@ -1568,21 +1566,28 @@ async def test_instructions_about_a_pushed_component_change_go_to_every_author(
     worker.routes = [{'FR-5': 'component'}]
     stub = {'summary': 'The docstring names a private helper.', 'target': 'both',
             'reason': 'R', 'path': 'contracts/components/app/rooms.pyi'}
-    worker.review_findings = [[stub], []]
+    # Its corrections never settle it: the component tests' author corrects it twice, then
+    # it is left open for the user.
+    again = {**stub, 'repeats': 1}
+    worker.review_findings = [[stub], [again], [again], []]
     handle, state = await fixed(env, repository_selection)
     assert state.verification_status == 'findings_open' and state.open_findings
     assert len(worker.published) == 1 and state.publication['branch']
+    assert [side for side, _ in worker.repairs] == ['component-tests', 'component-tests']
+    baselines = worker.stages.count('component-baseline')
+    verifications = worker.stages.count('component-verification')
 
     await delivery_service.instruct_findings(handle.id, 'Describe what close does instead.')
     state = await delivered(env, handle.id)
     # The fix and both suites' authors carry the instructions out; the corrected tests
     # are shown to fail without the fix again, then verified, reviewed and pushed again.
-    assert sorted(side for side, _ in worker.repairs) == [
+    instructed = worker.repairs[2:]
+    assert sorted(side for side, _ in instructed) == [
         'component-tests', 'implementation', 'tests']
     assert all(repair['review']['instructions'] == 'Describe what close does instead.'
-               for _, repair in worker.repairs)
-    assert worker.stages.count('component-baseline') == 2
-    assert worker.stages.count('component-verification') == 2
+               for _, repair in instructed)
+    assert worker.stages.count('component-baseline') == baselines + 1
+    assert worker.stages.count('component-verification') == verifications + 1
     assert state.verification_status == 'completed' and not state.open_findings
     assert len(worker.published) == 2 and worker.published_findings == []
     assert worker.published_components == {'contract_tests': True}

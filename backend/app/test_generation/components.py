@@ -15,7 +15,7 @@ import uuid
 from fnmatch import fnmatchcase
 from functools import partial
 from collections.abc import Callable, Iterable, Mapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from temporalio import activity
@@ -30,7 +30,7 @@ from app.asyncio_utils import run_sync
 from app.config import GENERATED_CODE_DIR
 from app.docker_agents import default_agent_image
 from app.github.checkout import (
-    BROWSER_TESTS_DIR, COMPONENT_SNAPSHOT, COMPONENT_TESTS_DIR, SNAPSHOT_DIR,
+    BROWSER_TESTS_DIR, CHECKOUT_DIR, COMPONENT_SNAPSHOT, COMPONENT_TESTS_DIR, SNAPSHOT_DIR,
 )
 from app.implementation.activities import SEAM_DIR
 from app.images import PLAYWRIGHT_IMAGE
@@ -43,6 +43,7 @@ from app.requirements.document import without_repeated_tables
 from app.review.activities import record_baseline
 from app.review.checks import tagged_criteria
 from app.routing.browser import OPERATIONS_FILE, PAGES_FILE, VIEWPORTS_FILE
+from app.routing.components import MAX_STUB_BYTES
 from app.routing.models import read_page, read_seam
 from app.routing.parts import (
     SERVICE_PART, ComponentPart, component_suite, read_operations, read_routed_parts,
@@ -540,14 +541,98 @@ def _validate(suite: ComponentSuite, parts: list[ComponentPart], session_dir: Pa
     check_viewports(suite, parts, session_dir, clean, frozen)
 
 
+# Where the author's output holds the stubs whose docstrings it corrected, each at its
+# path below contracts/ in its workspace: contract-corrections/components/app/x.pyi
+# corrects contracts/components/app/x.pyi.
+STUB_CORRECTIONS_DIR = 'contract-corrections'
+
+
+def _write_stub(target: Path, text: str) -> None:
+    temporary = target.with_name(f'.{target.name}.{uuid.uuid4().hex}')
+    temporary.write_text(text, encoding='utf-8')
+    os.replace(temporary, target)
+
+
+def stub_corrections(parts: list[ComponentPart], session_dir: Path, allowed: bool,
+                     output: Path) -> Callable[[], None] | None:
+    """The stubs whose docstrings the author corrected for review findings, read from
+    STUB_CORRECTIONS_DIR of its raw output: what replaces the routed stubs with them, or
+    None when it corrected none. Each must be a stub the routing kept, changed in its
+    docstrings alone, and keep every statement of the stub the repository published, so
+    the tests and the code still meet the contract they were checked against. Raises
+    RuntimeError for anything else, or for a correction outside a review's (`allowed`)."""
+    root = output / STUB_CORRECTIONS_DIR
+    if not root.exists() and not root.is_symlink():
+        return None
+    if root.is_symlink() or not root.is_dir():
+        raise RuntimeError(f'{STUB_CORRECTIONS_DIR} is not a directory')
+    files = {}
+    for item in sorted(root.rglob('*')):
+        if item.is_symlink():
+            raise RuntimeError(f'{STUB_CORRECTIONS_DIR}/{item.relative_to(root).as_posix()} '
+                               'is a link')
+        if item.is_file():
+            files[PurePosixPath(item.relative_to(root).as_posix())] = item
+    if not files:
+        return None
+    if not allowed:
+        raise RuntimeError(f'{STUB_CORRECTIONS_DIR}/ corrects the docstrings of stubs for '
+                           'review findings about them alone; this run has none: remove it')
+    replacements: list[tuple[Path, str]] = []
+    for path, file in files.items():
+        name = f'{STUB_CORRECTIONS_DIR}/{path}'
+        part = next((part for part in parts if part.contract is not None
+                     and PurePosixPath(part.contract_dir()) in path.parents), None)
+        contract = part.contract if part is not None else None
+        if part is None or contract is None or not path.name.endswith(contract.stub_suffix):
+            raise RuntimeError(f'{name} is not a stub of a component contract of this change')
+        within = path.relative_to(part.contract_dir())
+        routed = part.routed_contract(session_dir) / within
+        if routed.is_symlink() or not routed.is_file():
+            raise RuntimeError(f'{name} corrects no stub the contract has: only the '
+                               'docstrings of its stubs may change, no stub may be added')
+        if file.stat().st_size > MAX_STUB_BYTES:
+            raise RuntimeError(f'{name} is too large')
+        try:
+            text = file.read_text(encoding='utf-8')
+            contract.read_stub(contract.module(Path(within)), text)
+        except (ValueError, UnicodeDecodeError, SyntaxError) as exc:
+            raise RuntimeError(f'{name} is not a stub: {exc}') from exc
+        if contract.undocumented is None:
+            raise RuntimeError(f'The docstrings of {part.language.label} stubs cannot be '
+                               'corrected')
+        if contract.undocumented(text) != contract.undocumented(routed.read_text()):
+            raise RuntimeError(f'{name} changes more than docstrings of the stub: copy the '
+                               f'stub as {part.workspace_contract()}/{within} holds it and '
+                               'change only the docstrings the findings concern')
+        published = session_dir / CHECKOUT_DIR / part.published_dir() / within
+        if published.is_file() and not published.is_symlink():
+            kept = set(contract.statements(text))
+            if any(statement not in kept
+                   for statement in contract.statements(published.read_text())):
+                raise RuntimeError(f'{name} changes a docstring the repository published in '
+                                   f'{part.published_dir()}/{within}: only the docstrings '
+                                   'this change added may change; leave the finding to the '
+                                   'user')
+        replacements.append((routed, text))
+
+    def apply() -> None:
+        for target, text in replacements:
+            _write_stub(target, text)
+
+    return apply
+
+
 def stage(language: Language, parts: list[ComponentPart], suite: ComponentSuite,
           session_dir: Path, frozen: dict[str, str], requirement_ids: list[str] | None,
-          repository: Path | None = None, tagged: frozenset[str] = frozenset()) -> StageSpec:
+          repository: Path | None = None, tagged: frozenset[str] = frozenset(),
+          corrections: bool = False) -> StageSpec:
     """`frozen` holds the tests, by identity, whose source the author must leave as it is,
     and `requirement_ids` the criteria it may name as unobservable instead; None for a
     repair, which may not. Only the first run must add a test. `repository` is the code
     the runner is built with, by default as the delivery started from it. `tagged` are
-    the criteria a reproduce repair has to keep a test of."""
+    the criteria a reproduce repair has to keep a test of. `corrections` lets a
+    correction of review findings correct the docstrings of the stubs too."""
     return StageSpec(
         role='test_generation', artifact_subdir=ARTIFACT_DIR, workspace_name='tests',
         output_subdir='suite', heartbeat='Generating/collecting component tests',
@@ -566,6 +651,7 @@ def stage(language: Language, parts: list[ComponentPart], suite: ComponentSuite,
                                          prefix=COMPONENT_TESTS_DIR)
                               if context.get('repository') else None),
         owns=is_component_test_file,
+        input_corrections=partial(stub_corrections, parts, session_dir, corrections),
     )
 
 
@@ -642,7 +728,8 @@ async def generate_component_tests(session_id: str, context: dict[str, Any]) -> 
     tagged = frozenset(await run_sync(tagged_criteria, session_dir / ARTIFACT_DIR / 'suite')
                        if repair and repair.get('reproduce') else ())
     result = await run_stage(stage(language, parts, suite, session_dir, frozen,
-                                   None if repair else list(routes), prepared, tagged),
+                                   None if repair else list(routes), prepared, tagged,
+                                   corrections=bool(repair and repair.get('review'))),
                              session_id, context, GENERATED_CODE_DIR)
     if 'questions' in result or 'unobservable' in result or 'provider_limit' in result:
         return result
