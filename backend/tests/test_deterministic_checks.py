@@ -478,6 +478,48 @@ def test_collaborators_a_stubbed_function_reaches_are_stubbed_unless_a_reason_na
     assert _make_stub(tmp_path, '--check').returncode == 0
 
 
+def test_a_reason_leaves_to_run_only_what_its_own_route_reaches(tmp_path):
+    # Two seams reach a `parse` each; the first route's reason says its own runs as it
+    # is, which says nothing of the second's, which a test of the second may replace.
+    _write(tmp_path, {
+        'repository/app/__init__.py': '',
+        'repository/app/text.py': 'def parse(reply: str) -> str:\n    return reply\n',
+        'repository/app/feed.py': 'def parse(feed: str) -> list[str]:\n    return [feed]\n',
+        'repository/app/reply.py': ('from app.text import parse\n\n\n'
+                                    'def answer(reply: str) -> str:\n'
+                                    '    return parse(reply)\n'),
+        'repository/app/items.py': ('from app.feed import parse\n\n\n'
+                                    'def items(feed: str) -> list[str]:\n'
+                                    '    return parse(feed)\n'),
+        'routes.json': json.dumps({'routes': [
+            {'requirement_id': 'FR-1', 'route': 'component',
+             'reason': 'Answer a reply; parse runs as it is.',
+             'seam': {'module': 'app.reply', 'symbols': ['answer']}},
+            {'requirement_id': 'FR-2', 'route': 'component', 'reason': 'List the items.',
+             'seam': {'module': 'app.items', 'symbols': ['items']}},
+        ]}),
+    })
+    assert _make_stub(tmp_path, 'app.reply', 'answer').returncode == 0
+    assert 'parse' not in (tmp_path / 'components/app/reply.pyi').read_text()
+    result = _make_stub(tmp_path, 'app.items', 'items')
+    assert result.returncode == 0, result.stderr
+    assert 'replace them: app.items.parse' in result.stdout
+    assert 'from app.feed import parse as parse' in (
+        tmp_path / 'components/app/items.pyi').read_text()
+    for path in (tmp_path / 'components').rglob('*.pyi'):
+        path.write_text(_described(path.read_text()))
+    check = _make_stub(tmp_path, '--check')
+    assert check.returncode == 0, check.stderr
+    # Left out, the second route's `parse` is named, though the first reason names one.
+    items = tmp_path / 'components/app/items.pyi'
+    items.write_text(items.read_text().replace(
+        'from app.feed import parse as parse\n', ''))
+    check = _make_stub(tmp_path, '--check')
+    assert check.returncode == 1
+    assert 'app.items.items reaches app.items.parse, which' in check.stderr
+    assert 'app.reply.answer reaches' not in check.stderr
+
+
 def test_a_new_docstring_naming_an_undeclared_helper_is_rejected(tmp_path):
     # As a stub of the interview prompt did: the reason acknowledges the helpers, yet the
     # docstring names them too, which states how the code builds its result.
