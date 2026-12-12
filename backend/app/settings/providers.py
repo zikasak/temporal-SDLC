@@ -9,7 +9,7 @@ import os
 import tempfile
 import time
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, Final
 from urllib.parse import urlparse
 
 import httpx
@@ -35,6 +35,9 @@ class ProviderOptions(BaseModel):
     models: list[ModelOption] = Field(default_factory=list)
     error: str | None = None
     hint: str | None = None
+    # UTC time (ISO 8601) of the discovery that produced the stored list; None while no
+    # list is stored for the provider.
+    refreshed_at: str | None = None
 
 
 class ProviderDiscoveryError(RuntimeError):
@@ -322,3 +325,19 @@ async def get_provider_options(adapters: Iterable[Adapter] | None = None, *,
     selected = [adapter for adapter in (PROVIDERS if adapters is None else sorted(set(adapters)))
                 if adapter in PROVIDERS and (adapter != 'openai' or endpoint is not None)]
     return dict(await asyncio.gather(*(discover(adapter) for adapter in selected)))
+
+
+MAX_AGE_ENV: Final = 'PROVIDER_LISTS_MAX_AGE_SECONDS'
+DEFAULT_MAX_AGE_SECONDS: Final = 3600
+
+
+def lists_max_age_seconds() -> float:
+    """The maximum age in seconds of the stored provider lists."""
+    return float(DEFAULT_MAX_AGE_SECONDS)
+
+
+async def refresh_provider_options(adapters: Iterable[Adapter] | None = None, *,
+                                   endpoint: OpenAIEndpoint | None = None) -> dict[str, ProviderOptions]:
+    """Discovers the models of each adapter (or of `adapters`) at once, whatever the age of
+    the stored lists."""
+    return await get_provider_options(adapters, endpoint=endpoint)

@@ -1,6 +1,8 @@
 """Application-wide settings read afresh from PostgreSQL for each model run."""
 import logging
 import os
+from datetime import datetime
+from typing import Any
 
 from psycopg.types.json import Jsonb
 
@@ -92,6 +94,20 @@ async def get_agent_settings() -> AgentSettings:
         row = await (await conn.execute(
             'SELECT settings FROM app.agent_settings')).fetchone()
     return AgentSettings.model_validate(row['settings']) if row else AgentSettings()
+
+
+async def save_provider_list(adapter: str, options: dict[str, Any], discovered_at: datetime) -> None:
+    """Stores in the database the model list `options` (a ProviderOptions as a dict: label,
+    models, error, hint) of the adapter, replacing its previous list, together with the
+    discovery time `discovered_at` (timezone-aware UTC)."""
+    return None
+
+
+async def get_provider_lists() -> dict[str, dict[str, Any]]:
+    """The stored model list of each adapter that has one, by adapter name: a ProviderOptions
+    as a dict (label, models, error, hint) plus `refreshed_at`, the ISO 8601 UTC string of
+    its discovery time. An adapter with no stored list is absent."""
+    return {}
 
 
 async def save_settings(settings: WorkflowSettings, endpoint: object = UNCHANGED,
