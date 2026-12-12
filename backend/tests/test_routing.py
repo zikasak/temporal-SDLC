@@ -701,6 +701,38 @@ async def test_a_seam_adds_to_other_modules_only_symbols_their_stubs_declare(
                                         PYTHON_CONTEXT)
 
 
+async def test_a_seam_naming_a_symbol_of_another_module_is_routed_again_told_where_it_is(
+        python_session, monkeypatch):
+    routes = json.loads(json.dumps(ELSEWHERE_ROUTES))
+    # The symbol the seam adds to another module, listed among its own as well.
+    routes['routes'][1]['seam']['symbols'].append('pull_request_state')
+    runs: list = []
+    fake_component_docker(monkeypatch, {**VALID, 'service/rooms.pyi': ADDED_STUB,
+                                        'service/activities.pyi': ACTIVITIES_STUB}, runs,
+                          routes=routes)
+    contexts: list[dict] = []
+    prepare = activities.prepare_routing
+
+    def prepare_routing(language, session_dir, context, *args, **kwargs):
+        contexts.append(context)
+        return prepare(language, session_dir, context, *args, **kwargs)
+
+    monkeypatch.setattr(activities, 'prepare_routing', prepare_routing)
+    with pytest.raises(ApplicationError) as raised:
+        await ActivityEnvironment().run(activities.route_requirements, 'session',
+                                        PYTHON_CONTEXT)
+    assert raised.value.message.startswith(
+        'The seam of requirement FR-3 names symbols its stub does not define: '
+        'pull_request_state. The stubs define pull_request_state in service.activities')
+    assert '`added_elsewhere`' in raised.value.message
+    # The agent, which can correct it, was told and ran again; it repeated the slip here.
+    assert len(contexts) == activities.ROUTING_ATTEMPTS
+    assert 'rejected' not in contexts[0]
+    assert contexts[-1]['rejected'] == raised.value.message
+    # No stub was checked against the code.
+    assert runs == []
+
+
 def test_the_seams_a_change_adds_are_collected_by_module():
     seam = {'module': 'app.workflows', 'symbols': ['Flow.close', 'Flow.state']}
     routes = {'FR-1': {'route': 'contract', 'reason': 'R.'},
