@@ -11,6 +11,7 @@ they are.
 from __future__ import annotations
 
 import asyncio
+import inspect
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -96,9 +97,19 @@ def _install_storage(monkeypatch: pytest.MonkeyPatch, lists: dict[str, dict[str,
     patch_everywhere(monkeypatch, [settings_route, storage], "get_provider_lists", get_provider_lists)
 
 
+def _plain_read_arguments() -> dict[str, Any]:
+    """The arguments of a plain GET /settings. If the function takes a `refresh` flag (a query
+    parameter), a direct call would receive FastAPI's default object, which is truthy, so the
+    flag is passed explicitly as false."""
+    arguments: dict[str, Any] = {"user": ADMIN}
+    if "refresh" in inspect.signature(settings_route.read_settings).parameters:
+        arguments["refresh"] = False
+    return arguments
+
+
 async def _read(what: str) -> dict[str, Any]:
     try:
-        return await asyncio.wait_for(settings_route.read_settings(user=ADMIN), timeout=5)
+        return await asyncio.wait_for(settings_route.read_settings(**_plain_read_arguments()), timeout=5)
     except asyncio.TimeoutError:
         raise AssertionError(f"timed out: GET /settings waited for a provider's discovery ({what})") from None
 

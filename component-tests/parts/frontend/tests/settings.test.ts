@@ -30,6 +30,8 @@ function providerList(
     error: null,
     hint: null,
     refreshed_at: refreshedAt,
+    // the stale flag agrees with refreshed_at and provider_max_age_seconds (3600) of settingsBody
+    stale: refreshedAt === null || Date.now() - new Date(refreshedAt).getTime() > HOUR_MS,
   };
 }
 
@@ -63,30 +65,47 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 type Backend = {
-  /** Every GET /api/settings/providers the tab made. */
+  /** Every refresh the tab made: a GET /api/settings/providers or a GET /api/settings?refresh=true. */
   providerCalls: () => number;
-  /** Answers the pending GET /api/settings/providers calls. */
+  /** Answers the pending refresh calls with the refreshed provider lists. */
   answerProviders: (providers: Record<string, unknown>) => Promise<void>;
 };
 
 /**
- * Fakes fetch: GET /api/settings answers `settings`, GET /api/settings/providers waits until the
- * test answers it (`answerProviders`), the global skills section gets an empty list.
+ * Fakes fetch: a plain GET /api/settings answers `settings` at once. A refresh, either form of
+ * it (GET /api/settings/providers, answered with the providers object, or GET /api/settings with
+ * refresh=true, answered with the whole settings body), waits until the test answers it
+ * (`answerProviders`). The global skills section gets an empty list.
  */
 function stubBackend(settings: Record<string, unknown>): Backend {
   let calls = 0;
-  const waiting: ((response: Response) => void)[] = [];
+  const waiting: ((providers: Record<string, unknown>) => Response)[] = [];
+  const holdRefresh = (answer: (providers: Record<string, unknown>) => Response) => {
+    calls += 1;
+    return new Promise<Response>((resolve) => {
+      waiting.push((providers) => {
+        const response = answer(providers);
+        resolve(response);
+        return response;
+      });
+    });
+  };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const path = new URL(href, 'http://localhost').pathname;
-      if (path === '/api/settings/providers') {
-        calls += 1;
-        return new Promise<Response>((resolve) => waiting.push(resolve));
+      const url = new URL(href, 'http://localhost');
+      if (url.pathname === '/api/settings/providers') {
+        return holdRefresh((providers) => jsonResponse(providers));
       }
-      if (path === '/api/settings') return jsonResponse(settings);
-      if (path === '/api/skills') return jsonResponse([]);
+      if (url.pathname === '/api/settings') {
+        const flag = url.searchParams.get('refresh');
+        if (flag === 'true' || flag === '1') {
+          return holdRefresh((providers) => jsonResponse({ ...settings, providers }));
+        }
+        return jsonResponse(settings);
+      }
+      if (url.pathname === '/api/skills') return jsonResponse([]);
       return jsonResponse({ detail: 'not found' }, 404);
     }),
   );
@@ -94,7 +113,7 @@ function stubBackend(settings: Record<string, unknown>): Backend {
     providerCalls: () => calls,
     answerProviders: async (providers) => {
       await act(async () => {
-        for (const resolve of waiting.splice(0)) resolve(jsonResponse(providers));
+        for (const answer of waiting.splice(0)) answer(providers);
         await new Promise((r) => setTimeout(r, 20));
       });
     },
@@ -170,6 +189,24 @@ function buttonWithText(host: HTMLElement, text: string): HTMLButtonElement {
   );
   if (!found) throw new Error(`no "${text}" button`);
   return found;
+}
+
+function selectionText(select: HTMLSelectElement): string {
+  return Array.from(select.selectedOptions)
+    .map((o) => o.textContent ?? '')
+    .join(' ');
+}
+
+/**
+ * The largest element that holds `inside` but not `outside`: the part of the tab that belongs to
+ * the workflow of `inside` alone (its row), whatever the markup around the selections is.
+ */
+function workflowRegion(inside: HTMLElement, outside: HTMLElement): HTMLElement {
+  let region = inside;
+  while (region.parentElement && !region.parentElement.contains(outside)) {
+    region = region.parentElement;
+  }
+  return region;
 }
 
 function loadingIndicators(host: HTMLElement): Element[] {
@@ -380,9 +417,21 @@ describe('Settings tab while no list is stored for a provider', () => {
     const host = await renderSettings();
     await until(() => backend.providerCalls() === 1, 'the missing list was not fetched');
 
-    expect(loadingIndicators(host).length).toBeGreaterThan(0);
-    expect(host.textContent ?? '').toContain('Not Available');
+    // the workflow on the provider with no stored list: its model selection and its
+    // thinking-level selection both show Not Available
+    const unavailable = selects(host).filter((s) => selectionText(s).includes('Not Available'));
+    expect(unavailable.length, 'the model and the thinking level of the workflow must both show Not Available').toBe(2);
     expect(host.textContent ?? '').not.toContain('(unavailable)');
+
+    // the workflow on the provider whose list is stored keeps its selections
+    const storedModel = selects(host).find((s) => s.value === 'sonnet');
+    expect(storedModel, 'the workflow on the stored list keeps its model').toBeDefined();
+    expect(selectionText(storedModel!)).not.toContain('Not Available');
+
+    // the loading indicator is on that provider's workflow, together with its two selections
+    const region = workflowRegion(unavailable[0], storedModel!);
+    expect(unavailable.every((s) => region.contains(s))).toBe(true);
+    expect(loadingIndicators(region).length).toBeGreaterThan(0);
     expect(buttonWithText(host, 'Save settings').disabled).toBe(true);
 
     await backend.answerProviders({
