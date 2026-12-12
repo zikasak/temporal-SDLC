@@ -148,6 +148,13 @@ def test_a_default_export_is_the_symbol_default_of_a_declaration_without_export(
     ('export default function f(): void;', 'then `export default Name;`'),
     ('declare function f(): void;\nexport default f();', 'then `export default Name;`'),
     ('export default { a: 1 };', 'then `export default Name;`'),
+    ('export declare function f(): void;\nexport default f;',
+     'line 2: the default export f is not a function, constant or class the stub declares '
+     'without `export`'),
+    ('export default f;\nexport declare const x: number;', 'line 1: the default export f is'),
+    ('type f = string;\nexport default f;', 'line 2: the default export f is'),
+    ('declare function f(): void;\nexport default f;\nexport default f;',
+     'line 3: a stub has one default export'),
     ('export { x } from "./y";', 'a stub has no re-export'),
     ('export * from "./y";', 'a stub has no re-export'),
     ('export declare namespace N { }', "not 'namespace'"),

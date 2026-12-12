@@ -169,6 +169,10 @@ class _Stub:
         self.tokens = _tokens(source)
         self.index = 0
         self.symbols: set[str] = set()
+        # The functions, constants, classes and enums declared without `export`, and the
+        # one `export default Name;` names, with its line.
+        self.local_values: set[str] = set()
+        self.default: tuple[str, int] | None = None
         self.statements: list[str] = []
 
     # ---- tokens ----
@@ -308,6 +312,14 @@ class _Stub:
                 self.import_statement()
             else:
                 self.declaration(doc)
+        if self.default is not None:
+            name, line = self.default
+            if name not in self.local_values or name in self.symbols:
+                raise ValueError(
+                    f"line {line}: the default export {name} is not a function, constant or "
+                    "class the stub declares without `export`: declare it as `declare "
+                    f"function {name}(…): T;` (or `declare const` or `declare class`), "
+                    "never `export declare`, since the module exports it only as `default`")
         if not any("." not in symbol for symbol in self.symbols):
             raise ValueError("the stub exports nothing")
 
@@ -377,6 +389,8 @@ class _Stub:
             self.heritage(words)
         if exported:
             self.symbols.add(name)
+        elif kind in ("function", "class", "enum"):
+            self.local_values.add(name)
         self.record("", doc, words)
         if kind in ("class", "interface"):
             self.body(f"{name}.", exported, kind)
@@ -400,9 +414,13 @@ class _Stub:
                 "Name(…): T;` (or `declare const` or `declare class`) without `export`, "
                 "then `export default Name;`, never `export default` with a declaration "
                 "or an expression")
-        words.append(self.take().value)
+        if self.default is not None:
+            raise ValueError(f"line {line}: a stub has one default export")
+        name = self.take().value
+        words.append(name)
         if self.peek() == ";":
             self.take()
+        self.default = (name, line)
         self.symbols.add("default")
         self.record("", doc, words)
 
@@ -430,6 +448,8 @@ class _Stub:
                 raise ValueError(f"line {line}: {name} has neither a type nor a literal value")
             if exported:
                 self.symbols.add(name)
+            else:
+                self.local_values.add(name)
             words.append(",")
             if ended != ",":
                 break
