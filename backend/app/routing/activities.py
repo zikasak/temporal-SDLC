@@ -26,7 +26,8 @@ from app.config import GENERATED_CODE_DIR
 from app.github.checkout import CHECKOUT_DIR, COMPONENTS_DIR
 from app.implementation.activities import EXCLUDED
 from app.languages import RUNTIME_FILE, TOOLS_DIR, BrowserSuite, Language
-from app.languages.python.component_contract.make_stub import UNSTUBBED_ADVICE, unstubbed
+from app.languages.python.component_contract.make_stub import (
+    UNSTUBBED_ADVICE, stub_collaborators, unstubbed)
 from app.requirements.document import without_repeated_tables
 from app.review.activities import record_baseline
 from app.routing.agent import ROUTES
@@ -327,11 +328,30 @@ async def _publish_part(part: ComponentPart, session_dir: Path, output: Path,
                 if reason:
                     reasons[key] = f'{reasons[key]}\n{reason}' if key in reasons else reason
         # The baseline holds no contracts/: the published stubs are the checkout's.
-        missing = unstubbed(repository, clean, read['runtime']['source_root'],
-                            seams=seams, reasons=reasons,
-                            published=session_dir / CHECKOUT_DIR / part.published_dir())
+        published = session_dir / CHECKOUT_DIR / part.published_dir()
+        source_root = read['runtime']['source_root']
+        # Each collaborator the agent left out and no reason names is stubbed by the
+        # host from the code, so a test can fake it; the stubs are then read as the
+        # agent's are, and the contract is checked against the code with them.
+        stubbed = await run_sync(stub_collaborators, repository, clean, source_root,
+                                 seams=seams, reasons=reasons, published=published)
+        if stubbed:
+            logger.info('Stubbed the collaborators the routing left out (part=%s): %s',
+                        part.name, stubbed)
+            completed = work / f'{part.contract_dir()}-completed'
+            try:
+                read = await run_sync(read_components, contract, clean, repository,
+                                      published, completed)
+            except RuntimeError as exc:
+                raise RoutingRejected(str(exc)) from exc
+            await run_sync(shutil.rmtree, clean)
+            await run_sync(shutil.move, completed, clean)
+        missing = await run_sync(unstubbed, repository, clean, source_root, seams=seams,
+                                 reasons=reasons, published=published)
         if missing:
-            raise RuntimeError('\n'.join(missing) + '\n' + UNSTUBBED_ADVICE)
+            # The stubs and routes the agent wrote: another run, told why, can stub the
+            # collaborators or name those that run as they are in the route's reason.
+            raise RoutingRejected('\n'.join(missing) + '\n' + UNSTUBBED_ADVICE)
     added = added_seams(routes)
     if added:
         # Symbols the change adds first cannot match the code yet: the whole contract is

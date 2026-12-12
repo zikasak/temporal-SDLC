@@ -1104,7 +1104,7 @@ def test_validate_completion_rejects_placeholder_and_unstubbed_collaborators(tmp
     agent.validate_completion(routing)
 
 
-async def test_host_rejects_a_promoted_python_seam_with_unstubbed_collaborators(
+async def test_host_stubs_the_collaborators_a_promoted_python_seam_reaches(
         python_session, monkeypatch):
     published = (
         'class Rooms:\n'
@@ -1129,12 +1129,21 @@ async def test_host_rejects_a_promoted_python_seam_with_unstubbed_collaborators(
         {'requirement_id': 'FR-3', 'route': 'component', 'reason': 'Close it.',
          'seam': {'module': 'service.rooms', 'symbols': ['Rooms.close']}},
     ]}
+    runs: list = []
     fake_component_docker(monkeypatch, {'runtime.json': json.dumps(RUNTIME),
-                                        'service/rooms.pyi': published}, [], routes=routes)
-    with pytest.raises(ApplicationError, match='service.rooms.Rooms.close reaches '
-                                               'service.rooms.save'):
-        await ActivityEnvironment().run(activities.route_requirements, 'session', PYTHON_CONTEXT)
-    assert not (python_session / 'routing/components').exists()
+                                        'service/rooms.pyi': published}, runs, routes=routes)
+    result = await ActivityEnvironment().run(activities.route_requirements, 'session',
+                                             PYTHON_CONTEXT)
+    # The agent left `save` out: the host stubbed it, where the code looks it up and
+    # where it is defined, and checked the contract against the code with it.
+    assert result['routes']['FR-3']['route'] == 'component'
+    components = python_session / 'routing/components'
+    rooms = (components / 'service/rooms.pyi').read_text()
+    assert rooms.startswith(published)
+    assert 'from service.store import save as save' in rooms
+    assert 'def save(room: str) -> None' in (components / 'service/store.pyi').read_text()
+    checked = [run['run'] for run in runs if 'run' in run][-1]
+    assert {'service.rooms', 'service.store'} <= set(checked)
 
 
 async def test_host_leaves_unrouted_published_symbols_to_the_published_contract(
