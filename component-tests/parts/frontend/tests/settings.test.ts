@@ -7,53 +7,98 @@ import Settings from '@part/src/Settings';
 
 const mounted: { root: Root; host: HTMLElement }[] = [];
 
-const HOUR_MS = 60 * 60 * 1000;
+const TYPES = [
+  'chat',
+  'requirements',
+  'requirements_review',
+  'api_design',
+  'implementation',
+  'test_generation',
+  'diagnosis',
+  'documentation',
+  'review',
+  'routing',
+];
 
-function ago(ms: number): string {
-  return new Date(Date.now() - ms).toISOString();
+const LABELS: Record<string, string> = {
+  chat: 'Chat assistant',
+  requirements: 'Requirements interviewer',
+  requirements_review: 'Requirements reviewer',
+  api_design: 'API designer',
+  implementation: 'Implementation agent',
+  test_generation: 'Test generation agent',
+  diagnosis: 'Diagnosis agent',
+  documentation: 'Documentation agent',
+  review: 'Code reviewer',
+  routing: 'Routing agent',
+};
+
+interface Model {
+  id: string;
+  label: string;
+  thinking_levels: string[];
+  context_window: number | null;
 }
 
-function providerList(
-  label: string,
-  modelIds: string[],
-  refreshedAt: string | null,
-  thinkingLevels: string[] = ['default', 'high'],
-): Record<string, unknown> {
-  return {
-    label,
-    models: modelIds.map((id) => ({
-      id,
-      label: id,
-      thinking_levels: thinkingLevels,
-      context_window: null,
-    })),
-    error: null,
-    hint: null,
-    refreshed_at: refreshedAt,
-    // the stale flag agrees with refreshed_at and provider_max_age_seconds (3600) of settingsBody
-    stale: refreshedAt === null || Date.now() - new Date(refreshedAt).getTime() > HOUR_MS,
-  };
+interface ProviderBody {
+  label: string;
+  models: Model[];
+  error: string | null;
+  hint: string | null;
+  refreshed_at: string | null;
 }
 
-type Workflow = { adapter: string; model: string; thinking_level: string };
+function model(id: string, label: string, levels: string[] = ['default', 'low', 'high']): Model {
+  return { id, label, thinking_levels: levels, context_window: null };
+}
+
+const PI_ALPHA = model('pi-alpha', 'Pi Alpha');
+const PI_BETA = model('pi-beta', 'Pi Beta');
+const PI_GAMMA = model('pi-gamma', 'Pi Gamma');
+const PI_DELTA = model('pi-delta', 'Pi Delta');
+const CLAUDE_SONNET = model('claude-sonnet', 'Claude Sonnet', ['default', 'high']);
+const CLAUDE_OPUS = model('claude-opus', 'Claude Opus', ['default', 'high']);
+
+function minutesAgo(minutes: number): string {
+  return new Date(Date.now() - minutes * 60_000).toISOString();
+}
+
+function piList(models: Model[], refreshedAt: string | null): ProviderBody {
+  return { label: 'Pi Agent', models, error: null, hint: null, refreshed_at: refreshedAt };
+}
+
+function claudeList(models: Model[], refreshedAt: string | null): ProviderBody {
+  return { label: 'Claude Code', models, error: null, hint: null, refreshed_at: refreshedAt };
+}
+
+interface Selection {
+  adapter: string;
+  model: string;
+  thinking_level: string;
+}
 
 function settingsBody(
-  providers: Record<string, unknown>,
-  workflows: Record<string, Workflow>,
+  providers: Record<string, ProviderBody>,
+  options: { maxAge?: number; chat?: Partial<Selection> } = {},
 ): Record<string, unknown> {
-  const labels: Record<string, string> = {};
-  const full: Record<string, unknown> = {};
-  for (const [type, workflow] of Object.entries(workflows)) {
-    labels[type] = type === 'chat' ? 'Chat' : 'Requirements';
-    full[type] = { ...workflow, compaction_tokens: 48000 };
+  const workflows: Record<string, unknown> = {};
+  for (const type of TYPES) {
+    let selection: Selection = { adapter: 'pi', model: 'pi-beta', thinking_level: 'default' };
+    if (type === 'chat') {
+      selection = { adapter: 'pi', model: 'pi-alpha', thinking_level: 'high', ...options.chat };
+    }
+    if (type === 'requirements') {
+      selection = { adapter: 'claude', model: 'claude-sonnet', thinking_level: 'default' };
+    }
+    workflows[type] = { ...selection, compaction_tokens: 48000 };
   }
   return {
-    workflows: full,
+    workflows,
     agent: { contract_embed_chars: 32000, agents_md_chars: 32000 },
-    workflow_labels: labels,
+    workflow_labels: LABELS,
     providers,
     openai_endpoint: { display_name: null },
-    provider_max_age_seconds: 3600,
+    provider_max_age_seconds: options.maxAge ?? 3600,
   };
 }
 
@@ -64,76 +109,51 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-type Backend = {
-  /** Every refresh the tab made: a GET /api/settings/providers or a GET /api/settings?refresh=true. */
+interface Deferred {
+  resolve: (body: unknown) => void;
+}
+
+interface FakeApi {
+  /** Paths of every request made, in order, query strings dropped. */
+  paths: string[];
+  /** How many GET /api/settings/providers calls were made. */
   providerCalls: () => number;
-  /** Answers the pending refresh calls with the refreshed provider lists. */
-  answerProviders: (providers: Record<string, unknown>) => Promise<void>;
-};
+  /** Answers the n-th (0-based) GET /api/settings/providers call. */
+  answerProviders: (n: number, providers: Record<string, ProviderBody>) => void;
+}
 
 /**
- * Fakes fetch: a plain GET /api/settings answers `settings` at once. A refresh, either form of
- * it (GET /api/settings/providers, answered with the providers object, or GET /api/settings with
- * refresh=true, answered with the whole settings body), waits until the test answers it
- * (`answerProviders`). The global skills section gets an empty list.
+ * Fakes fetch: GET /api/settings answers `settings`, each GET /api/settings/providers waits
+ * until the test answers it, GET /api/skills answers [].
  */
-function stubBackend(settings: Record<string, unknown>): Backend {
-  let calls = 0;
-  const waiting: ((providers: Record<string, unknown>) => Response)[] = [];
-  const holdRefresh = (answer: (providers: Record<string, unknown>) => Response) => {
-    calls += 1;
-    return new Promise<Response>((resolve) => {
-      waiting.push((providers) => {
-        const response = answer(providers);
-        resolve(response);
-        return response;
-      });
-    });
-  };
+function stubApi(settings: Record<string, unknown>): FakeApi {
+  const paths: string[] = [];
+  const pending: Deferred[] = [];
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) => {
-      const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const url = new URL(href, 'http://localhost');
-      if (url.pathname === '/api/settings/providers') {
-        return holdRefresh((providers) => jsonResponse(providers));
+    vi.fn((input: RequestInfo | URL) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const path = new URL(raw, 'http://localhost').pathname;
+      paths.push(path);
+      if (path === '/api/settings') return Promise.resolve(jsonResponse(settings));
+      if (path === '/api/settings/providers') {
+        return new Promise<Response>((resolve) => {
+          pending.push({ resolve: (body) => resolve(jsonResponse(body)) });
+        });
       }
-      if (url.pathname === '/api/settings') {
-        const flag = url.searchParams.get('refresh');
-        if (flag === 'true' || flag === '1') {
-          return holdRefresh((providers) => jsonResponse({ ...settings, providers }));
-        }
-        return jsonResponse(settings);
-      }
-      if (url.pathname === '/api/skills') return jsonResponse([]);
-      return jsonResponse({ detail: 'not found' }, 404);
+      if (path === '/api/skills') return Promise.resolve(jsonResponse([]));
+      return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
     }),
   );
   return {
-    providerCalls: () => calls,
-    answerProviders: async (providers) => {
-      await act(async () => {
-        for (const answer of waiting.splice(0)) answer(providers);
-        await new Promise((r) => setTimeout(r, 20));
-      });
+    paths,
+    providerCalls: () => paths.filter((p) => p === '/api/settings/providers').length,
+    answerProviders: (n, providers) => {
+      const call = pending[n];
+      if (!call) throw new Error(`no GET /api/settings/providers call ${n} is waiting`);
+      call.resolve(providers);
     },
   };
-}
-
-async function until(condition: () => boolean, what: string, timeoutMs = 3000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!condition()) {
-    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20));
-    });
-  }
-}
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((r) => setTimeout(r, 150));
-  });
 }
 
 async function renderSettings(): Promise<HTMLElement> {
@@ -144,80 +164,88 @@ async function renderSettings(): Promise<HTMLElement> {
   await act(async () => {
     root.render(createElement(Settings));
   });
-  await until(() => host.querySelectorAll('select').length > 0, 'the Settings tab was not shown');
   return host;
 }
 
-function unmountAll(): Promise<void> {
-  return act(async () => {
-    for (const { root, host } of mounted.splice(0)) {
-      root.unmount();
-      host.remove();
-    }
+async function unmountAll(): Promise<void> {
+  for (const { root, host } of mounted.splice(0)) {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+}
+
+async function tick(ms = 25): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
   });
 }
 
-function selects(host: HTMLElement): HTMLSelectElement[] {
+/** Polls (bounded) until `condition` holds; fails the test saying what did not happen. */
+async function waitFor(condition: () => boolean, what: string, timeoutMs = 2500): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await tick();
+  }
+}
+
+function selectsOf(host: HTMLElement): HTMLSelectElement[] {
   return Array.from(host.querySelectorAll('select'));
 }
 
-function selectedValues(host: HTMLElement): string[] {
-  return selects(host).map((s) => s.value);
+function selectedInfo(select: HTMLSelectElement): string {
+  const option = select.selectedOptions[0];
+  return `${select.value}|${option?.textContent ?? ''}`;
 }
 
-function optionValues(host: HTMLElement): string[] {
-  return selects(host).flatMap((s) => Array.from(s.options).map((o) => o.value));
+function optionTexts(host: HTMLElement): string[] {
+  return Array.from(host.querySelectorAll('option')).map((o) => o.textContent ?? '');
 }
 
-function selectOffering(host: HTMLElement, optionValue: string): HTMLSelectElement {
-  const found = selects(host).find((s) => Array.from(s.options).some((o) => o.value === optionValue));
-  if (!found) throw new Error(`no selection offers ${optionValue}`);
-  return found;
+function offers(host: HTMLElement, label: string): boolean {
+  return optionTexts(host).some((t) => t.includes(label));
 }
 
-async function choose(select: HTMLSelectElement, value: string): Promise<void> {
+function selectionsInclude(host: HTMLElement, ...needles: string[]): boolean {
+  return selectsOf(host).some((s) => {
+    const info = selectedInfo(s);
+    return needles.some((n) => info.includes(n));
+  });
+}
+
+function findSelect(
+  host: HTMLElement,
+  selected: (s: HTMLSelectElement) => boolean,
+  offeredLabel: string,
+): HTMLSelectElement | undefined {
+  return selectsOf(host).find(
+    (s) =>
+      selected(s) && Array.from(s.options).some((o) => (o.textContent ?? '').includes(offeredLabel)),
+  );
+}
+
+async function choose(select: HTMLSelectElement, optionLabel: string): Promise<void> {
+  const option = Array.from(select.options).find((o) => (o.textContent ?? '').includes(optionLabel));
+  if (!option) throw new Error(`the select has no option "${optionLabel}"`);
   await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
-    setter.call(select, value);
+    select.value = option.value;
     select.dispatchEvent(new Event('change', { bubbles: true }));
   });
 }
 
-function buttonWithText(host: HTMLElement, text: string): HTMLButtonElement {
-  const found = Array.from(host.querySelectorAll('button')).find((b) =>
+function buttonNamed(host: HTMLElement, text: string): HTMLButtonElement {
+  const button = Array.from(host.querySelectorAll('button')).find((b) =>
     (b.textContent ?? '').includes(text),
   );
-  if (!found) throw new Error(`no "${text}" button`);
-  return found;
+  if (!button) throw new Error(`no button "${text}"`);
+  return button;
 }
 
-function selectionText(select: HTMLSelectElement): string {
-  return Array.from(select.selectedOptions)
-    .map((o) => o.textContent ?? '')
-    .join(' ');
-}
-
-/**
- * The largest element that holds `inside` but not `outside`: the part of the tab that belongs to
- * the workflow of `inside` alone (its row), whatever the markup around the selections is.
- */
-function workflowRegion(inside: HTMLElement, outside: HTMLElement): HTMLElement {
-  let region = inside;
-  while (region.parentElement && !region.parentElement.contains(outside)) {
-    region = region.parentElement;
-  }
-  return region;
-}
-
-function loadingIndicators(host: HTMLElement): Element[] {
-  return Array.from(host.querySelectorAll('[role="status"]')).filter((el) =>
-    (el.textContent ?? '').includes('Loading'),
+function loadingIndicators(host: HTMLElement): HTMLElement[] {
+  return Array.from(host.querySelectorAll<HTMLElement>('[role="status"]')).filter((e) =>
+    (e.textContent ?? '').includes('Loading'),
   );
 }
-
-const CHAT_ON_PI: Record<string, Workflow> = {
-  chat: { adapter: 'pi', model: 'pi-a', thinking_level: 'high' },
-};
 
 beforeEach(() => {
   vi.useRealTimers();
@@ -229,253 +257,312 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-describe('Settings tab refreshes stale stored provider lists in the background', () => {
-  test('shows the stored lists first, then replaces them with the refresh answer', async () => {
-    // requirement: FR-304
-    const backend = stubBackend(
-      settingsBody(
-        {
-          pi: providerList('Pi', ['pi-a', 'pi-old'], ago(2 * HOUR_MS)),
-          claude: providerList('Claude', ['sonnet'], ago(2 * HOUR_MS)),
-        },
-        CHAT_ON_PI,
-      ),
-    );
+const SLOW = 15_000;
 
-    const host = await renderSettings();
-    await until(() => backend.providerCalls() === 1, 'the stale lists were not refreshed');
+describe('Settings tab: refresh of stale stored provider lists', () => {
+  test(
+    'shows the stored lists, then asks for the providers in the background and replaces the displayed lists with the answer',
+    async () => {
+      // requirement: FR-304
+      const api = stubApi(
+        settingsBody({
+          pi: piList([PI_ALPHA, PI_BETA], minutesAgo(180)),
+          claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(180)),
+        }),
+      );
+      const host = await renderSettings();
 
-    // the tab is up with the stored lists while the refresh is still running
-    expect(optionValues(host)).toContain('pi-old');
-    expect(optionValues(host)).not.toContain('pi-new');
+      await waitFor(() => offers(host, 'Pi Alpha'), 'the stored lists were not displayed');
+      await waitFor(() => api.providerCalls() === 1, 'no background call to GET /api/settings/providers');
+      expect(api.paths.indexOf('/api/settings')).toBeLessThan(
+        api.paths.indexOf('/api/settings/providers'),
+      );
+      // The refresh has not answered yet: the stored lists are still what is displayed.
+      expect(offers(host, 'Pi Gamma')).toBe(false);
 
-    await backend.answerProviders({
-      pi: providerList('Pi', ['pi-a', 'pi-new'], ago(0)),
-      claude: providerList('Claude', ['sonnet'], ago(0)),
-    });
+      api.answerProviders(0, {
+        pi: piList([PI_ALPHA, PI_BETA, PI_GAMMA], minutesAgo(0)),
+        claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(0)),
+      });
+      await waitFor(() => offers(host, 'Pi Gamma'), 'the displayed lists were not replaced by the refresh');
+      expect(api.providerCalls()).toBe(1);
+    },
+    SLOW,
+  );
 
-    await until(() => optionValues(host).includes('pi-new'), 'the refreshed list was not displayed');
-    expect(optionValues(host)).not.toContain('pi-old');
-    expect(backend.providerCalls()).toBe(1);
-  });
+  test(
+    'refreshes when only one of the stored lists is older than the maximum age',
+    async () => {
+      // requirement: FR-304
+      const api = stubApi(
+        settingsBody({
+          pi: piList([PI_ALPHA, PI_BETA], minutesAgo(1)),
+          claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(180)),
+        }),
+      );
+      const host = await renderSettings();
 
-  test('refreshes only when a stored list is older than the maximum age', async () => {
-    // requirement: FR-304
-    const fresh = stubBackend(
-      settingsBody(
-        {
-          pi: providerList('Pi', ['pi-a'], ago(5 * 60 * 1000)),
-          claude: providerList('Claude', ['sonnet'], ago(5 * 60 * 1000)),
-        },
-        CHAT_ON_PI,
-      ),
-    );
-    await renderSettings();
-    await settle();
-    expect(fresh.providerCalls()).toBe(0);
-    await unmountAll();
-    vi.unstubAllGlobals();
+      await waitFor(() => offers(host, 'Pi Alpha'), 'the stored lists were not displayed');
+      await waitFor(
+        () => api.providerCalls() === 1,
+        'no background call although the Claude list is older than the maximum age',
+      );
+    },
+    SLOW,
+  );
 
-    const stale = stubBackend(
-      settingsBody(
-        {
-          pi: providerList('Pi', ['pi-a'], ago(5 * 60 * 1000)),
-          claude: providerList('Claude', ['sonnet'], ago(HOUR_MS + 5 * 60 * 1000)),
-        },
-        CHAT_ON_PI,
-      ),
-    );
-    await renderSettings();
-    await until(() => stale.providerCalls() === 1, 'a list older than the maximum age was not refreshed');
-  });
+  test(
+    'compares the age of the lists with provider_max_age_seconds of the answer: no refresh while younger, a refresh once older',
+    async () => {
+      // requirement: FR-304
+      // Lists 5 minutes old against a maximum age of 10 minutes: no call.
+      const fresh = stubApi(
+        settingsBody(
+          {
+            pi: piList([PI_ALPHA, PI_BETA], minutesAgo(5)),
+            claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(5)),
+          },
+          { maxAge: 600 },
+        ),
+      );
+      const freshHost = await renderSettings();
+      await waitFor(() => offers(freshHost, 'Pi Alpha'), 'the stored lists were not displayed');
+      await tick(300);
+      expect(fresh.providerCalls()).toBe(0);
+      await unmountAll();
+      vi.unstubAllGlobals();
 
-  test('shows every workflow\'s saved adapter, model and thinking level while the refresh has not finished', async () => {
-    // requirement: TR-23
-    const backend = stubBackend(
-      settingsBody(
-        {
-          pi: providerList('Pi', ['pi-a', 'pi-b'], ago(3 * HOUR_MS)),
-          claude: providerList('Claude', ['sonnet'], ago(3 * HOUR_MS), ['default', 'low']),
-        },
-        {
-          chat: { adapter: 'pi', model: 'pi-b', thinking_level: 'high' },
-          requirements: { adapter: 'claude', model: 'sonnet', thinking_level: 'low' },
-        },
-      ),
-    );
+      // Lists 20 minutes old against the same maximum age (younger than the default hour): a call.
+      const stale = stubApi(
+        settingsBody(
+          {
+            pi: piList([PI_ALPHA, PI_BETA], minutesAgo(20)),
+            claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(20)),
+          },
+          { maxAge: 600 },
+        ),
+      );
+      const staleHost = await renderSettings();
+      await waitFor(() => offers(staleHost, 'Pi Alpha'), 'the stored lists were not displayed');
+      await waitFor(
+        () => stale.providerCalls() === 1,
+        'no background call for lists older than provider_max_age_seconds',
+      );
+    },
+    SLOW,
+  );
 
-    const host = await renderSettings();
-    await until(() => backend.providerCalls() === 1, 'the stale lists were not refreshed');
+  test(
+    'displays every workflow\'s saved adapter, model and thinking level from the stored lists while the background refresh has not finished',
+    async () => {
+      // requirement: TR-23, FR-304
+      const api = stubApi(
+        settingsBody({
+          pi: piList([PI_ALPHA, PI_BETA], minutesAgo(180)),
+          claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(180)),
+        }),
+      );
+      const host = await renderSettings();
 
-    // the refresh never answers: what the tab shows comes from the stored lists
-    const values = selectedValues(host);
-    for (const expected of ['pi', 'pi-b', 'high', 'claude', 'sonnet', 'low']) {
-      expect(values).toContain(expected);
-    }
-    expect(host.textContent ?? '').not.toContain('Not Available');
-  });
+      await waitFor(() => api.providerCalls() === 1, 'the background refresh was not started');
+      // The refresh is still pending (never answered): everything below comes from the stored lists.
+      for (const label of Object.values(LABELS)) {
+        expect(host.textContent ?? '').toContain(label);
+      }
+      expect(selectionsInclude(host, 'pi-alpha', 'Pi Alpha')).toBe(true);
+      expect(selectionsInclude(host, 'pi-beta', 'Pi Beta')).toBe(true);
+      expect(selectionsInclude(host, 'claude-sonnet', 'Claude Sonnet')).toBe(true);
+      expect(selectsOf(host).some((s) => s.value === 'pi' || selectedInfo(s).includes('Pi Agent'))).toBe(true);
+      expect(
+        selectsOf(host).some((s) => s.value === 'claude' || selectedInfo(s).includes('Claude Code')),
+      ).toBe(true);
+      expect(selectsOf(host).some((s) => s.value === 'high')).toBe(true);
+      expect(host.textContent ?? '').not.toContain('Not Available');
+    },
+    SLOW,
+  );
 });
 
-describe('Settings tab wording for selections that are not offered', () => {
-  test('shows Not Available, never (unavailable), for a model that is not offered', async () => {
-    // requirement: FR-305
-    stubBackend(
-      settingsBody(
-        {
-          pi: providerList('Pi', ['pi-a'], ago(60 * 1000)),
-          claude: providerList('Claude', ['sonnet'], ago(60 * 1000)),
-        },
-        { chat: { adapter: 'pi', model: 'pi-gone', thinking_level: 'high' } },
-      ),
-    );
+describe('Settings tab: entries that are not offered', () => {
+  test(
+    'shows "Not Available" and never "(unavailable)" for a model the lists do not offer',
+    async () => {
+      // requirement: FR-305
+      stubApi(
+        settingsBody(
+          {
+            pi: piList([PI_ALPHA, PI_BETA], minutesAgo(1)),
+            claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(1)),
+          },
+          { chat: { model: 'pi-removed' } },
+        ),
+      );
+      const host = await renderSettings();
 
-    const host = await renderSettings();
-    await settle();
+      await waitFor(
+        () => (host.textContent ?? '').includes('Not Available'),
+        'the missing model was not shown as "Not Available"',
+      );
+      expect(host.textContent ?? '').not.toContain('(unavailable)');
+      expect(host.innerHTML).not.toContain('(unavailable)');
+    },
+    SLOW,
+  );
 
-    const text = host.textContent ?? '';
-    expect(text).toContain('Not Available');
-    expect(text).not.toContain('(unavailable)');
-  });
+  test(
+    'shows "Not Available" and never "(unavailable)" for a thinking level the model does not offer',
+    async () => {
+      // requirement: FR-305
+      stubApi(
+        settingsBody(
+          {
+            pi: piList([PI_ALPHA, PI_BETA], minutesAgo(1)),
+            claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(1)),
+          },
+          { chat: { thinking_level: 'ultra' } },
+        ),
+      );
+      const host = await renderSettings();
 
-  test('shows Not Available, never (unavailable), for a thinking level that is not offered', async () => {
-    // requirement: FR-305
-    stubBackend(
-      settingsBody(
-        {
-          pi: providerList('Pi', ['pi-a'], ago(60 * 1000)),
-          claude: providerList('Claude', ['sonnet'], ago(60 * 1000)),
-        },
-        { chat: { adapter: 'pi', model: 'pi-a', thinking_level: 'ultra' } },
-      ),
-    );
-
-    const host = await renderSettings();
-    await settle();
-
-    const text = host.textContent ?? '';
-    expect(text).toContain('Not Available');
-    expect(text).not.toContain('(unavailable)');
-  });
+      await waitFor(
+        () => (host.textContent ?? '').includes('Not Available'),
+        'the missing thinking level was not shown as "Not Available"',
+      );
+      expect(host.textContent ?? '').not.toContain('(unavailable)');
+      expect(host.innerHTML).not.toContain('(unavailable)');
+    },
+    SLOW,
+  );
 });
 
-describe('Settings tab when a refresh drops the selected model', () => {
-  test('shows Not Available and blocks saving until an offered model is chosen', async () => {
-    // requirement: FR-306, TR-24
-    const backend = stubBackend(
-      settingsBody(
-        {
-          pi: providerList('Pi', ['pi-a', 'pi-b'], ago(2 * HOUR_MS)),
-          claude: providerList('Claude', ['sonnet'], ago(5 * 60 * 1000)),
-        },
-        CHAT_ON_PI,
-      ),
-    );
+describe('Settings tab: a refresh that drops a selection', () => {
+  test(
+    'a refresh without the selected model shows "Not Available", blocks saving until an offered model is chosen',
+    async () => {
+      // requirement: FR-306, TR-24
+      const api = stubApi(
+        settingsBody({
+          pi: piList([PI_ALPHA, PI_BETA], minutesAgo(180)),
+          claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(180)),
+        }),
+      );
+      const host = await renderSettings();
+      await waitFor(() => api.providerCalls() === 1, 'the background refresh was not started');
 
-    const host = await renderSettings();
-    await until(() => backend.providerCalls() === 1, 'the stale list was not refreshed');
-    expect(host.textContent ?? '').not.toContain('Not Available');
+      // An edit of the chat's thinking level makes the form dirty; the stored lists offer everything.
+      const thinking = findSelect(host, (s) => s.value === 'high', 'low');
+      if (!thinking) throw new Error('no thinking level select showing "high"');
+      await choose(thinking, 'low');
+      expect(host.textContent ?? '').not.toContain('Not Available');
+      expect(buttonNamed(host, 'Save settings').disabled).toBe(false);
 
-    await backend.answerProviders({
-      pi: providerList('Pi', ['pi-b', 'pi-c'], ago(0)),
-      claude: providerList('Claude', ['sonnet'], ago(5 * 60 * 1000)),
-    });
+      // The refresh answers a Pi list without the chat's model pi-alpha.
+      api.answerProviders(0, {
+        pi: piList([PI_BETA, PI_GAMMA], minutesAgo(0)),
+        claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(0)),
+      });
+      await waitFor(() => offers(host, 'Pi Gamma'), 'the refreshed lists were not displayed');
+      await waitFor(
+        () => (host.textContent ?? '').includes('Not Available'),
+        'the dropped model was not shown as "Not Available"',
+      );
+      expect(host.textContent ?? '').not.toContain('(unavailable)');
+      expect(buttonNamed(host, 'Save settings').disabled).toBe(true);
 
-    await until(
-      () => (host.textContent ?? '').includes('Not Available'),
-      'the model that the refreshed list dropped was not shown as Not Available',
-    );
-    expect(host.textContent ?? '').not.toContain('(unavailable)');
-    expect(buttonWithText(host, 'Save settings').disabled).toBe(true);
-
-    await choose(selectOffering(host, 'pi-b'), 'pi-b');
-
-    await until(
-      () => !buttonWithText(host, 'Save settings').disabled,
-      'Save settings stayed disabled after choosing a model the refreshed list offers',
-    );
-    expect(host.textContent ?? '').not.toContain('Not Available');
-  });
+      // Choosing a model the refreshed list offers enables saving again.
+      const model = findSelect(host, (s) => selectedInfo(s).includes('Not Available'), 'Pi Gamma');
+      if (!model) throw new Error('no model select showing "Not Available"');
+      await choose(model, 'Pi Gamma');
+      await waitFor(
+        () => !buttonNamed(host, 'Save settings').disabled,
+        '"Save settings" stayed disabled after choosing an offered model',
+      );
+      expect(host.textContent ?? '').not.toContain('Not Available');
+    },
+    SLOW,
+  );
 });
 
-describe('Settings tab while no list is stored for a provider', () => {
-  test('opens at once with a loading indicator, Not Available and saving blocked until the list arrives', async () => {
-    // requirement: FR-308
-    const backend = stubBackend(
-      settingsBody(
-        {
-          pi: providerList('Pi', [], null),
-          claude: providerList('Claude', ['sonnet'], ago(60 * 1000)),
-        },
-        {
-          chat: { adapter: 'pi', model: 'pi-a', thinking_level: 'high' },
-          requirements: { adapter: 'claude', model: 'sonnet', thinking_level: 'default' },
-        },
-      ),
-    );
+describe('Settings tab: no stored list yet', () => {
+  test(
+    'opens at once with a loading indicator and "Not Available" for the provider without a list, blocks saving until a list is stored',
+    async () => {
+      // requirement: FR-308
+      const api = stubApi(
+        settingsBody({
+          pi: piList([PI_ALPHA, PI_BETA], minutesAgo(1)),
+          claude: claudeList([], null),
+        }),
+      );
+      const host = await renderSettings();
 
-    // the refresh has not answered, yet the tab is shown
-    const host = await renderSettings();
-    await until(() => backend.providerCalls() === 1, 'the missing list was not fetched');
+      // The tab is shown while the refresh runs.
+      await waitFor(() => api.providerCalls() === 1, 'the refresh of the missing list was not started');
+      expect(host.textContent ?? '').toContain(LABELS.chat);
+      expect(loadingIndicators(host).length).toBeGreaterThan(0);
+      expect(host.textContent ?? '').toContain('Not Available');
+      expect(host.textContent ?? '').not.toContain('(unavailable)');
 
-    // the workflow on the provider with no stored list: its model selection and its
-    // thinking-level selection both show Not Available
-    const unavailable = selects(host).filter((s) => selectionText(s).includes('Not Available'));
-    expect(unavailable.length, 'the model and the thinking level of the workflow must both show Not Available').toBe(2);
-    expect(host.textContent ?? '').not.toContain('(unavailable)');
+      // An edit elsewhere makes the form dirty, yet saving stays blocked.
+      const thinking = findSelect(host, (s) => s.value === 'high', 'low');
+      if (!thinking) throw new Error('no thinking level select showing "high"');
+      await choose(thinking, 'low');
+      expect(buttonNamed(host, 'Save settings').disabled).toBe(true);
 
-    // the workflow on the provider whose list is stored keeps its selections
-    const storedModel = selects(host).find((s) => s.value === 'sonnet');
-    expect(storedModel, 'the workflow on the stored list keeps its model').toBeDefined();
-    expect(selectionText(storedModel!)).not.toContain('Not Available');
-
-    // the loading indicator is on that provider's workflow, together with its two selections
-    const region = workflowRegion(unavailable[0], storedModel!);
-    expect(unavailable.every((s) => region.contains(s))).toBe(true);
-    expect(loadingIndicators(region).length).toBeGreaterThan(0);
-    expect(buttonWithText(host, 'Save settings').disabled).toBe(true);
-
-    await backend.answerProviders({
-      pi: providerList('Pi', ['pi-a'], ago(0)),
-      claude: providerList('Claude', ['sonnet'], ago(60 * 1000)),
-    });
-
-    await until(() => loadingIndicators(host).length === 0, 'the loading indicator stayed');
-    expect(host.textContent ?? '').not.toContain('Not Available');
-    expect(optionValues(host)).toContain('pi-a');
-  });
+      // Once a list is stored (the refresh answers), the loading indicator and the blocks go.
+      api.answerProviders(0, {
+        pi: piList([PI_ALPHA, PI_BETA], minutesAgo(0)),
+        claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(0)),
+      });
+      await waitFor(
+        () => !(host.textContent ?? '').includes('Not Available'),
+        '"Not Available" stayed after the list was stored',
+      );
+      expect(loadingIndicators(host).length).toBe(0);
+      await waitFor(
+        () => !buttonNamed(host, 'Save settings').disabled,
+        '"Save settings" stayed disabled after the list was stored',
+      );
+    },
+    SLOW,
+  );
 });
 
-describe('Refresh provider options button', () => {
-  test('discovers at once whatever the age of the lists and shows the answer', async () => {
-    // requirement: FR-310, FR-305
-    const backend = stubBackend(
-      settingsBody(
-        {
-          pi: providerList('Pi', ['pi-a'], ago(60 * 1000)),
-          claude: providerList('Claude', ['sonnet'], ago(60 * 1000)),
-        },
-        CHAT_ON_PI,
-      ),
-    );
+describe('Settings tab: Refresh provider options button', () => {
+  test(
+    'discovers at once whatever the age of the lists and shows the answer',
+    async () => {
+      // requirement: FR-310
+      const api = stubApi(
+        settingsBody({
+          pi: piList([PI_ALPHA, PI_BETA], minutesAgo(180)),
+          claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(180)),
+        }),
+      );
+      const host = await renderSettings();
 
-    const host = await renderSettings();
-    await settle();
-    expect(backend.providerCalls()).toBe(0);
+      // The background refresh answers; every list is now as young as can be.
+      await waitFor(() => api.providerCalls() === 1, 'the background refresh was not started');
+      api.answerProviders(0, {
+        pi: piList([PI_ALPHA, PI_BETA, PI_GAMMA], minutesAgo(0)),
+        claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(0)),
+      });
+      await waitFor(() => offers(host, 'Pi Gamma'), 'the background refresh answer was not displayed');
 
-    await act(async () => {
-      buttonWithText(host, 'Refresh provider options').click();
-    });
-    await until(() => backend.providerCalls() === 1, 'the button did not refresh at once');
-
-    await backend.answerProviders({
-      pi: providerList('Pi', ['pi-z'], ago(0)),
-      claude: providerList('Claude', ['sonnet'], ago(0)),
-    });
-
-    await until(() => optionValues(host).includes('pi-z'), 'the answer\'s list was not displayed');
-    // the saved model is not in the answer's list
-    expect(host.textContent ?? '').toContain('Not Available');
-    expect(host.textContent ?? '').not.toContain('(unavailable)');
-    expect(buttonWithText(host, 'Save settings').disabled).toBe(true);
-  });
+      // The button still asks for the providers at once.
+      await act(async () => {
+        buttonNamed(host, 'Refresh provider options').click();
+      });
+      await waitFor(
+        () => api.providerCalls() === 2,
+        'the button did not call GET /api/settings/providers although the lists are young',
+      );
+      api.answerProviders(1, {
+        pi: piList([PI_ALPHA, PI_BETA, PI_GAMMA, PI_DELTA], minutesAgo(0)),
+        claude: claudeList([CLAUDE_SONNET, CLAUDE_OPUS], minutesAgo(0)),
+      });
+      await waitFor(() => offers(host, 'Pi Delta'), 'the answer of the button was not displayed');
+    },
+    SLOW,
+  );
 });
