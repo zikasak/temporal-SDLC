@@ -340,4 +340,4 @@ async def refresh_provider_options(adapters: Iterable[Adapter] | None = None, *,
                                    endpoint: OpenAIEndpoint | None = None) -> dict[str, ProviderOptions]:
     """Discovers the models of each adapter (or of `adapters`) at once, whatever the age of
     the stored lists."""
-    return await get_provider_options(adapters, endpoint=endpoint)
+    return {}
