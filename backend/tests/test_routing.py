@@ -903,6 +903,46 @@ async def test_a_part_seam_needs_a_checked_contract_of_that_part(
     assert not (frontend_session / 'routing/parts').exists()
 
 
+SETTINGS_SEAM = {'part': 'frontend', 'module': 'src/Settings', 'symbols': ['default']}
+SETTINGS_STUB = ('/** The settings page. */\n'
+                 'declare function Settings(): unknown;\n'
+                 'export default Settings;\n')
+
+
+async def test_a_stub_the_host_refuses_is_routed_again_told_why(frontend_session,
+                                                                monkeypatch):
+    routes = json.loads(json.dumps(PART_ROUTES))
+    routes['routes'][1]['seam'] = SETTINGS_SEAM
+    # The default export written as tsc declares it, which needs a body where it is checked.
+    components = {**PART_CONTRACT, 'parts/frontend/components/src/Settings.d.ts':
+                  'export default function Settings(): unknown;\n'}
+    runs: list = []
+    fake_part_docker(monkeypatch, components, runs, {}, routes=routes)
+    contexts: list[dict] = []
+    prepare = activities.prepare_routing
+
+    def prepare_routing(language, session_dir, context, *args, **kwargs):
+        contexts.append(context)
+        if len(contexts) == 2:
+            # The agent, told why, corrects the stub.
+            components['parts/frontend/components/src/Settings.d.ts'] = SETTINGS_STUB
+        return prepare(language, session_dir, context, *args, **kwargs)
+
+    monkeypatch.setattr(activities, 'prepare_routing', prepare_routing)
+    result = await ActivityEnvironment().run(activities.route_requirements, 'session',
+                                             PYTHON_CONTEXT)
+    assert len(contexts) == 2
+    assert contexts[1]['rejected'].startswith(
+        'The component contract of part frontend is unusable: The stub src/Settings.d.ts is '
+        'not a stub: line 1: a stub declares its default '
+        'export as `declare function Name(…): T;`')
+    assert result['routes']['FR-3']['seam'] == SETTINGS_SEAM
+    assert (frontend_session / 'routing/parts/frontend/components/src/Settings.d.ts'
+            ).read_text() == SETTINGS_STUB
+    # The corrected contract, and only it, is checked against the code.
+    assert [run['run'][-2:] for run in runs if 'run' in run] == [('src/Settings', 'src/github')]
+
+
 async def test_a_repository_without_other_parts_is_routed_as_before(python_session, monkeypatch):
     sent: dict = {}
     fake_part_docker(monkeypatch, PART_CONTRACT, [], sent)

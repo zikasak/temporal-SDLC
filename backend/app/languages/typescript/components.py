@@ -37,8 +37,11 @@ remove one of its declarations.
   module already has, with the same types, and a JSDoc comment that states the behaviour
   the brief or the existing contract asks for, never how the code achieves it. Types the
   module does not export may be declared in the stub without `export`, as the shapes the
-  exports use. No function body, no initializer but a literal constant, no default export
-  and no re-export. An exported interface or type alias must describe the whole type;
+  exports use. No function body, no initializer but a literal constant and no re-export.
+  A default export (`export default function Settings() {{…}}`) is the symbol `default`:
+  declare it without `export`, then export it on a line of its own
+  (`declare function Settings(): JSX.Element;` and `export default Settings;`), never
+  `export default function …`. An exported interface or type alias must describe the whole type;
   an exported class only the members the seam needs. Relative imports resolve from the
   stubbed module's directory, as in the code.
 - Check the contract before you finish: copy the part out of the repository
@@ -333,9 +336,11 @@ class _Stub:
         exported = self.peek() == "export"
         if exported:
             words.append(self.take().value)
-            if self.peek() in ("default", "{", "*", "=", "as", "import"):
-                raise ValueError(f"line {line}: a stub has no default export and no "
-                                 "re-export")
+            if self.peek() == "default":
+                self.default_export(doc, words)
+                return
+            if self.peek() in ("{", "*", "=", "as", "import"):
+                raise ValueError(f"line {line}: a stub has no re-export")
         if self.peek() == "declare":
             words.append(self.take().value)
         kind = self.peek()
@@ -377,6 +382,29 @@ class _Stub:
             self.body(f"{name}.", exported, kind)
         elif kind == "enum":
             self.enum_members(f"{name}.", exported)
+
+    def default_export(self, doc: str, words: list[str]) -> None:
+        """`export default Name;`: the module's default export, the symbol `default`, is a
+        function, constant or class the stub declares without `export`, as tsc declares
+        `export default function Name() {…}`. A declaration after `export default` would
+        need a body in the module check.mjs compiles the stub as."""
+        line = self.line()
+        words.append(self.take().value)
+        token = self.token()
+        following = self.token(1)
+        if (token is None or token.kind != "name" or token.value in CODE | STARTS
+                or following is not None and following.line == token.line
+                and following.value != ";"):
+            raise ValueError(
+                f"line {line}: a stub declares its default export as `declare function "
+                "Name(…): T;` (or `declare const` or `declare class`) without `export`, "
+                "then `export default Name;`, never `export default` with a declaration "
+                "or an expression")
+        words.append(self.take().value)
+        if self.peek() == ";":
+            self.take()
+        self.symbols.add("default")
+        self.record("", doc, words)
 
     def constants(self, doc: str, words: list[str], exported: bool) -> None:
         """`const a: T, b = "literal";`: each with a type or a literal value."""

@@ -300,10 +300,15 @@ async def _publish_part(part: ComponentPart, session_dir: Path, output: Path,
     contract = part.contract
     assert contract is not None  # only a part with component tests is routed to
     clean = work / part.contract_dir()
-    read = await run_sync(read_components, contract, output / part.contract_dir(), repository,
-                          session_dir / CHECKOUT_DIR / part.published_dir(), clean)
+    try:
+        read = await run_sync(read_components, contract, output / part.contract_dir(),
+                              repository, session_dir / CHECKOUT_DIR / part.published_dir(),
+                              clean)
+    except RuntimeError as exc:
+        # The contract the agent wrote: another run, told why, can correct it.
+        raise RoutingRejected(str(exc)) from exc
     if not part.is_service and read['runtime'].get('project') != part.root:
-        raise RuntimeError(f'Its {RUNTIME_FILE} names the project '
+        raise RoutingRejected(f'Its {RUNTIME_FILE} names the project '
                            f'{read["runtime"].get("project")}, not the part\'s directory '
                            f'{part.root}')
     check_seams(routes, read['modules'])
