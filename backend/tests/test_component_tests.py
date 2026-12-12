@@ -13,6 +13,7 @@ from temporalio.testing import ActivityEnvironment
 
 from app import docker_agents
 from app.api_design.models import empty_api
+from app.delivery.models import reproduce_request
 from app.languages import get_language
 from app.test_generation import activities as contract_tests
 from app.test_generation import agent
@@ -319,6 +320,33 @@ async def test_a_repair_continues_the_published_suite_and_changes_only_what_it_m
         'tests/test_rooms.py': corrected}, {}, [])
     assert 'unobservable' not in await ActivityEnvironment().run(
         components.generate_component_tests, 'session', context)
+
+
+async def test_a_reproduce_round_may_remove_a_test_but_not_the_last_of_its_criterion(
+        session, monkeypatch):
+    """A test that passes without the change can be removed while another test still names
+    its criterion; removing the last test of a criterion would leave it unproven."""
+    def tagged(name: str, requirement: str) -> str:
+        return (f'\n\ndef {name}():\n    # requirement: {requirement}\n'
+                '    assert Rooms().state("a") == "closed"\n')
+    proven = tagged('test_a_merged_room_is_closed', 'FR-3')
+    kept_elsewhere = tagged('test_an_unmerged_room_is_closed', 'FR-3')
+    last = tagged('test_a_listed_room_is_closed', 'FR-2')
+    await published(session, monkeypatch, {
+        **SUITE_FILES, 'tests/test_rooms.py': EXISTING + proven + kept_elsewhere + last})
+    context = {**CONTEXT, 'repair': reproduce_request({'passing': [
+        'tests.test_rooms#test_an_unmerged_room_is_closed',
+        'tests.test_rooms#test_a_listed_room_is_closed']}, 1)}
+    fake_docker(monkeypatch, {**SUITE_FILES,
+                              'tests/test_rooms.py': EXISTING + proven + last}, {}, [])
+    result = await ActivityEnvironment().run(components.generate_component_tests, 'session',
+                                             context)
+    assert 'tests.test_rooms#test_an_unmerged_room_is_closed' not in result['added_tests']
+    fake_docker(monkeypatch, {**SUITE_FILES,
+                              'tests/test_rooms.py': EXISTING + proven + kept_elsewhere}, {}, [])
+    with pytest.raises(RuntimeError, match='removed the last test of acceptance criteria: FR-2'):
+        await ActivityEnvironment().run(components.generate_component_tests, 'session',
+                                        context)
 
 
 async def test_a_repair_needs_the_published_suite(session, monkeypatch):

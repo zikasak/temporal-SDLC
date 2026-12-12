@@ -25,6 +25,7 @@ from app.languages import ComponentSuite, Language, TestSuite
 from app.languages.composite import suite_members
 from app.llm.questions import USER_ANSWERS_KEY
 from app.requirements.document import without_repeated_tables
+from app.review.checks import tagged_criteria
 from app.routing.models import UNOBSERVABLE_FILE, read_routes
 
 MAX_NAMED_TESTS = 5
@@ -122,7 +123,10 @@ def prepare_inputs(language: Language, session_dir: Path, context: dict[str, Any
 
 
 def validate_output(suite: TestSuite, frozen: dict[str, str] | None, must_add: bool,
-                    clean: Path) -> None:
+                    clean: Path, tagged: frozenset[str] = frozenset()) -> None:
+    """`tagged` are the criteria the suite a reproduce repair corrects names in
+    `requirement:` lines: the repair may remove a test that cannot fail without the
+    change, never the last test of a criterion."""
     if (not all((clean / name).is_file() for name in suite.required)
             or not suite.has_tests(clean)):
         raise RuntimeError('Test generation did not produce a test suite')
@@ -139,6 +143,13 @@ def validate_output(suite: TestSuite, frozen: dict[str, str] | None, must_add: b
                            + ', '.join(changed[:MAX_NAMED_TESTS]))
     if must_add and not cases.keys() - frozen.keys():
         raise RuntimeError('Test generation did not add a regression test')
+    untagged = sorted(tagged - tagged_criteria(clean))
+    if untagged:
+        raise RuntimeError(
+            'Test generation removed the last test of acceptance criteria: '
+            f'{", ".join(untagged)}. A test that passes without the change may be removed '
+            'only while another test still proves its criterion; a criterion the code '
+            'already meets is rephrased or dropped in a fork of the interview.')
 
 
 def read_unobservable(requirement_ids: list[str], output: Path) -> dict[str, Any] | None:
@@ -168,10 +179,12 @@ def read_unobservable(requirement_ids: list[str], output: Path) -> dict[str, Any
 
 
 def stage(language: Language, frozen: dict[str, str] | None = None,
-          must_add: bool = False, requirement_ids: list[str] | None = None) -> StageSpec:
+          must_add: bool = False, requirement_ids: list[str] | None = None,
+          tagged: frozenset[str] = frozenset()) -> StageSpec:
     """`frozen` holds the tests, by identity, whose source the author must leave as it is.
     `requirement_ids` are the criteria of a brief the author may name as unobservable
-    instead of writing a suite; None when it may not."""
+    instead of writing a suite; None when it may not. `tagged` are the criteria a
+    reproduce repair has to keep a test of."""
     suite = language.test_suite
     return StageSpec(
         role='test_generation', artifact_subdir='tests', workspace_name='tests',
@@ -181,7 +194,7 @@ def stage(language: Language, frozen: dict[str, str] | None = None,
                                         dockerfile=language.agent_dockerfile),
         prepare_inputs=partial(prepare_inputs, language),
         sanitize_output=partial(copy_test_suite, suite),
-        validate_output=partial(validate_output, suite, frozen, must_add),
+        validate_output=partial(validate_output, suite, frozen, must_add, tagged=tagged),
         declined_result=(partial(read_unobservable, requirement_ids)
                          if requirement_ids is not None else None),
         work=_work_target,
@@ -235,8 +248,7 @@ async def generate_service_tests(session_id: str, context: dict[str, Any]) -> di
                 **repair, 'review': {**repair['review'], 'restore': restore}}}
     elif repair:
         # Only the tests the diagnosis found broken may differ from the published suite.
-        broken = {suite.case_id(item['class_name'], item['name'])
-                  for item in repair.get('broken_tests', [])}
+        broken = suite.named_cases(repair.get('broken_tests', []))
         frozen = {
             case: source
             for case, source in (
@@ -259,8 +271,12 @@ async def generate_service_tests(session_id: str, context: dict[str, Any]) -> di
     requirement_ids = ([item['id'] for item in context['brief']['requirements']
                         if not context.get('routes') or item['id'] in context['routes']]
                        if change and not repair else None)
+    # A reproduce repair may remove a test that cannot fail without the change, but no
+    # criterion's last test.
+    tagged = frozenset(await run_sync(tagged_criteria, session_dir / 'tests/suite')
+                       if repair and repair.get('reproduce') else ())
     result = await run_stage(stage(language, frozen, must_add=change and not repair,
-                                   requirement_ids=requirement_ids),
+                                   requirement_ids=requirement_ids, tagged=tagged),
                              session_id, context, GENERATED_CODE_DIR)
     if (not continued or 'questions' in result or 'unobservable' in result
             or 'provider_limit' in result):

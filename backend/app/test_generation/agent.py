@@ -297,11 +297,19 @@ A test that passes without the change does not observe what the brief says is wr
 asserts too little, asserts what the code already does, sets up a case the problem does not
 arise in, or observes a symbol other than the seam's. Read the brief and the stubs'
 docstrings again and correct each such test with targeted edits so that it asserts exactly
-the behaviour they require, which the code without the change lacks. Make each test that
-did not run be collected and run. Never make a test fail unconditionally, nor assert what
-neither the brief nor a docstring supports: every test must pass once the change is made.
-The corrected tests run against the code without the change again, where each one you added
-must fail. The service's source stays unavailable.
+the behaviour they require, which the code without the change lacks. A test can also pass
+there because what it requires already holds before the change: the code already meets
+that part of its criterion, or the result it expects is the one the seam's added symbol
+gives before the change, such as an empty list from a stub. Such a test cannot fail there
+whatever it asserts: remove it instead of rewriting it, unless the brief says that this
+very behaviour is what is wrong, or it is the last test naming its criterion in a
+`requirement:` line: leave that one as it is, as the outer worker rejects a suite that no
+longer names a criterion it named.
+Make each test that did not run be collected and run. Never make a test fail
+unconditionally, nor assert what neither the brief nor a docstring supports: every test
+must pass once the change is made. The corrected tests run against the code without the
+change again, where each one you added and kept must fail. The service's source stays
+unavailable.
 """
 
 
@@ -317,11 +325,16 @@ A test that passes against the service as it is does not observe what the brief 
 wrong: it asserts too little, asserts what the service already does, or sends a request the
 problem does not arise for. Read the brief and the contract again and correct each such
 test with targeted edits so that it asserts exactly the behaviour they require, which the
-service does not have yet. Make each test that did not run be collected and run. Never make
-a test fail unconditionally, nor assert what the brief and the contract do not support:
-every test must pass once the problem is fixed. The corrected tests run against the service
-as the repository holds it again, where each one you added must fail. The implementation
-stays unavailable.
+service does not have yet. A test can also pass there because what it requires already
+holds: the service already meets that part of its criterion. Such a test cannot fail
+there whatever it asserts: remove it instead of rewriting it, unless the brief says that
+this very behaviour is what is wrong, or it is the last test naming its criterion in a
+`requirement:` line: leave that one as it is, as the outer worker rejects a suite that no
+longer names a criterion it named. Make each test that did not run be collected and run. Never make a test fail
+unconditionally, nor assert what the brief and the contract do not support: every test
+must pass once the problem is fixed. The corrected tests run against the service as the
+repository holds it again, where each one you added and kept must fail. The
+implementation stays unavailable.
 """
 
 
