@@ -144,8 +144,14 @@ async def _refreshed_providers() -> dict[str, ProviderOptions]:
         stored = await endpoints.get_stored_endpoint()
         assert stored is not None
         providers = await refresh_provider_options(endpoint=None)
-        providers['openai'] = ProviderOptions(
-            label=stored.display_name or endpoints.DEFAULT_LABEL, error=endpoint_error.detail)
+        label = stored.display_name or endpoints.DEFAULT_LABEL
+        # Keep the stored openai list (models and discovery time) with the error.
+        entry = (await storage.get_provider_lists()).get('openai')
+        if entry is None:
+            providers['openai'] = ProviderOptions(label=label, error=endpoint_error.detail)
+        else:
+            providers['openai'] = ProviderOptions.model_validate(
+                {**entry, 'label': label, 'error': endpoint_error.detail})
         return providers
     return await refresh_provider_options(endpoint=endpoint)
 
