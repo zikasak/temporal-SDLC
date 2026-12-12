@@ -412,7 +412,8 @@ def test_a_published_stub_is_only_extended(tmp_path):
         'app.rooms', _described(text))
 
 
-def test_collaborators_a_stubbed_function_reaches_must_be_stubbed_or_named(tmp_path):
+def test_collaborators_a_stubbed_function_reaches_are_stubbed_unless_a_reason_names_them(
+        tmp_path):
     _write(tmp_path / 'repository', {
         'app/__init__.py': '',
         'app/config.py': ('import os\nfrom pathlib import Path\n\n'
@@ -439,48 +440,42 @@ def test_collaborators_a_stubbed_function_reaches_must_be_stubbed_or_named(tmp_p
             'async def _reply(diff: str) -> object:\n'
             '    return await get_model("review")\n'),
     })
-    result = _make_stub(tmp_path, 'app.describe', 'describe')
-    assert result.returncode == 0, result.stderr
-    # Through the helper it calls too; not the logger, the literal limit or the exception.
-    reached = result.stderr.split(' reaches ')[1].split(', which')[0].split(', ')
-    assert sorted(reached) == ['app.checkout.diff', 'app.describe.DATA_DIR',
-                               'app.describe.get_model', 'app.describe.parse']
-    stub = tmp_path / 'components/app/describe.pyi'
-    stub.write_text(_described(stub.read_text()))
-    check = _make_stub(tmp_path, '--check')
-    assert check.returncode == 1 and 'app.describe.DATA_DIR' in check.stderr
-    # Names the module imports are stubbed in it, where a test replaces them.
-    for module, name in [('app.describe', 'DATA_DIR'), ('app.describe', 'get_model'),
-                         ('app.checkout', 'diff')]:
-        assert _make_stub(tmp_path, module, name).returncode == 0
-    text = stub.read_text()
-    assert 'from app.config import DATA_DIR as DATA_DIR' in text
-    assert 'from app.model import get_model as get_model' in text
-    assert 'get_model' in COMPONENT_CONTRACT.read_stub(
-        'app.model', (tmp_path / 'components/app/model.pyi').read_text())
-    for path in (tmp_path / 'components').rglob('*.pyi'):
-        path.write_text(_described(path.read_text()))
-    check = _make_stub(tmp_path, '--check')
-    assert check.returncode == 1 and 'reaches app.describe.parse,' in check.stderr
-    # A docstring naming the helper leaks how the code works: rejected, and not taken as
-    # leaving it to run.
-    described = stub.read_text()
-    stub.write_text(described.replace(
-        'Does what the brief says.', 'Does what the brief says; `parse` runs as it is.', 1))
-    check = _make_stub(tmp_path, '--check')
-    assert check.returncode == 1
-    assert 'The docstring of app.describe.describe names app.describe.parse' in check.stderr
-    assert 'reaches app.describe.parse,' in check.stderr
-    assert 'Never name it in a docstring' in check.stderr
     # The route's reason leaves a helper that only computes to run as it is.
-    stub.write_text(described)
     (tmp_path / 'routes.json').write_text(json.dumps({'routes': [
         {'requirement_id': 'FR-1', 'route': 'component',
          'reason': 'Describe a session; parse runs as it is.',
          'seam': {'module': 'app.describe', 'symbols': ['describe']}},
     ]}))
+    result = _make_stub(tmp_path, 'app.describe', 'describe')
+    assert result.returncode == 0, result.stderr
+    assert ' reaches ' not in result.stderr
+    # Through the helper it calls too; not the logger, the literal limit, the exception or
+    # the helper the reason names.
+    stubbed = result.stdout.split('so a test can replace them: ')[1].splitlines()[0]
+    assert sorted(stubbed.split(', ')) == ['app.checkout.diff', 'app.describe.DATA_DIR',
+                                           'app.describe.get_model']
+    # Names the module imports are re-exported, where a test replaces them, with their
+    # signatures stubbed where they are defined; none gets a docstring to write.
+    stub = tmp_path / 'components/app/describe.pyi'
+    text = stub.read_text()
+    assert 'from app.config import DATA_DIR as DATA_DIR' in text
+    assert 'from app.model import get_model as get_model' in text
+    assert 'parse' not in text
+    assert 'get_model' in COMPONENT_CONTRACT.read_stub(
+        'app.model', (tmp_path / 'components/app/model.pyi').read_text())
+    assert 'diff' in COMPONENT_CONTRACT.read_stub(
+        'app.checkout', (tmp_path / 'components/app/checkout.pyi').read_text())
+    assert text.count(STUB_PLACEHOLDER) == 1
+    stub.write_text(_described(text))
     check = _make_stub(tmp_path, '--check')
     assert check.returncode == 0, check.stderr
+    # Without the reason, the helper is stubbed too.
+    (tmp_path / 'routes.json').unlink()
+    check = _make_stub(tmp_path, '--check')
+    assert check.returncode == 1 and 'reaches app.describe.parse,' in check.stderr
+    result = _make_stub(tmp_path, 'app.describe', 'describe')
+    assert result.returncode == 0 and 'app.describe.parse' in result.stdout
+    assert _make_stub(tmp_path, '--check').returncode == 0
 
 
 def test_a_new_docstring_naming_an_undeclared_helper_is_rejected(tmp_path):

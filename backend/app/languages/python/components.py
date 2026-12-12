@@ -58,7 +58,10 @@ docstrings of the symbols you add).
   of its module. Then replace every placeholder docstring it wrote with the
   behaviour, using edit_file; the contract is rejected while one is left. Hand-write
   only the symbols a seam lists in `added` or `added_elsewhere`, which the code does
-  not have yet.
+  not have yet. Stubbing a symbol also stubs, without a docstring, every collaborator its
+  code reaches that no `reason` in routes.json names as running as it is, and the host
+  stubs any you leave out the same way: write routes.json first to keep a pure helper
+  running as it is.
 - Write `routes.json` before running `make_stub.py --check`, because `--check` reads
   `routes.json` and checks every `component` route's seam symbols too, including a
   published symbol that was earlier stubbed only as a collaborator. Because a published
