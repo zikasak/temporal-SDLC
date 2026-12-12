@@ -214,6 +214,25 @@ async def read_providers():
         raise _error(exc) from exc
 
 
+async def _store_openai_list(endpoint: OpenAIEndpoint | None,
+                             providers: dict[str, ProviderOptions]) -> dict[str, ProviderOptions]:
+    """After the endpoint was saved: store the successful discovery of its models, with the
+    time, as the openai list; with the endpoint removed or no usable discovery, clear the
+    stored openai list so that GET /settings reports it as missing."""
+    options = providers.get('openai')
+    try:
+        if endpoint is not None and options is not None and not options.error and options.models:
+            now = datetime.now(timezone.utc)
+            options = options.model_copy(update={'refreshed_at': now.isoformat()})
+            await storage.save_provider_list(
+                'openai', options.model_dump(exclude={'refreshed_at'}), now)
+            return {**providers, 'openai': options}
+        await storage.delete_provider_list('openai')
+    except Exception:
+        logger.warning('Could not update the stored openai model list', exc_info=True)
+    return providers
+
+
 async def _endpoint_change(section: OpenAIEndpointInput | None,
                            stored: endpoints.StoredEndpoint | None,
                            ) -> tuple[OpenAIEndpoint | None, bytes | None]:
@@ -311,6 +330,7 @@ async def update_settings(body: Any = Body(...), user: dict = Depends(require_us
                 logger.info('Removed the OpenAI endpoint')
             else:
                 logger.info('Saved the OpenAI endpoint')
+            providers = await _store_openai_list(endpoint, providers)
         else:
             await storage.save_settings(settings, agent=update.agent)
         registry = await build_cache.get_stored() if admin else None

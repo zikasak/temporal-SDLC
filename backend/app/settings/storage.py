@@ -117,6 +117,12 @@ async def save_provider_list(adapter: str, options: dict[str, Any], discovered_a
         ''', (adapter, Jsonb(stored), discovered_at))
 
 
+async def delete_provider_list(adapter: str) -> None:
+    """Removes the stored model list of the adapter, so it counts as having none."""
+    async with await connect() as conn:
+        await conn.execute('DELETE FROM app.provider_lists WHERE adapter = %s', (adapter,))
+
+
 async def get_provider_lists() -> dict[str, dict[str, Any]]:
     """The stored model list of each adapter that has one, by adapter name: a ProviderOptions
     as a dict (label, models, error, hint) plus `refreshed_at`, the ISO 8601 UTC string of
