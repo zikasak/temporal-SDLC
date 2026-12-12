@@ -219,6 +219,10 @@ async def _store_openai_list(endpoint: OpenAIEndpoint | None,
     """After the endpoint was saved: store the successful discovery of its models, with the
     time, as the openai list; with the endpoint removed or no usable discovery, clear the
     stored openai list so that GET /settings reports it as missing."""
+    if endpoint is None:
+        # Removed: GET /settings lists no openai provider without a saved endpoint, and a
+        # new endpoint's save replaces or clears the stored list, so none is left stale.
+        return providers
     options = providers.get('openai')
     try:
         if endpoint is not None and options is not None and not options.error and options.models:
