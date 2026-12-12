@@ -273,7 +273,9 @@ async def test_catalog_changes_and_provider_failure_never_overwrite_settings(
         database, client, provider_catalog, monkeypatch):
     await store_catalog(provider_catalog)
     initial = (await client.get('/settings')).json()
-    assert initial['providers']['claude']['models'][0]['thinking_levels'] == ['default']
+    # The stored list carries the thinking levels the discovery declared for each model.
+    assert [model['thinking_levels'] for model in initial['providers']['claude']['models']] == [
+        item.thinking_levels for item in provider_catalog['claude']]
     original = initial['workflows']
     workflows = copy.deepcopy(original)
     workflows['chat'] = {'adapter': 'claude', 'model': 'sonnet', 'thinking_level': 'max'}
