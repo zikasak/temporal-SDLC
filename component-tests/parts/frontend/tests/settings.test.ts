@@ -111,22 +111,18 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 const PLAIN_SETTINGS = '/api/settings';
 const REFRESH_SETTINGS = '/api/settings?refresh=true';
-const REFRESH_PROVIDERS = '/api/settings/providers';
 
 interface Deferred {
-  /** Answers the call: the providers object, or the whole settings body for a settings refresh. */
+  /** Answers the call with the whole settings body, its providers replaced by `providers`. */
   resolve: (providers: Record<string, ProviderBody>) => void;
 }
 
 interface FakeApi {
   /** Every request made, in order: '/api/settings', '/api/settings?refresh=true', ... */
   paths: string[];
-  /**
-   * How many background/manual refresh requests were made: GET /api/settings/providers or
-   * GET /api/settings?refresh=true (either way of asking for a refresh counts).
-   */
+  /** How many refresh requests (GET /api/settings?refresh=true) were made. */
   refreshCalls: () => number;
-  /** Answers the n-th (0-based) refresh request, whichever form it took. */
+  /** Answers the n-th (0-based) refresh request. */
   answerProviders: (n: number, providers: Record<string, ProviderBody>) => void;
 }
 
@@ -137,10 +133,10 @@ function isStale(providers: Record<string, ProviderBody>, maxAgeSeconds: number)
 }
 
 /**
- * Fakes fetch: GET /api/settings answers the stored settings (with a `stale` flag consistent with
- * refreshed_at and provider_max_age_seconds, at the top level and on each provider); a refresh,
- * asked either as GET /api/settings/providers or as GET /api/settings?refresh=true, waits until
- * the test answers it; GET /api/skills answers [].
+ * Fakes fetch: GET /api/settings answers the stored settings, each provider carrying `refreshed_at`
+ * and a `stale` flag consistent with provider_max_age_seconds; a refresh, asked as
+ * GET /api/settings?refresh=true (no other endpoint exists), waits until the test answers it with
+ * the whole settings body; GET /api/skills answers [].
  */
 function stubApi(initial: Record<string, unknown>): FakeApi {
   const paths: string[] = [];
@@ -177,23 +173,13 @@ function stubApi(initial: Record<string, unknown>): FakeApi {
         });
       }
       paths.push(url.pathname);
-      if (url.pathname === REFRESH_PROVIDERS) {
-        return new Promise<Response>((resolve) => {
-          pending.push({
-            resolve: (providers) => {
-              current = { ...current, providers };
-              resolve(jsonResponse(providers));
-            },
-          });
-        });
-      }
       if (url.pathname === '/api/skills') return Promise.resolve(jsonResponse([]));
       return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
     }),
   );
   return {
     paths,
-    refreshCalls: () => paths.filter((p) => p === REFRESH_SETTINGS || p === REFRESH_PROVIDERS).length,
+    refreshCalls: () => paths.filter((p) => p === REFRESH_SETTINGS).length,
     answerProviders: (n, providers) => {
       const call = pending[n];
       if (!call) throw new Error(`no refresh request ${n} is waiting`);
@@ -325,7 +311,7 @@ describe('Settings tab: refresh of stale stored provider lists', () => {
       await waitFor(() => offers(host, 'Pi Alpha'), 'the stored lists were not displayed');
       await waitFor(
         () => api.refreshCalls() === 1,
-        'no background refresh call (GET /api/settings/providers or GET /api/settings?refresh=true)',
+        'no background refresh call (GET /api/settings?refresh=true)',
       );
       // The stored lists were fetched (and shown) before the refresh was asked for.
       const firstRefresh = api.paths.findIndex((p) => p !== PLAIN_SETTINGS && p !== '/api/skills');
@@ -365,10 +351,10 @@ describe('Settings tab: refresh of stale stored provider lists', () => {
   );
 
   test(
-    'follows the maximum age the answer carries: no refresh while the lists are younger, a refresh once they are older',
+    'follows the stale flags the answer carries: no refresh while no list is flagged stale, a refresh once one is',
     async () => {
       // requirement: FR-304
-      // Lists 5 minutes old against a maximum age of 10 minutes: no call.
+      // Lists 5 minutes old against a maximum age of 10 minutes: not flagged stale, no call.
       const fresh = stubApi(
         settingsBody(
           {
@@ -385,7 +371,7 @@ describe('Settings tab: refresh of stale stored provider lists', () => {
       await unmountAll();
       vi.unstubAllGlobals();
 
-      // Lists 20 minutes old against the same maximum age (younger than the default hour): a call.
+      // Lists 20 minutes old against the same maximum age (younger than the default hour): flagged stale, a call.
       const stale = stubApi(
         settingsBody(
           {
