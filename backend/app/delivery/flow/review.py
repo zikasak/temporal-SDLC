@@ -68,7 +68,7 @@ class ReviewRounds(FlowBase):
                 again = self._correct_again(findings, earlier, sent)
                 new = [item for item in findings if 'repeats' not in item]
                 batch = [*new, *(item for _, item in again)]
-                if not any(correctable(item) for item in batch):
+                if not any(correctable(item, self._stub_findings()) for item in batch):
                     workflow.logger.info('The review found nothing an author can correct')
                     break
                 if count == MAX_REVIEW_ROUNDS:
@@ -91,7 +91,7 @@ class ReviewRounds(FlowBase):
             if not new:
                 workflow.logger.info('The review only repeats findings already corrected')
                 break
-            if not any(correctable(item) for item in new):
+            if not any(correctable(item, self._stub_findings()) for item in new):
                 # Such as findings about the stubs of a component contract: the user decides.
                 workflow.logger.info('The review found nothing an author can correct')
                 break
@@ -315,18 +315,21 @@ class ReviewRounds(FlowBase):
         to retry; one from instructions leaves the open findings to decide about again."""
         self.progress.verification_status = 'repairing'
         authors = self._correcting_authors()
+        stubs = self._stub_findings()
         workers = [worker for worker in authors
                    if instructions and worker in self._instructed_authors()
-                   or for_worker(findings, worker)]
+                   or for_worker(findings, worker, stubs)]
         self._correcting = [dict(item) for item in findings]
         try:
             await asyncio.gather(*(
-                self._implement_service(review_request(findings, worker, number, instructions))
+                self._implement_service(review_request(findings, worker, number, instructions,
+                                                       stubs=stubs))
                 if worker == 'implementation'
                 else self._write_unit_tests(review_request(findings, worker, number,
-                                                           instructions))
+                                                           instructions, stubs=stubs))
                 if worker == 'unit_tests' else self._generate_tests(
-                    review_request(findings, worker, number, instructions, restore), suite)
+                    review_request(findings, worker, number, instructions, restore,
+                                   stubs=stubs), suite)
                 for worker in workers))
             if await self._verify_correction(workers, number):
                 return True
@@ -494,7 +497,8 @@ class ReviewRounds(FlowBase):
         """The findings of review round `number` the test authors corrected."""
         findings = next((item['findings'] for item in self.progress.reviews
                          if item['round'] == number), [])
-        return review_request(findings, 'tests', number)['review']['findings']
+        return review_request(findings, 'tests', number,
+                              stubs=self._stub_findings())['review']['findings']
 
     async def _instructed(self) -> None:
         """The user's instructions about the open review findings: a round of fixes from
@@ -542,7 +546,8 @@ class ReviewRounds(FlowBase):
             self._correcting = list(fix['findings'])
             await {'implementation': self._implement_service,
                    'unit_tests': self._write_unit_tests}.get(worker, self._generate_tests)(
-                review_request(fix['findings'], worker, number, instructions))
+                review_request(fix['findings'], worker, number, instructions,
+                               stubs=self._stub_findings()))
             verified = await self._verify_correction([worker], number)
             self._correcting = []
             if not verified:

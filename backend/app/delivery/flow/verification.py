@@ -731,7 +731,8 @@ class Verification(FlowBase):
         self.progress.verification_status = 'diagnosing'
         context = {**self._coding_context(), 'verification': self.progress.verification}
         corrected = [{key: item[key] for key in ('summary', 'path') if key in item}
-                     for item in for_worker(cast(list[ReviewFinding], self._correcting), 'tests')]
+                     for item in for_worker(cast(list[ReviewFinding], self._correcting), 'tests',
+                                             self._stub_findings())]
         if corrected:
             # The tests were just corrected for these findings: a failure of what one asks
             # for is not by itself the tests' fault.

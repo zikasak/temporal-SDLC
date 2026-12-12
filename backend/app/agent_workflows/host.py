@@ -80,6 +80,11 @@ class StageSpec:
     # Whether the stage's agent, given its context, gets a Docker daemon of its own
     # (docker_agents.DockerDaemon), on a worker with AGENT_DOCKER_DAEMON. None for never.
     docker_daemon: Callable[[dict[str, Any]], bool] | None = None
+    # Reads, from the agent's raw output once the sanitized output is valid, files beside
+    # it that correct the stage's inputs, such as the docstrings of the contract it was
+    # given; returns what applies them once the output is built, or None when there are
+    # none. Raises RuntimeError for a correction the stage may not make.
+    input_corrections: Callable[[Path], Callable[[], None] | None] | None = None
 
 
 # The language's authoring instructions, placed beside the agent's project.
@@ -470,6 +475,8 @@ async def _publish_output(stage: StageSpec, session_id: str, session_dir: Path,
     clean = work / 'build'
     await run_sync(stage.sanitize_output, output, clean)
     await run_sync(stage.validate_output, clean)
+    apply_corrections = (await run_sync(stage.input_corrections, output)
+                         if stage.input_corrections else None)
     image = {}
     if stage.image_label:
         build_log = artifact_dir / 'image-build.log'
@@ -480,6 +487,9 @@ async def _publish_output(stage: StageSpec, session_id: str, session_dir: Path,
             else build_image(clean, stage.image_label, build_log, cache=(
                 (daemon.registry, daemon.repository)
                 if daemon is not None and daemon.registry and daemon.repository else None)))}
+    if apply_corrections is not None:
+        # Only an output that is published corrects its inputs.
+        await run_sync(apply_corrections)
     destination = artifact_dir / stage.output_subdir
     if await run_sync(destination.exists):
         await run_sync(shutil.rmtree, destination)

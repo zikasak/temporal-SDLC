@@ -157,6 +157,24 @@ def _statements(source: str) -> list[str]:
     return [ast.unparse(statement) for statement in ast.parse(source).body]
 
 
+def _undocumented(source: str) -> list[str]:
+    """The statements without the docstrings of the module, its classes and functions; a
+    body left empty holds `...`, as a stub's does."""
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
+                                 ast.AsyncFunctionDef)):
+            continue
+        body: list[ast.stmt] = [statement for statement in node.body
+                if not (isinstance(statement, ast.Expr)
+                        and isinstance(statement.value, ast.Constant)
+                        and isinstance(statement.value.value, str))]
+        if not body and not isinstance(node, ast.Module):
+            body = [ast.Expr(ast.Constant(Ellipsis))]
+        node.body = body
+    return [ast.unparse(statement) for statement in tree.body]
+
+
 def _type(node: ast.expr | None) -> ast.expr | None:
     """An annotation, with a string one (a forward reference) parsed."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -303,5 +321,5 @@ COMPONENT_CONTRACT = ComponentContract(
     stub_suffix=".pyi", module=_module, read_stub=_read_stub, statements=_statements,
     read_runtime=_read_runtime, conformance=Path(__file__).parent / "component_contract",
     build_args=_build_args, source_paths=_source_paths, tools=(MAKE_STUB,),
-    erased_types=_erased_types,
+    erased_types=_erased_types, undocumented=_undocumented,
 )

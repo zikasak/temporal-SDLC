@@ -133,6 +133,8 @@ class _Stub:
         self.index = 0
         self.symbols: set[str] = set()
         self.statements: list[str] = []
+        # The statements without their doc comments.
+        self.shapes: list[str] = []
         self.types: list[str] = []
         self.package = ""
 
@@ -219,6 +221,7 @@ class _Stub:
 
     def record(self, scope: str, doc: str, words: list[str]) -> None:
         self.statements.append(f"{scope}|{doc}|{' '.join(words)}")
+        self.shapes.append(f"{scope}|{' '.join(words)}")
 
     # ---- compilation unit ----
 
@@ -483,6 +486,10 @@ def _statements(source: str) -> list[str]:
     return _read(source).statements
 
 
+def _undocumented(source: str) -> list[str]:
+    return _read(source).shapes
+
+
 def _read_runtime(data: object, repository: Path) -> dict:
     if not isinstance(data, dict) or set(data) != {"project"}:
         raise ValueError(f"{RUNTIME_FILE} holds exactly project")
@@ -511,6 +518,7 @@ def runner_build_args(runtime: dict) -> dict[str, str]:
 COMPONENT_CONTRACT = ComponentContract(
     instructions=INSTRUCTIONS.replace("{plugin}", DEPENDENCY_PLUGIN).replace("{tools}", TOOLS),
     stub_suffix=".java", module=_module, read_stub=_read_stub, statements=_statements,
+    undocumented=_undocumented,
     read_runtime=_read_runtime, conformance=RUNNER, build_args=runner_build_args,
     tools=(STUBS_TOOL,),
 )

@@ -373,7 +373,9 @@ def test_each_author_is_told_its_own_task():
     reviewed = agent.prompt({**inputs, 'repair': {'attempt': 1, 'review': {'findings': []}}},
                             language)
     assert repaired.endswith(agent.COMPONENT_REPAIR_PROMPT)
-    assert reviewed.endswith(agent.COMPONENT_REVIEW_PROMPT)
+    # Only a correction of review findings may correct the stubs' docstrings.
+    assert reviewed.endswith(agent.COMPONENT_REVIEW_PROMPT + agent.STUB_CORRECTIONS_PROMPT)
+    assert agent.STUB_CORRECTIONS_PROMPT not in repaired
     assert all(agent.UNOBSERVABLE not in text for text in (repaired, reviewed))
     # Added tests the baseline showed not failing without the change are rewritten.
     rewritten = agent.prompt({**inputs, 'repair': {'attempt': 1, 'reproduce': True}}, language)
