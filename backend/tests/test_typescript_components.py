@@ -120,6 +120,17 @@ def test_a_parameter_may_be_a_binding_pattern_as_tsc_declares_a_component():
     assert CONTRACT.read_stub('src/Flows', stub) == {'Status', 'A', 'A.m'}
 
 
+def test_a_default_export_is_the_symbol_default_of_a_declaration_without_export():
+    stub = ('/** The settings page. */\n'
+            'declare function Settings({ tab }: { tab?: string }): unknown;\n'
+            '/** The settings page, routed at /settings. */\n'
+            'export default Settings\n'
+            'export declare const TABS: string[];\n')
+    assert CONTRACT.read_stub('src/Settings', stub) == {'default', 'TABS'}
+    assert '|The settings page, routed at /settings.|export default Settings' in \
+        CONTRACT.statements(stub)
+
+
 @pytest.mark.parametrize('source, error', [
     ('export declare function f(): void { return; }', 'holds no body'),
     ('export declare function f({ a = run() }: { a: string }): void;',
@@ -134,9 +145,18 @@ def test_a_parameter_may_be_a_binding_pattern_as_tsc_declares_a_component():
     ('export const x = 1 + 2;', 'the value of x is not a literal'),
     ('export declare const f: () => void = () => {};', 'f has a type and a value'),
     ('import { x } from "y";\nexport declare const a: number;', 'imports types only'),
-    ('export default function f(): void;', 'no default export and no re-export'),
-    ('export { x } from "./y";', 'no default export and no re-export'),
-    ('export * from "./y";', 'no default export and no re-export'),
+    ('export default function f(): void;', 'then `export default Name;`'),
+    ('declare function f(): void;\nexport default f();', 'then `export default Name;`'),
+    ('export default { a: 1 };', 'then `export default Name;`'),
+    ('export declare function f(): void;\nexport default f;',
+     'line 2: the default export f is not a function, constant or class the stub declares '
+     'without `export`'),
+    ('export default f;\nexport declare const x: number;', 'line 1: the default export f is'),
+    ('type f = string;\nexport default f;', 'line 2: the default export f is'),
+    ('declare function f(): void;\nexport default f;\nexport default f;',
+     'line 3: a stub has one default export'),
+    ('export { x } from "./y";', 'a stub has no re-export'),
+    ('export * from "./y";', 'a stub has no re-export'),
     ('export declare namespace N { }', "not 'namespace'"),
     ('export type X = { a: string; if (x) { } }', 'holds no code (if)'),
     ('export type X = `a${', 'unterminated template literal'),
@@ -297,6 +317,30 @@ def test_check_compares_classes_interfaces_and_enums_member_by_member(
         result = check(frontend, components, 'src/rooms')
     finally:
         (frontend / 'src/rooms.ts').unlink()
+    assert result.returncode == (1 if errors else 0), result.stdout
+    for error in errors:
+        assert f'error: {error}' in result.stdout
+
+
+DEFAULT_CODE = 'export default function Settings(tab?: string): string { return tab ?? ""; }\n'
+DEFAULT_STUB = '/** The settings page. */\ndeclare function Settings(tab?: string): string;\n' \
+               'export default Settings;\n'
+
+
+@pytest.mark.parametrize('stub, errors', [
+    (DEFAULT_STUB, []),
+    (DEFAULT_STUB.replace('tab?: string', 'tab: number'),
+     ["src/settings: default: the stub's type is not assignable to the code's"]),
+])
+def test_check_compares_a_default_export_with_the_codes(frontend, tmp_path, stub, errors):
+    assert CONTRACT.read_stub('src/settings', stub) == {'default'}
+    write(frontend, {'src/settings.ts': DEFAULT_CODE})
+    components = tmp_path / 'components'
+    write(components, {'src/settings.d.ts': stub})
+    try:
+        result = check(frontend, components, 'src/settings')
+    finally:
+        (frontend / 'src/settings.ts').unlink()
     assert result.returncode == (1 if errors else 0), result.stdout
     for error in errors:
         assert f'error: {error}' in result.stdout

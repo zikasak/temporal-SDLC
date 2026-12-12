@@ -37,8 +37,11 @@ remove one of its declarations.
   module already has, with the same types, and a JSDoc comment that states the behaviour
   the brief or the existing contract asks for, never how the code achieves it. Types the
   module does not export may be declared in the stub without `export`, as the shapes the
-  exports use. No function body, no initializer but a literal constant, no default export
-  and no re-export. An exported interface or type alias must describe the whole type;
+  exports use. No function body, no initializer but a literal constant and no re-export.
+  A default export (`export default function Settings() {{…}}`) is the symbol `default`:
+  declare it without `export`, then export it on a line of its own
+  (`declare function Settings(): JSX.Element;` and `export default Settings;`), never
+  `export default function …`. An exported interface or type alias must describe the whole type;
   an exported class only the members the seam needs. Relative imports resolve from the
   stubbed module's directory, as in the code.
 - Check the contract before you finish: copy the part out of the repository
@@ -166,6 +169,10 @@ class _Stub:
         self.tokens = _tokens(source)
         self.index = 0
         self.symbols: set[str] = set()
+        # The functions, constants, classes and enums declared without `export`, and the
+        # one `export default Name;` names, with its line.
+        self.local_values: set[str] = set()
+        self.default: tuple[str, int] | None = None
         self.statements: list[str] = []
 
     # ---- tokens ----
@@ -305,6 +312,14 @@ class _Stub:
                 self.import_statement()
             else:
                 self.declaration(doc)
+        if self.default is not None:
+            name, line = self.default
+            if name not in self.local_values or name in self.symbols:
+                raise ValueError(
+                    f"line {line}: the default export {name} is not a function, constant or "
+                    "class the stub declares without `export`: declare it as `declare "
+                    f"function {name}(…): T;` (or `declare const` or `declare class`), "
+                    "never `export declare`, since the module exports it only as `default`")
         if not any("." not in symbol for symbol in self.symbols):
             raise ValueError("the stub exports nothing")
 
@@ -333,9 +348,11 @@ class _Stub:
         exported = self.peek() == "export"
         if exported:
             words.append(self.take().value)
-            if self.peek() in ("default", "{", "*", "=", "as", "import"):
-                raise ValueError(f"line {line}: a stub has no default export and no "
-                                 "re-export")
+            if self.peek() == "default":
+                self.default_export(doc, words)
+                return
+            if self.peek() in ("{", "*", "=", "as", "import"):
+                raise ValueError(f"line {line}: a stub has no re-export")
         if self.peek() == "declare":
             words.append(self.take().value)
         kind = self.peek()
@@ -372,11 +389,40 @@ class _Stub:
             self.heritage(words)
         if exported:
             self.symbols.add(name)
+        elif kind in ("function", "class", "enum"):
+            self.local_values.add(name)
         self.record("", doc, words)
         if kind in ("class", "interface"):
             self.body(f"{name}.", exported, kind)
         elif kind == "enum":
             self.enum_members(f"{name}.", exported)
+
+    def default_export(self, doc: str, words: list[str]) -> None:
+        """`export default Name;`: the module's default export, the symbol `default`, is a
+        function, constant or class the stub declares without `export`, as tsc declares
+        `export default function Name() {…}`. A declaration after `export default` would
+        need a body in the module check.mjs compiles the stub as."""
+        line = self.line()
+        words.append(self.take().value)
+        token = self.token()
+        following = self.token(1)
+        if (token is None or token.kind != "name" or token.value in CODE | STARTS
+                or following is not None and following.line == token.line
+                and following.value != ";"):
+            raise ValueError(
+                f"line {line}: a stub declares its default export as `declare function "
+                "Name(…): T;` (or `declare const` or `declare class`) without `export`, "
+                "then `export default Name;`, never `export default` with a declaration "
+                "or an expression")
+        if self.default is not None:
+            raise ValueError(f"line {line}: a stub has one default export")
+        name = self.take().value
+        words.append(name)
+        if self.peek() == ";":
+            self.take()
+        self.default = (name, line)
+        self.symbols.add("default")
+        self.record("", doc, words)
 
     def constants(self, doc: str, words: list[str], exported: bool) -> None:
         """`const a: T, b = "literal";`: each with a type or a literal value."""
@@ -402,6 +448,8 @@ class _Stub:
                 raise ValueError(f"line {line}: {name} has neither a type nor a literal value")
             if exported:
                 self.symbols.add(name)
+            else:
+                self.local_values.add(name)
             words.append(",")
             if ended != ",":
                 break

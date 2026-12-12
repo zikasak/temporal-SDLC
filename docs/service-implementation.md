@@ -794,8 +794,11 @@ flowchart LR
    `import type`, exported function, constant, class, interface, type and enum
    declarations with JSDoc, and types without `export` that describe shapes the exports
    use. Its symbols are its exports and the members of exported classes, interfaces and
-   enums (`Rooms.close`, `Rooms.constructor`). The host refuses bodies, initializers other
-   than literals, default exports, re-exports and code. The trusted runner
+   enums (`Rooms.close`, `Rooms.constructor`), and `default` for a default export, written
+   `export default Name;` after a declaration of `Name` without `export`. The host refuses
+   bodies, initializers other than literals, `export default` with a declaration or an
+   expression, re-exports and code. A stub it refuses rejects the routing, which the agent
+   runs again, told why. The trusted runner
    (`app/languages/typescript/component_contract/`, on `node:24-slim`) installs the part
    with `npm ci --ignore-scripts`, then `check.mjs` copies each stub beside its module and
    compiles it with the part's own TypeScript and `tsconfig.json`, so a declaration with a
