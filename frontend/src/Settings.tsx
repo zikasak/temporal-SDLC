@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { errorMessage, failure, readBody } from "./api";
 import GlobalSkills from "./GlobalSkills";
 
@@ -13,7 +13,13 @@ type ModelOption = { id: string; label: string; thinking_levels: string[]; conte
 // Shared by the agents of every workflow type. agents_md_chars: the AGENTS.md size limit,
 // 0 for unlimited.
 type AgentSettings = { contract_embed_chars: number; agents_md_chars: number };
-type ProviderOptions = { label: string; models: ModelOption[]; error: string | null; hint: string | null };
+// models is the list stored in the database: empty while none is stored. stale: the stored
+// list is missing or older than the backend's maximum age, so opening the tab refreshes it.
+// error: why the last discovery failed; the stored models stay usable meanwhile.
+type ProviderOptions = {
+  label: string; models: ModelOption[]; error: string | null; hint: string | null;
+  refreshed_at?: string | null; stale?: boolean;
+};
 // The openai adapter is listed only while an OpenAI endpoint is set up.
 type Providers = Partial<Record<Adapter, ProviderOptions>>;
 // Base URL and api_key_set are shown to the administrator only; the key never is.
@@ -32,6 +38,8 @@ type SettingsResponse = {
 
 const adapters: Adapter[] = ["pi", "openai", "claude"];
 const adapterLabels: Record<Adapter, string> = { pi: "Pi", openai: "OpenAI", claude: "Claude" };
+// Shown for a model or thinking level the displayed provider lists do not offer.
+const NOT_AVAILABLE = "Not Available";
 // The backend's bounds (app/settings/models.py).
 const MIN_COMPACTION_TOKENS = 4000;
 const DEFAULT_COMPACTION_TOKENS = 48000;
@@ -64,8 +72,9 @@ function selectedModel(providers: Providers, item: ModelSettings) {
 }
 
 function validSelection(providers: Providers, item: ModelSettings) {
-  const provider = providers[item.adapter];
-  return !!provider && !provider.error &&
+  // A failed refresh (provider.error) leaves the stored list in place, so it does not
+  // make a selection that list offers unavailable.
+  return !!providers[item.adapter] &&
     !!selectedModel(providers, item)?.thinking_levels.includes(item.thinking_level);
 }
 
@@ -152,6 +161,10 @@ export default function Settings() {
   const [notice, setNotice] = useState("");
   const [reload, setReload] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  // The refresh of stale stored provider lists that starts after the tab opened. It never
+  // locks the form: the stored lists are shown meanwhile.
+  const [backgroundRefreshing, setBackgroundRefreshing] = useState(false);
+  const background = useRef<AbortController | null>(null);
   // An endpoint save or removal in flight: it writes the saved workflow settings back, so the
   // workflow form stays locked until it ends rather than have its save overwritten.
   const [endpointBusy, setEndpointBusy] = useState(false);
@@ -178,6 +191,11 @@ export default function Settings() {
           setData(settings);
           setDraft(settings.workflows);
           setAgentDraft(settings.agent);
+          setLoading(false);
+          // The tab is shown with the stored lists; stale or missing ones refresh behind it.
+          if (Object.values(settings.providers).some((provider) => provider.stale)) {
+            refreshStale(controller.signal);
+          }
         }
       } catch (caught) {
         if (!controller.signal.aborted) setError(failure(caught, "Could not load settings."));
@@ -185,8 +203,41 @@ export default function Settings() {
         if (!controller.signal.aborted) setLoading(false);
       }
     })();
-    return () => controller.abort();
+    return () => { controller.abort(); stopBackground(); };
   }, [reload]);
+
+  function stopBackground() {
+    background.current?.abort();
+    background.current = null;
+    setBackgroundRefreshing(false);
+  }
+
+  function refreshStale(pageSignal: AbortSignal) {
+    const own = new AbortController();
+    background.current?.abort();
+    background.current = own;
+    pageSignal.addEventListener("abort", () => own.abort());
+    setBackgroundRefreshing(true);
+    void (async () => {
+      try {
+        const response = await fetch("/api/settings/providers?if_stale=true", { signal: own.signal });
+        const body = await readBody(response);
+        if (!response.ok) throw new Error(errorMessage(body, response.status));
+        const providers = providerResponse(body);
+        if (!own.signal.aborted) {
+          // Unsaved edits stay in the draft; they are checked against the refreshed lists.
+          setData((current) => current ? { ...current, providers } : current);
+        }
+      } catch (caught) {
+        if (!own.signal.aborted) setError(failure(caught, "Could not refresh provider options."));
+      } finally {
+        if (background.current === own) {
+          background.current = null;
+          setBackgroundRefreshing(false);
+        }
+      }
+    })();
+  }
 
   useEffect(() => {
     if (!dirty) return;
@@ -222,6 +273,8 @@ export default function Settings() {
   }
 
   async function refreshProviders() {
+    // The button discovers every list at once; it supersedes the background refresh.
+    stopBackground();
     setRefreshing(true);
     setError("");
     setNotice("");
@@ -241,6 +294,7 @@ export default function Settings() {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!data || !dirty || !valid || locked) return;
+    stopBackground();
     setSaving(true);
     setError("");
     setNotice("");
@@ -284,6 +338,9 @@ export default function Settings() {
             <button className="workflows-refresh" type="button" disabled={locked}
               onClick={() => void refreshProviders()}>{refreshing ? "Refreshing providers…" : "Refresh provider options"}</button>
           </div>
+          {backgroundRefreshing && Object.entries(data.providers).map(([adapter, provider]) => !provider.models.length && (
+            <p className="field-hint" role="status" key={`${adapter}-loading`}>Loading {provider.label} models…</p>
+          ))}
           {Object.entries(data.providers).map(([adapter, provider]) => provider.error && (
             <p className="connector-error" role="alert" key={adapter}>{provider.error}</p>
           ))}
@@ -295,7 +352,8 @@ export default function Settings() {
             // Missing for a saved openai choice while no OpenAI endpoint is set up.
             const provider = data.providers[item.adapter];
             const providerModels = provider?.models ?? [];
-            const unavailable = !provider || !!provider.error;
+            const unavailable = !provider;
+            const loadingModels = backgroundRefreshing && !!provider && !providerModels.length;
             const model = selectedModel(data.providers, item);
             const levels = model?.thinking_levels ?? [];
             const selectionValid = validSelection(data.providers, item);
@@ -310,7 +368,7 @@ export default function Settings() {
                     <select id={`${key}-adapter`} aria-label={`${label} adapter`} value={draft[key].adapter}
                       onChange={(event) => update(key, { adapter: event.target.value as Adapter })}>
                       {Object.entries(data.providers).map(([value, options]) => (
-                        <option key={value} value={value} disabled={!!options.error || !options.models.length}>{options.label}</option>
+                        <option key={value} value={value} disabled={!options.models.length}>{options.label}</option>
                       ))}
                       {!provider && <option value={item.adapter} disabled>{adapterLabels[item.adapter]} (not set up)</option>}
                     </select>
@@ -320,7 +378,7 @@ export default function Settings() {
                       disabled={unavailable || !providerModels.length} aria-invalid={!model}
                       aria-describedby={!selectionValid ? `${key}-selection-error` : undefined}
                       onChange={(event) => update(key, { model: event.target.value })}>
-                      {!model && <option value={item.model} disabled>{item.model ? `${item.model} (unavailable)` : "Choose a model"}</option>}
+                      {!model && <option value={item.model} disabled>{item.model ? NOT_AVAILABLE : "Choose a model"}</option>}
                       {providerModels.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
                     </select>
                   </label>
@@ -330,7 +388,7 @@ export default function Settings() {
                       aria-invalid={!!model && !levels.includes(item.thinking_level)}
                       aria-describedby={!selectionValid ? `${key}-selection-error` : undefined}
                       onChange={(event) => update(key, { thinking_level: event.target.value })}>
-                      {!levels.includes(item.thinking_level) && <option value={item.thinking_level} disabled>{item.thinking_level} (unavailable)</option>}
+                      {!levels.includes(item.thinking_level) && <option value={item.thinking_level} disabled>{NOT_AVAILABLE}</option>}
                       {levels.map((level) => (
                         <option value={level} key={level}>{level === "default" ? "Model default" : level === "xhigh" ? "Extra high" : level.charAt(0).toUpperCase() + level.slice(1)}</option>
                       ))}
@@ -357,9 +415,10 @@ export default function Settings() {
                   {compaction && <p id={`${key}-compaction-error`} className="settings-selection-error connector-error">{compaction}</p>}
                   {!selectionValid && <p id={`${key}-selection-error`} className="settings-selection-error connector-error">
                     {!provider ? "The OpenAI endpoint is not set up, so this choice fails until it is. Choose another adapter, or have the administrator set up the endpoint." :
-                      provider.error ? "Refresh provider options or choose another adapter to verify this selection." :
-                      !model ? "This model is no longer available. Choose an available model." :
-                      "This thinking level is no longer supported. Choose an available level."}
+                      loadingModels ? `The ${provider.label} models are loading. Saving is blocked until they are.` :
+                      !providerModels.length ? "No model list is stored for this provider. Refresh provider options or choose another adapter." :
+                      !model ? "The provider no longer offers this model. Choose an available model." :
+                      "The provider no longer offers this thinking level. Choose an available level."}
                   </p>}
                 </div>
               </fieldset>
@@ -424,7 +483,7 @@ export default function Settings() {
       )}
       {data && typeof data.openai_endpoint.api_key_set === "boolean" && (
         <OpenAIEndpointSettings settings={data} disabled={saving || refreshing}
-          onBusyChange={setEndpointBusy}
+          onBusyChange={(busy) => { if (busy) stopBackground(); setEndpointBusy(busy); }}
           onSaved={(saved) => {
             // Unsaved workflow edits stay in the draft.
             setData(saved);

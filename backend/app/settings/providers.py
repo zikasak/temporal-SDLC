@@ -35,6 +35,10 @@ class ProviderOptions(BaseModel):
     models: list[ModelOption] = Field(default_factory=list)
     error: str | None = None
     hint: str | None = None
+    # When the models were last discovered successfully (ISO 8601), and whether that is
+    # older than the maximum age (or never): set for lists read from the database.
+    refreshed_at: str | None = None
+    stale: bool = False
 
 
 class ProviderDiscoveryError(RuntimeError):

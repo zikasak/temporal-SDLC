@@ -60,6 +60,9 @@ x-app: &app
     GITHUB_WEBHOOK_URL: ${GITHUB_WEBHOOK_URL:-}
     # How often a waiting delivery checks whether its pull request was merged or closed.
     PULL_REQUEST_CHECK_INTERVAL_SECONDS: ${PULL_REQUEST_CHECK_INTERVAL_SECONDS:-3600}
+    # How old the stored provider model lists may get before the Settings tab refreshes
+    # them in the background.
+    PROVIDER_LISTS_MAX_AGE_SECONDS: ${PROVIDER_LISTS_MAX_AGE_SECONDS:-3600}
     AUTH_JWT_SECRET: ${SERVICE_PASSWORD_64_JWT}
     AUTH_ACCESS_TOKEN_TTL_MINUTES: ${AUTH_ACCESS_TOKEN_TTL_MINUTES:-15}
     AUTH_SESSION_IDLE_DAYS: ${AUTH_SESSION_IDLE_DAYS:-7}

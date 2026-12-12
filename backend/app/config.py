@@ -141,6 +141,21 @@ def _check_interval_seconds() -> float:
 
 PULL_REQUEST_CHECK_INTERVAL_SECONDS = _check_interval_seconds()
 
+
+def _provider_lists_max_age_seconds() -> float:
+    """PROVIDER_LISTS_MAX_AGE_SECONDS: how old the stored provider model lists may get
+    before the Settings tab refreshes them in the background; one hour by default."""
+    try:
+        seconds = float(os.getenv("PROVIDER_LISTS_MAX_AGE_SECONDS", "3600"))
+    except ValueError:
+        return 3600.0
+    if seconds != seconds or seconds < 0:  # NaN or negative
+        return 3600.0
+    return seconds
+
+
+PROVIDER_LISTS_MAX_AGE_SECONDS = _provider_lists_max_age_seconds()
+
 # Signs session tokens: at least 32 random characters, the same for every API replica.
 # Changing it signs everyone out.
 AUTH_JWT_SECRET = os.getenv("AUTH_JWT_SECRET", "")

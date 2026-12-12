@@ -7,6 +7,7 @@ from psycopg.types.json import Jsonb
 from app.db import connect
 from app.settings import build_cache
 from app.settings import endpoint as endpoint_storage
+from app.settings import provider_lists
 from app.settings.endpoint import OpenAIEndpoint
 from app.settings.models import (
     AgentSettings, ModelSettings, WORKFLOW_LABELS, WorkflowSettings, WorkflowType, default_model_settings,
@@ -45,6 +46,7 @@ async def ensure_schema() -> None:
             )
         ''')
         await endpoint_storage.ensure_schema(conn)
+        await provider_lists.ensure_schema(conn)
         await build_cache.ensure_schema(conn)
         for workflow_type, source in INITIAL_SOURCES.items():
             # A type added later starts with the model of the one it splits from. A type

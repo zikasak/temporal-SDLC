@@ -10,7 +10,7 @@ from app.api.routes.auth import require_user
 from app.auth import storage as auth_storage
 from app.settings import build_cache
 from app.settings import endpoint as endpoints
-from app.settings import storage
+from app.settings import provider_lists, storage
 from app.settings.endpoint import EndpointError, OpenAIEndpoint, OpenAIEndpointInput
 from app.settings.models import WORKFLOW_LABELS, Adapter, AgentSettings, WorkflowSettings
 from app.settings.providers import ProviderOptions, get_provider_options
@@ -67,9 +67,10 @@ def _validation_error(exc: ValidationError) -> HTTPException:
         [{**error, 'loc': ('body', *error['loc'])} for error in exc.errors()]))
 
 
-async def _stored_providers(stored: endpoints.StoredEndpoint | None,
-                            ) -> tuple[OpenAIEndpoint | None, dict[str, ProviderOptions]]:
-    """The saved endpoint with its key decrypted, and the provider options it offers.
+async def _live_providers(stored: endpoints.StoredEndpoint | None, adapters: list[str] | None = None,
+                          ) -> tuple[OpenAIEndpoint | None, dict[str, ProviderOptions]]:
+    """The saved endpoint with its key decrypted, and the provider options it offers,
+    discovered live (of `adapters` only, when given).
 
     A saved key that can no longer be decrypted does not fail the whole response: the
     openai provider then reports it as its error, so the administrator can still load
@@ -78,11 +79,33 @@ async def _stored_providers(stored: endpoints.StoredEndpoint | None,
         endpoint = endpoints.resolve(stored)
     except EndpointError as exc:
         assert stored is not None
-        providers = await get_provider_options(endpoint=None)
+        providers = await get_provider_options(adapters, endpoint=None)
         providers['openai'] = ProviderOptions(label=stored.display_name or endpoints.DEFAULT_LABEL,
                                               error=exc.detail)
         return None, providers
-    return endpoint, await get_provider_options(endpoint=endpoint)
+    return endpoint, await get_provider_options(adapters, endpoint=endpoint)
+
+
+async def _stored_providers(stored: endpoints.StoredEndpoint | None) -> dict[str, ProviderOptions]:
+    """The provider lists from the database, without any discovery. A saved key that can
+    no longer be decrypted is reported as the openai provider's error."""
+    providers = await provider_lists.get_options(stored)
+    try:
+        endpoints.resolve(stored)
+    except EndpointError as exc:
+        if 'openai' in providers:
+            providers['openai'] = providers['openai'].model_copy(update={'error': exc.detail})
+    return providers
+
+
+async def _store_discovered(providers: dict[str, ProviderOptions],
+                            endpoint: OpenAIEndpoint | None) -> None:
+    """Keep the successful results of a live discovery in the database, and the errors of
+    the failed ones beside the lists already stored."""
+    discovered = {adapter: options for adapter, options in providers.items()
+                  # Without a readable endpoint, the openai entry is not a discovery result.
+                  if adapter != 'openai' or endpoint is not None}
+    await provider_lists.save_discovered(discovered)
 
 
 @router.get('')
@@ -92,7 +115,7 @@ async def read_settings(user: dict = Depends(require_user)):
         stored = await endpoints.get_stored_endpoint()
         settings = await storage.get_settings()
         agent = await storage.get_agent_settings()
-        _, providers = await _stored_providers(stored)
+        providers = await _stored_providers(stored)
         registry = await build_cache.get_stored() if admin else None
         return _view(settings, agent, providers, stored, admin, registry)
     except Exception as exc:
@@ -130,17 +153,23 @@ async def remove_build_cache(user: dict = Depends(require_user)):
 
 
 @router.get('/providers')
-async def read_providers():
+async def read_providers(if_stale: bool = False):
+    """Discover the provider model lists, store the successful results and return the
+    stored lists. By default every list is discovered at once; with `if_stale`, only those
+    with no stored list or one older than the maximum age (the Settings tab's refresh
+    after it opened)."""
     try:
-        try:
-            endpoint = await endpoints.get_openai_endpoint()
-        except EndpointError:
-            # The saved key cannot be decrypted: reported on the openai entry instead.
-            _, providers = await _stored_providers(await endpoints.get_stored_endpoint())
-            return providers
+        stored = await endpoints.get_stored_endpoint()
+        adapters = None
+        if if_stale:
+            adapters = await provider_lists.stale_adapters(stored)
+            if not adapters:
+                return await _stored_providers(stored)
+        endpoint, providers = await _live_providers(stored, adapters)
+        await _store_discovered(providers, endpoint)
+        return await _stored_providers(stored)
     except Exception as exc:
         raise _error(exc) from exc
-    return await get_provider_options(endpoint=endpoint)
 
 
 async def _endpoint_change(section: OpenAIEndpointInput | None,
@@ -207,7 +236,8 @@ async def update_settings(body: Any = Body(...), user: dict = Depends(require_us
             providers = await get_provider_options(endpoint=endpoint)
         else:
             encrypted = None
-            endpoint, providers = await _stored_providers(stored)
+            # Saving checks the selection against a live discovery, not the stored lists.
+            endpoint, providers = await _live_providers(stored)
         for workflow, item in settings.workflows.items():
             if item == saved.get(workflow):
                 # Kept as saved: such as the defaults, the saved choices sent along with the
@@ -233,6 +263,7 @@ async def update_settings(body: Any = Body(...), user: dict = Depends(require_us
                     f'{WORKFLOW_LABELS[workflow]}: compaction must start within the '
                     f'model\'s context window of {model.context_window} tokens.'))
         agent = update.agent or await storage.get_agent_settings()
+        previous = stored
         if changes_endpoint:
             await storage.save_settings(settings, endpoint, encrypted, update.agent)
             stored = await endpoints.get_stored_endpoint()
@@ -242,6 +273,13 @@ async def update_settings(body: Any = Body(...), user: dict = Depends(require_us
                 logger.info('Saved the OpenAI endpoint')
         else:
             await storage.save_settings(settings, agent=update.agent)
+        if changes_endpoint and (update.openai_endpoint is None or previous is None
+                                 or previous.base_url != update.openai_endpoint.base_url):
+            # The stored openai list described the endpoint that was removed or replaced.
+            await provider_lists.discard('openai')
+        # What the live check found is as good as a refresh.
+        await _store_discovered(providers, endpoint)
+        providers = await _stored_providers(stored)
         registry = await build_cache.get_stored() if admin else None
         return _view(settings, agent, providers, stored, admin, registry)
     except _Conflict as exc:
