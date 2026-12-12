@@ -302,7 +302,9 @@ there because what it requires already holds before the change: the code already
 that part of its criterion, or the result it expects is the one the seam's added symbol
 gives before the change, such as an empty list from a stub. Such a test cannot fail there
 whatever it asserts: remove it instead of rewriting it, unless the brief says that this
-very behaviour is what is wrong; the tests that fail there keep proving the criterion.
+very behaviour is what is wrong, or it is the last test naming its criterion in a
+`requirement:` line: leave that one as it is, as the outer worker rejects a suite that no
+longer names a criterion it named.
 Make each test that did not run be collected and run. Never make a test fail
 unconditionally, nor assert what neither the brief nor a docstring supports: every test
 must pass once the change is made. The corrected tests run against the code without the
@@ -326,8 +328,9 @@ test with targeted edits so that it asserts exactly the behaviour they require, 
 service does not have yet. A test can also pass there because what it requires already
 holds: the service already meets that part of its criterion. Such a test cannot fail
 there whatever it asserts: remove it instead of rewriting it, unless the brief says that
-this very behaviour is what is wrong; the tests that fail there keep proving the
-criterion. Make each test that did not run be collected and run. Never make a test fail
+this very behaviour is what is wrong, or it is the last test naming its criterion in a
+`requirement:` line: leave that one as it is, as the outer worker rejects a suite that no
+longer names a criterion it named. Make each test that did not run be collected and run. Never make a test fail
 unconditionally, nor assert what the brief and the contract do not support: every test
 must pass once the problem is fixed. The corrected tests run against the service as the
 repository holds it again, where each one you added and kept must fail. The

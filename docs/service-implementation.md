@@ -1084,11 +1084,13 @@ flowchart LR
    already holds without the fix, because that code already meets that part of its
    criterion or the seam the change added already gives the expected result (such as a
    stub's empty list), cannot fail there whatever it asserts: the author removes it
-   instead. The worker resolves `broken_tests` back to test identities whichever way they
-   were split (`TestSuite.named_cases`), as a browser test's class name holds a `#` of its
-   own. A run that could not complete,
-   failing existing tests, skipped tests or tests the change did not add that did not run
-   are not corrected this way. Anything but `reproduced` after these rounds ends the
+   instead, unless it is the last test naming its criterion in a `requirement:` line:
+   the worker rejects a reproduce round whose suite no longer names a criterion the
+   corrected suite named (`tagged_criteria`). It resolves `broken_tests` back to test
+   identities whichever way they were split (`TestSuite.named_cases`), as a browser test's
+   class name holds a `#` of its own. A run that could not complete, failing existing
+   tests, skipped tests or tests the change did not add that did not run are not corrected
+   this way. Anything but `reproduced` after these rounds ends the
    delivery with `baseline_error`, verification `skipped` and nothing pushed.
 
    A change with component tests runs both suites. Its contract tests are its author's

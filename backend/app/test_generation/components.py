@@ -41,6 +41,7 @@ from app.languages.composite import BROWSER_SUFFIX, CompositeSuite, SuiteMember,
 from app.llm.questions import USER_ANSWERS_KEY
 from app.requirements.document import without_repeated_tables
 from app.review.activities import record_baseline
+from app.review.checks import tagged_criteria
 from app.routing.browser import OPERATIONS_FILE, PAGES_FILE, VIEWPORTS_FILE
 from app.routing.models import read_page, read_seam
 from app.routing.parts import (
@@ -533,18 +534,20 @@ def check_viewports(suite: ComponentSuite, parts: list[ComponentPart], session_d
 
 
 def _validate(suite: ComponentSuite, parts: list[ComponentPart], session_dir: Path,
-              frozen: dict[str, str], must_add: bool, clean: Path) -> None:
-    validate_output(suite, frozen, must_add, clean)
+              frozen: dict[str, str], must_add: bool, tagged: frozenset[str],
+              clean: Path) -> None:
+    validate_output(suite, frozen, must_add, clean, tagged)
     check_viewports(suite, parts, session_dir, clean, frozen)
 
 
 def stage(language: Language, parts: list[ComponentPart], suite: ComponentSuite,
           session_dir: Path, frozen: dict[str, str], requirement_ids: list[str] | None,
-          repository: Path | None = None) -> StageSpec:
+          repository: Path | None = None, tagged: frozenset[str] = frozenset()) -> StageSpec:
     """`frozen` holds the tests, by identity, whose source the author must leave as it is,
     and `requirement_ids` the criteria it may name as unobservable instead; None for a
     repair, which may not. Only the first run must add a test. `repository` is the code
-    the runner is built with, by default as the delivery started from it."""
+    the runner is built with, by default as the delivery started from it. `tagged` are
+    the criteria a reproduce repair has to keep a test of."""
     return StageSpec(
         role='test_generation', artifact_subdir=ARTIFACT_DIR, workspace_name='tests',
         output_subdir='suite', heartbeat='Generating/collecting component tests',
@@ -554,7 +557,7 @@ def stage(language: Language, parts: list[ComponentPart], suite: ComponentSuite,
         prepare_inputs=partial(prepare_inputs, language, parts, suite),
         sanitize_output=partial(copy_test_suite, suite),
         validate_output=partial(_validate, suite, parts, session_dir, frozen,
-                                requirement_ids is not None),
+                                requirement_ids is not None, tagged),
         declined_result=(partial(read_unobservable, requirement_ids)
                          if requirement_ids is not None else None),
         build_output=partial(build_runner, language, session_dir, repository=repository),
@@ -634,8 +637,12 @@ async def generate_component_tests(session_id: str, context: dict[str, Any]) -> 
     if prepared and not await run_sync(prepared.is_dir):
         raise ApplicationError('The code with the seam the change added is unavailable',
                                non_retryable=True)
+    # A reproduce repair may remove a test that cannot fail without the change, but no
+    # criterion's last test.
+    tagged = frozenset(await run_sync(tagged_criteria, session_dir / ARTIFACT_DIR / 'suite')
+                       if repair and repair.get('reproduce') else ())
     result = await run_stage(stage(language, parts, suite, session_dir, frozen,
-                                   None if repair else list(routes), prepared),
+                                   None if repair else list(routes), prepared, tagged),
                              session_id, context, GENERATED_CODE_DIR)
     if 'questions' in result or 'unobservable' in result or 'provider_limit' in result:
         return result

@@ -500,7 +500,8 @@ REPRODUCE_INSTRUCTIONS = (
     'test of `passing_tests` whose expectation already holds there, as when that code '
     'already meets that part of the criterion or the seam the change added already gives '
     'the expected result, cannot fail there whatever it asserts: remove it instead, unless '
-    'the brief says that this very behaviour is what is wrong.')
+    'the brief says that this very behaviour is what is wrong or it is the last test of its '
+    'criterion, which stays.')
 
 
 # What the author is told in addition when the tests were corrected for code review findings

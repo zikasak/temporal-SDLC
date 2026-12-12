@@ -59,6 +59,21 @@ def requirement_tags(diffs: dict[str, str]) -> dict[str, list[tuple[str, int]]]:
     return tags
 
 
+def tagged_criteria(project: Path) -> set[str]:
+    """The criteria the files of a test suite project name in `requirement:` lines."""
+    tags: set[str] = set()
+    for path in project.rglob('*'):
+        if 'node_modules' in path.parts or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError):
+            continue
+        for match in TAG.finditer(text):
+            tags.update(canonical_id(item) or item for item in TAG_ID.findall(match.group(1)))
+    return tags
+
+
 def _suite_tags(diffs: dict[str, str], prefix: str) -> dict[str, list[tuple[str, int]]]:
     return requirement_tags({path: diff for path, diff in diffs.items()
                              if path.startswith(prefix)})
