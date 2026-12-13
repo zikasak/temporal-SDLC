@@ -29,6 +29,13 @@ class LLMRequestRecord(TypedDict):
     session_id: str
     generated_documents: list[dict[str, object]]
     repository: RepositorySelection | None
+    # chat, or requirements_preparation for a preparation of a requirements interview.
+    request_type: str
+    # The prepared task description, kind and requirements of a completed preparation.
+    prepared: dict[str, object] | None
+    # Whether the request's chat branch can start a requirements interview, and the
+    # session it started.
+    requirements_start: dict[str, object]
 
 
 class ForkOrigin(TypedDict):

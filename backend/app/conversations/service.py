@@ -4,9 +4,15 @@ import json
 import logging
 import uuid
 from datetime import datetime, timedelta
+from typing import Any
 
-from temporalio.client import Client, WorkflowExecutionDescription, WorkflowExecutionStatus
+from temporalio.client import (
+    Client, WorkflowExecutionDescription, WorkflowExecutionStatus, WorkflowFailureError,
+)
+from temporalio.exceptions import ApplicationError
 
+from app.chat_requirements import storage as chat_storage
+from app.chat_requirements.branches import requirements_start as branch_requirements_start
 from app.config import TASK_QUEUE
 from app.conversations.errors import (
     ConversationNotReady,
@@ -33,6 +39,10 @@ from app.temporal.sessions import InvalidForkPoint, fork_messages
 logger = logging.getLogger(__name__)
 
 MAX_CONVERSATION_BYTES = 64 * 1024
+# The IDs of a requirements preparation request, whose failures with this error type carry
+# a message meant for the user.
+PREPARATION_PREFIX = "llm-preparation-"
+PREPARATION_ERROR_TYPE = "RequirementsPreparationError"
 
 
 async def start_llm_request(
@@ -174,6 +184,13 @@ async def _start(
               "session_id": session_id, "repository": repository},
     )
     await register(handle.id)
+    try:
+        # The latest request of the chat session, which a requirements interview is
+        # prepared after.
+        await chat_storage.set_head(session_id, handle.id)
+    except Exception:  # noqa: BLE001 - the request is started; only the head is not known
+        logger.warning("Could not record the latest request of session %s", session_id,
+                       exc_info=True)
     logger.info("Started LLM request %s (session %s, parent %s, attachment %s)",
                 request_id, session_id, parent_request_id,
                 attachment["document_id"] if attachment else None)
@@ -196,6 +213,22 @@ async def _session_id_for_request(
         current_description = await client.get_workflow_handle(current_id).describe()
 
 
+async def _preparation_error(handle: Any) -> str:
+    """Why a requirements preparation failed: the message of its failure when that is one
+    meant for the user, else a generic one."""
+    try:
+        await handle.result()
+    except WorkflowFailureError as exc:
+        cause: BaseException | None = exc
+        while cause is not None:
+            if isinstance(cause, ApplicationError) and cause.type == PREPARATION_ERROR_TYPE:
+                return cause.message
+            cause = cause.__cause__
+    except Exception:  # noqa: BLE001 - the generic message below
+        pass
+    return "The requirements could not be prepared."
+
+
 async def get_llm_request(request_id: str) -> LLMRequestRecord:
     client = await connect_temporal()
     handle = client.get_workflow_handle(request_id)
@@ -208,9 +241,29 @@ async def get_llm_request(request_id: str) -> LLMRequestRecord:
     session_id = await _session_id_for_request(client, request_id, description)
     generated_documents = await list_generated_documents(session_id)
     repository = await description.memo_value("repository", None)
+    preparation = request_id.startswith(PREPARATION_PREFIX)
+    request_type = "requirements_preparation" if preparation else "chat"
+    try:
+        requirements_start = await branch_requirements_start(session_id, repository)
+    except Exception:  # noqa: BLE001 - the chat is shown without what it could start
+        logger.warning("Could not read the requirements start of session %s", session_id,
+                       exc_info=True)
+        requirements_start = {
+            "available": False, "forks": [], "session": None,
+            "unavailable_reason": None if repository else "no_repository"}
 
     if status == WorkflowExecutionStatus.COMPLETED:
-        result: str = await handle.result()
+        result: Any = await handle.result()
+        if preparation:
+            # The conversation as it was prepared from; the preparation adds no message.
+            return {
+                "request_id": request_id, "status": "completed", "result": None,
+                "error": None, "messages": messages,
+                "parent_request_id": parent_request_id, "session_id": session_id,
+                "generated_documents": generated_documents, "repository": repository,
+                "request_type": request_type, "prepared": result,
+                "requirements_start": requirements_start,
+            }
         return {
             "request_id": request_id,
             "status": "completed",
@@ -223,6 +276,9 @@ async def get_llm_request(request_id: str) -> LLMRequestRecord:
             "session_id": session_id,
             "generated_documents": generated_documents,
             "repository": repository,
+            "request_type": request_type,
+            "prepared": None,
+            "requirements_start": requirements_start,
         }
 
     errors = {
@@ -232,7 +288,9 @@ async def get_llm_request(request_id: str) -> LLMRequestRecord:
         WorkflowExecutionStatus.TIMED_OUT: "The LLM request timed out.",
     }
     error = errors.get(status) if status else None
-    if status == WorkflowExecutionStatus.FAILED and messages:
+    if preparation and status == WorkflowExecutionStatus.FAILED:
+        error = await _preparation_error(handle)
+    elif status == WorkflowExecutionStatus.FAILED and messages:
         attachment = messages[-1].get("attachment")
         if attachment:
             try:
@@ -251,4 +309,7 @@ async def get_llm_request(request_id: str) -> LLMRequestRecord:
         "session_id": session_id,
         "generated_documents": generated_documents,
         "repository": repository,
+        "request_type": request_type,
+        "prepared": None,
+        "requirements_start": requirements_start,
     }

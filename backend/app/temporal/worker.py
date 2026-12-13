@@ -13,6 +13,8 @@ from app.temporal.lifecycle import run_worker
 with workflow.unsafe.imports_passed_through():
     from app.architecture.activities import architecture_turn, write_architecture_document
     from app.architecture.workflows import ArchitectureWorkflow
+    from app.chat_requirements.activities import prepare_requirements
+    from app.chat_requirements.workflows import RequirementsPreparationWorkflow
     from app.delivery.ci_activities import (
         ci_failure_report, comment_pull_request, commit_checks, pull_request_checks,
     )
@@ -79,7 +81,7 @@ async def main():
         workflows=[
             LLMRequestWorkflow, TaskWorkflow, RequirementsWorkflow, ArchitectureWorkflow,
             ApiDesignWorkflow, DeliveryWorkflow, OnboardingWorkflow,
-            RequirementsReviewWorkflow,
+            RequirementsReviewWorkflow, RequirementsPreparationWorkflow,
         ],
         activities=[
             parse_document, send_llm_message,
@@ -96,7 +98,7 @@ async def main():
             classify_mention, answer_mention, reply_to_mention,
             record_new_mention, save_mention, mention_body,
             pull_request_state, pull_request_conflicts, publish_base_merge, commit_checks, pull_request_checks, ci_failure_report, comment_pull_request,
-            name_task_flow, review_requirements,
+            name_task_flow, review_requirements, prepare_requirements,
         ],
     )
     logger.info("Worker started on task queue %s at %s", TASK_QUEUE, TEMPORAL_ADDRESS)

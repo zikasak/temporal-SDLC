@@ -46,6 +46,8 @@ WORKFLOW_TYPES = (
     "DeliveryWorkflow",
     "CodegenWorkflow",
 )
+# A preparation of a requirements interview from a chat branch: not a flow of its own.
+PREPARATION_TYPE = "RequirementsPreparationWorkflow"
 PAGE_SIZE = 50
 # The values of the origin filter and field: what started a task flow.
 ORIGINS = ("requirements", "onboarding")
@@ -101,7 +103,9 @@ def _query(workflow_type: str | None, repository: str | None, branch: str | None
            origin: str | None, parent: str | None = None,
            top_level: bool = False, linked: list[str] | None = None) -> str | None:
     # Records of acceptances of closed deliveries' findings are not flows.
-    clauses = [f"WorkflowType != '{ACCEPTANCE_RECORD_TYPE}'"]
+    # Nor are the preparations of requirements interviews from a chat branch.
+    clauses = [f"WorkflowType != '{ACCEPTANCE_RECORD_TYPE}'",
+               f"WorkflowType != '{PREPARATION_TYPE}'"]
     # A session's delivery is its child, except for a run started again on its own after
     # the session closed: it is listed under the session by its ID, never at the top. A
     # flow that carries on a closed delivery, such as a fix a pull request comment asked

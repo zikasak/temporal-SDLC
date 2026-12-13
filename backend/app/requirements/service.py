@@ -4,6 +4,7 @@ import dataclasses
 import logging
 from typing import Any
 
+from app.chat_requirements import branches as chat_branches
 from app.config import TASK_QUEUE
 from app.delivery import service as delivery_service
 from app.delivery.models import DeliveryProgress, RetryStage
@@ -119,6 +120,9 @@ async def fork(session_id: str, message_index: int) -> dict[str, str]:
     await requirements_store.fork_flow(source.task_flow_id, created.get("task_flow_id"),
                                        source.repository, requirements or [],
                                        source.retired)
+    # A fork of a session a chat branch started links to that chat as well.
+    await chat_branches.record_fork(session_id, created["session_id"],
+                                    created.get("task_flow_id"))
     logger.info("Forked requirements session %s after message %d as %s",
                 session_id, message_index, created["session_id"])
     return created
@@ -210,4 +214,6 @@ async def get_session(session_id: str) -> dict[str, Any]:
                 routing_status='waiting' if state.kind == 'bugfix' else 'not_applicable'))
     return {"session_id": session_id, **session,
             "lookup_requirements": await requirements_session_lookup(session_id, state),
-            "delivery": delivery}
+            "delivery": delivery,
+            # The chat branch the session (or the one it was forked from) was started from.
+            "source_chat": await chat_branches.source_chat(session_id)}
