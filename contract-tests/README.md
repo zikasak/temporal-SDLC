@@ -402,3 +402,28 @@ Contract readings:
   `skill_id` is not specified.
 - The order of 403 and input validation for non-administrators is not stated, so their
   requests are otherwise valid.
+
+## Requirements interview started from a chat (FR-311 to FR-320, TR-25)
+
+`tests/test_chat_requirements_start.py` covers `POST /llm/requests/{id}/requirements-preparations`,
+`POST /llm/requests/{id}/requirements-sessions` and the `llm-preparation-` IDs of
+`GET /llm/requests/{id}` and `POST /llm/requests/{id}/retry`. A chat branch needs Temporal and
+an LLM to hold messages, and a chat's repository needs GitHub, so none can be created against
+the self-contained service image. Checked: sign-in (401), 404 for unknown requests and
+preparations, and the confirmed preview's body (`task`, `kind`, `requirements`): required
+fields, the five kinds, the three categories and priorities, a blank task or title (422),
+task over 10000, title over 300, description over 10000 and more than 200 requirements
+(rejected), and that the stated maxima (10000-character task, 300-character title, 200
+requirements, none at all) pass validation (the unknown request is then the only refusal, 404).
+
+Not tested, as they need a real chat branch: the prepared content (`prepared`), the polling and
+failure of a preparation, the 409 rules (no repository, a branch that already holds a live
+requirements session, a running or not-latest request, a repository or branch that no longer
+exists), numbering of the created requirements, the links `source_chat` and
+`requirements_start`, releasing the claim of a cancelled task flow, and the web client.
+
+Contract readings: as elsewhere in this suite, an invalid body is assumed to be rejected (422,
+or 413 for oversize text) before the request ID is looked up; the contract does not state the
+order. The provider list requirements (FR-304 to FR-310) are web client behaviour or need a
+live provider, so the existing `GET`/`PUT /settings` tests, which accept the documented 503,
+remain the only coverage.
