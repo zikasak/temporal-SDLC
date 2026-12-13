@@ -2044,7 +2044,10 @@ paths:
     get:
       operationId: getLlmRequestsByRequestId
       summary: Get a chat request
-      description: The request's status and conversation.
+      description: The request's status and conversation. Also reads a requirements
+        preparation request (llm-preparation- ID), whose prepared content is in prepared
+        once completed. requirements_start tells whether the branch can start a requirements
+        interview and links to the session it started and its forks.
       tags:
       - chat
       parameters:
@@ -2053,7 +2056,7 @@ paths:
         required: true
         schema:
           type: string
-        description: llm-request- followed by 32 hex digits.
+        description: llm-request- or llm-preparation- followed by 32 hex digits.
       responses:
         '200':
           description: OK
@@ -2067,14 +2070,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '503':
-          description: Service Unavailable
+        '404':
+          description: Not Found
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '404':
-          description: Not Found
+        '503':
+          description: Service Unavailable
           content:
             application/json:
               schema:
@@ -2082,6 +2085,11 @@ paths:
       x-requirements:
       - FR-16
       - FR-298
+      - FR-312
+      - FR-314
+      - FR-317
+      - FR-318
+      - FR-320
   /llm/requests/{request_id}/documents/{document_id}:
     get:
       operationId: getLlmRequestsByRequestIdDocumentsByDocumentId
@@ -2185,11 +2193,25 @@ paths:
                 $ref: '#/components/schemas/Error'
       x-requirements:
       - FR-16
-  /llm/requests/{request_id}/retry:
+  /llm/requests/{request_id}/requirements-preparations:
     post:
-      operationId: postLlmRequestsByRequestIdRetry
-      summary: Retry a chat request
-      description: Answers the failed request again.
+      operationId: postLlmRequestsByRequestIdRequirementsPreparations
+      summary: Prepare a requirements interview from a chat branch
+      description: 'request_id must be the latest ordinary request of the chat branch
+        currently shown; its chat session ID identifies the branch. 409 when it is
+        not (such as after another message was sent in the branch), so the client
+        retries with the branch''s latest request. Starts a preparation request (request_type
+        requirements_preparation, ID llm-preparation- followed by 32 hex digits) after
+        that request: an LLM with the requirements interviewer''s model settings reads
+        the branch''s messages up to its latest one and the text of the documents
+        attached in that branch (not other branches), summarising them in chunks first
+        when they do not fit the model''s context, and prepares a task description,
+        a proposed kind of task and requirements. Poll GET /llm/requests/{request_id}
+        with the returned ID for prepared; a failed one is retried with POST /llm/requests/{request_id}/retry.
+        Nothing is stored for the preview, so cancelling needs no call. 409 also when
+        the chat has no repository, when the branch already holds a live requirements
+        session (one whose task flow was not cancelled), or while the branch''s latest
+        request is still running. Preparation requests are not listed by GET /workflows.'
       tags:
       - chat
       parameters:
@@ -2198,7 +2220,7 @@ paths:
         required: true
         schema:
           type: string
-        description: llm-request- followed by 32 hex digits.
+        description: llm-request- followed by 32 hex digits; the branch's latest request.
       responses:
         '202':
           description: Accepted
@@ -2208,12 +2230,6 @@ paths:
                 $ref: '#/components/schemas/LLMRequestStarted'
         '401':
           description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Service Unavailable
           content:
             application/json:
               schema:
@@ -2230,8 +2246,320 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-requirements:
+      - FR-311
+      - FR-312
+      - FR-314
+      - FR-318
+      - FR-319
+      - FR-320
+      - TR-25
+  /llm/requests/{request_id}/requirements-sessions:
+    post:
+      operationId: postLlmRequestsByRequestIdRequirementsSessions
+      summary: Start a requirements session from a chat branch
+      description: Confirms the (edited) preview. request_id is any request of the
+        chat branch, such as its preparation request; its chat session ID identifies
+        the branch. Checks that the chat's repository and branch still exist, claims
+        the branch (one live claim per chat branch), then starts a new top-level task
+        flow (TaskWorkflow with origin requirements, returned as task_flow_id) in
+        the chat's repository and branch with the given task, the chosen kind recorded
+        as if confirmed in the interview, and the requirements recorded as created
+        requirements numbered by category after the branch's highest existing ID.
+        The session links back to the chat (source_chat) and the chat branch to the
+        session (requirements_start). A failed start releases the claim. 409 when
+        the chat has no repository, the branch already holds a live requirements session,
+        or the repository or branch no longer exists; 422 for an invalid body.
+      tags:
+      - chat
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: llm-request- or llm-preparation- followed by 32 hex digits.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequirementsSessionCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionCreated'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request Entity Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-requirements:
+      - FR-313
+      - FR-314
+      - FR-315
+      - FR-316
+      - FR-317
+      - FR-318
+  /llm/requests/{request_id}/retry:
+    post:
+      operationId: postLlmRequestsByRequestIdRetry
+      summary: Retry a chat request
+      description: Answers the failed request again. For a failed requirements preparation
+        request (llm-preparation- ID), runs the preparation again and returns the
+        new preparation request's ID.
+      tags:
+      - chat
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: llm-request- or llm-preparation- followed by 32 hex digits.
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMRequestStarted'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
       x-requirements:
       - FR-16
+      - FR-320
+  /mentions/{session_id}:
+    get:
+      operationId: getMentionsBySessionId
+      summary: List what a session can mention
+      description: 'What the session''s user can mention: the files its repository
+        checkout tracks and the skills its model gets. 409 while the session has no
+        repository checkout on the server.'
+      tags:
+      - mentions
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: A requirements-session-, onboarding-session-, architecture-session-
+          or api-design-session- ID, or a chat's session ID (llm-request-), each followed
+          by 32 hex digits.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MentionIndex'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-requirements:
+      - FR-298
+      - FR-302
+      - TR-20
+  /mentions/{session_id}/file:
+    get:
+      operationId: getMentionsBySessionIdFile
+      summary: Read a mentioned file
+      description: A file the session's mention index lists, as its checkout holds
+        it; 404 for any other path.
+      tags:
+      - mentions
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: A requirements-session-, onboarding-session-, architecture-session-
+          or api-design-session- ID, or a chat's session ID (llm-request-), each followed
+          by 32 hex digits.
+      - name: path
+        in: query
+        required: true
+        schema:
+          type: string
+        description: The path relative to the repository root, as the index lists
+          it; 1 to 4096 characters.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MentionedFile'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-requirements:
+      - FR-300
+      - FR-303
+      - NFR-18
+  /mentions/{session_id}/skills/{name}:
+    get:
+      operationId: getMentionsBySessionIdSkillsByName
+      summary: Read a mentioned skill
+      description: 'A skill the session''s model gets: its SKILL.md and its files.
+        A chat without a repository reads its global skills.'
+      tags:
+      - mentions
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: A requirements-session-, onboarding-session-, architecture-session-
+          or api-design-session- ID, or a chat's session ID (llm-request-), each followed
+          by 32 hex digits.
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The skill name, as the index lists it.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MentionedSkill'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-requirements:
+      - FR-300
+      - FR-303
   /onboarding/sessions:
     post:
       operationId: postOnboardingSessions
@@ -3241,7 +3569,8 @@ paths:
         (null while none is) and delivery progress, with lookup_requirements for explaining
         requirement IDs, resolved from the requirements stored for the session's task
         flow, each with its component. The delivery progress's ci reports the CI of
-        the pull request's current head commit.
+        the pull request's current head commit. source_chat links to the chat branch
+        the session, or the session it was forked from, was started from.
       tags:
       - requirements
       parameters:
@@ -3302,6 +3631,7 @@ paths:
       - FR-254
       - FR-255
       - FR-265
+      - FR-317
   /requirements/sessions/{session_id}/answers:
     post:
       operationId: postRequirementsSessionsBySessionIdAnswers
@@ -4653,175 +4983,6 @@ paths:
       - FR-232
       - FR-233
       - FR-235
-  /mentions/{session_id}:
-    get:
-      operationId: getMentionsBySessionId
-      summary: List what a session can mention
-      description: 'What the session''s user can mention: the files its repository
-        checkout tracks and the skills its model gets. 409 while the session has no
-        repository checkout on the server.'
-      tags:
-      - mentions
-      parameters:
-      - name: session_id
-        in: path
-        required: true
-        schema:
-          type: string
-        description: A requirements-session-, onboarding-session-, architecture-session-
-          or api-design-session- ID, or a chat's session ID (llm-request-), each followed
-          by 32 hex digits.
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MentionIndex'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: Conflict
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Service Unavailable
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      x-requirements:
-      - FR-298
-      - FR-302
-      - TR-20
-  /mentions/{session_id}/file:
-    get:
-      operationId: getMentionsBySessionIdFile
-      summary: Read a mentioned file
-      description: A file the session's mention index lists, as its checkout holds
-        it; 404 for any other path.
-      tags:
-      - mentions
-      parameters:
-      - name: session_id
-        in: path
-        required: true
-        schema:
-          type: string
-        description: A requirements-session-, onboarding-session-, architecture-session-
-          or api-design-session- ID, or a chat's session ID (llm-request-), each followed
-          by 32 hex digits.
-      - name: path
-        in: query
-        required: true
-        schema:
-          type: string
-        description: The path relative to the repository root, as the index lists
-          it; 1 to 4096 characters.
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MentionedFile'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: Conflict
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '422':
-          description: Unprocessable Entity
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Service Unavailable
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      x-requirements:
-      - FR-300
-      - FR-303
-      - NFR-18
-  /mentions/{session_id}/skills/{name}:
-    get:
-      operationId: getMentionsBySessionIdSkillsByName
-      summary: Read a mentioned skill
-      description: 'A skill the session''s model gets: its SKILL.md and its files.
-        A chat without a repository reads its global skills.'
-      tags:
-      - mentions
-      parameters:
-      - name: session_id
-        in: path
-        required: true
-        schema:
-          type: string
-        description: A requirements-session-, onboarding-session-, architecture-session-
-          or api-design-session- ID, or a chat's session ID (llm-request-), each followed
-          by 32 hex digits.
-      - name: name
-        in: path
-        required: true
-        schema:
-          type: string
-        description: The skill name, as the index lists it.
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MentionedSkill'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Service Unavailable
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      x-requirements:
-      - FR-300
-      - FR-303
 security:
 - bearer: []
 components:
@@ -5305,7 +5466,8 @@ components:
             of times until the session is finalized; finalizing without it answers
             409. A fork starts with the kind recorded at the fork point. A session
             started before the kind moved into the interview returns the kind chosen
-            in its intake as its recorded kind.
+            in its intake as its recorded kind. A session started from a chat starts
+            with the kind confirmed in the preview.
         messages:
           type: array
           items:
@@ -5379,6 +5541,11 @@ components:
             on that pull request, fix_flow_ids (the new task flows started by fix
             rounds after the flow closed) and ci (CiChecks: the CI of the pull request''s
             current head commit, with pushed_outside), as in ApiDesignSession.'
+        source_chat:
+          $ref: '#/components/schemas/SourceChat'
+          description: The chat branch this session was started from, or that the
+            session it was forked from (directly or through earlier forks) was started
+            from; null for any other session.
       required:
       - session_id
       - status
@@ -5675,12 +5842,33 @@ components:
             type: object
         repository:
           $ref: '#/components/schemas/RepositorySelection'
+        request_type:
+          type: string
+          enum:
+          - chat
+          - requirements_preparation
+          description: chat for an ordinary chat request; requirements_preparation
+            for a preparation of a requirements interview from the branch, which adds
+            no message to the conversation and is never sent to the model by later
+            chat messages.
+        prepared:
+          $ref: '#/components/schemas/PreparedRequirements'
+          description: For a completed requirements_preparation request, the prepared
+            task description, proposed kind and requirements for the preview; null
+            otherwise. When the preparation failed, status is failed with error, and
+            POST /llm/requests/{request_id}/retry runs it again.
+        requirements_start:
+          $ref: '#/components/schemas/ChatRequirementsStart'
+          description: Whether this request's chat branch can start a requirements
+            interview, and the session it started with its forks.
       required:
       - request_id
       - status
       - messages
       - session_id
       - generated_documents
+      - request_type
+      - requirements_start
     WorkflowExecution:
       type: object
       description: A workflow execution.
@@ -7061,6 +7249,151 @@ components:
       - source
       - content
       - files
+    PreparedRequirement:
+      type: object
+      description: A requirement prepared from a chat, as shown and edited in the
+        preview; it has no ID until the session is started, when it is numbered after
+        the branch's highest existing ID of its category.
+      properties:
+        title:
+          type: string
+          description: 1 to 300 characters after trimming.
+        description:
+          type: string
+          description: 1 to 10000 characters after trimming.
+        category:
+          type: string
+          enum:
+          - functional
+          - non_functional
+          - technical
+          description: Numbered as FR, NFR or TR when the session starts.
+        priority:
+          type: string
+          enum:
+          - must
+          - should
+          - could
+      required:
+      - title
+      - description
+      - category
+      - priority
+    PreparedRequirements:
+      type: object
+      description: 'What the LLM prepared from the chat branch for a requirements
+        interview: the task description, the proposed kind of task and the requirements.'
+      properties:
+        task:
+          type: string
+          description: The prepared task description (what needs to be done).
+        kind:
+          type: string
+          enum:
+          - new_service
+          - api_change
+          - bugfix
+          - maintenance
+          - docs
+          description: The proposed kind of task, one of the values of RequirementsSession.kind.
+        requirements:
+          type: array
+          items:
+            $ref: '#/components/schemas/PreparedRequirement'
+      required:
+      - task
+      - kind
+      - requirements
+    ChatRequirementsSessionCreate:
+      type: object
+      description: The confirmed (edited) preview that starts a requirements session
+        from a chat branch.
+      properties:
+        task:
+          type: string
+          description: What needs to be done; 1 to 10000 characters after trimming.
+        kind:
+          type: string
+          enum:
+          - new_service
+          - api_change
+          - bugfix
+          - maintenance
+          - docs
+          description: The kind chosen in the preview, one of the values of RequirementsSession.kind;
+            recorded at start as if confirmed in the interview and still changeable
+            until finalize.
+        requirements:
+          type: array
+          items:
+            $ref: '#/components/schemas/PreparedRequirement'
+          description: The edited requirements, recorded as created requirements of
+            the new task flow; 0 to 200 entries (422 above).
+      required:
+      - task
+      - kind
+      - requirements
+    ChatRequirementsLink:
+      type: object
+      description: A requirements session started from a chat branch, or a fork of
+        one.
+      properties:
+        session_id:
+          type: string
+          description: requirements-session- followed by 32 hex digits.
+        task_flow_id:
+          type: string
+      required:
+      - session_id
+      - task_flow_id
+    ChatRequirementsStart:
+      type: object
+      description: Whether the chat branch can start a requirements interview, and
+        the session it started with that session's forks.
+      properties:
+        available:
+          type: boolean
+          description: True when the branch has a repository and holds no live claim
+            (no session it started, or only one whose task flow was cancelled).
+        unavailable_reason:
+          type: string
+          enum:
+          - no_repository
+          - session_started
+          description: Why available is false; null when it is true.
+        session:
+          $ref: '#/components/schemas/ChatRequirementsLink'
+          description: The requirements session this branch started; null when none
+            (or when its task flow was cancelled, releasing the branch).
+        forks:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatRequirementsLink'
+          description: Every fork of that session, and forks of forks, oldest first;
+            empty when none.
+      required:
+      - available
+      - forks
+    SourceChat:
+      type: object
+      description: The chat branch a requirements session (or the session it was forked
+        from) was started from.
+      properties:
+        chat_session_id:
+          type: string
+          description: The chat branch's session ID (llm-request- followed by 32 hex
+            digits).
+        request_id:
+          type: string
+          description: The latest ordinary request of that branch, to open the chat
+            at.
+        via_fork:
+          type: boolean
+          description: True when this session is a fork of the session the chat started.
+      required:
+      - chat_session_id
+      - request_id
+      - via_fork
     Error:
       type: object
       properties:

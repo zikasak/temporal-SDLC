@@ -328,6 +328,94 @@ def requirements_store(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def chat_requirements_storage(monkeypatch):
+    """What links chat branches to the requirements sessions they started, in memory
+    instead of PostgreSQL: no chat has started a session to begin with, a fork is
+    recorded only for a session started from a chat or forked from one, and what is
+    recorded is what a later read returns. A test of the links replaces these functions
+    with stand-ins of its own."""
+    import uuid
+    from datetime import datetime, timezone
+
+    from app.chat_requirements import storage
+
+    state = {"heads": {}, "claims": {}, "sessions": {}}
+
+    async def ensure_schema():
+        pass
+
+    async def set_head(chat_session_id, request_id):
+        state["heads"][chat_session_id] = request_id
+
+    async def head(chat_session_id):
+        return state["heads"].get(chat_session_id)
+
+    async def claim(chat_session_id, request_id):
+        if any(row["chat_session_id"] == chat_session_id and not row["released"]
+               for row in state["claims"].values()):
+            return None
+        token = uuid.uuid4().hex
+        state["claims"][token] = {
+            "claim_id": token, "chat_session_id": chat_session_id, "request_id": request_id,
+            "session_id": None, "task_flow_id": None, "released": False,
+            "created_at": datetime.now(timezone.utc)}
+        return token
+
+    async def complete(token, session_id, task_flow_id):
+        row = state["claims"].get(token)
+        if row is None:
+            return
+        row.update(session_id=session_id, task_flow_id=task_flow_id)
+        state["sessions"][session_id] = {
+            "session_id": session_id, "task_flow_id": task_flow_id, "claim_id": token,
+            "parent_session_id": None, "created_at": row["created_at"]}
+
+    async def delete(session_id):
+        for token, row in list(state["claims"].items()):
+            if row["session_id"] == session_id:
+                del state["claims"][token]
+        state["sessions"].pop(session_id, None)
+
+    async def release(session_id):
+        for row in state["claims"].values():
+            if row["session_id"] == session_id:
+                row["released"] = True
+
+    async def origin(chat_session_id):
+        for row in state["claims"].values():
+            if row["chat_session_id"] == chat_session_id and not row["released"]:
+                return dict(row)
+        return None
+
+    async def add_fork(session_id, task_flow_id, parent_session_id):
+        parent = state["sessions"].get(parent_session_id)
+        if parent is None:
+            return False
+        state["sessions"][session_id] = {
+            "session_id": session_id, "task_flow_id": task_flow_id,
+            "claim_id": parent["claim_id"], "parent_session_id": parent_session_id,
+            "created_at": datetime.now(timezone.utc)}
+        return True
+
+    async def forks(claim_id):
+        return [dict(row) for row in state["sessions"].values()
+                if row["claim_id"] == claim_id and row["parent_session_id"] is not None]
+
+    async def of_session(session_id):
+        row = state["sessions"].get(session_id)
+        if row is None:
+            return None
+        claim_row = state["claims"].get(row["claim_id"], {})
+        return {**row, "chat_session_id": claim_row.get("chat_session_id"),
+                "request_id": claim_row.get("request_id")}
+
+    for function in (ensure_schema, set_head, head, claim, complete, delete, release, origin,
+                     add_fork, forks, of_session):
+        monkeypatch.setattr(storage, function.__name__, function)
+    return state
+
+
+@pytest.fixture(autouse=True)
 def global_skills(monkeypatch):
     """The global skills, without PostgreSQL: none is uploaded, so agents get only the
     local skills of their repository. A test of the skills replaces these itself."""

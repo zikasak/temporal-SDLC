@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { failure, readJson } from "./api";
+import { failure, isObject, readJson } from "./api";
+import { chatLink } from "./ChatRequirements";
 import {
   DeliveryResults, OpenQuestionsForm, answeredProgress, decidedProgress, deliveryPending, deliveryProgress, retriedProgress,
   type DeliveryProgress, type GenerationStage, type OpenAnswers,
@@ -76,6 +77,8 @@ type Session = {
   // The architecture session the session started itself once the document of a new
   // service or an API change was generated; it later starts the API design.
   architecture_session_id: string | null;
+  // The chat branch the session (or the one it was forked from) was started from.
+  source_chat: { chat_session_id: string; request_id: string; via_fork: boolean } | null;
 };
 
 const sessionStatuses: SessionStatus[] = [
@@ -173,7 +176,16 @@ function sessionRecord(value: unknown): Session {
     checkout: repositoryCheckout("checkout" in base ? base.checkout : null),
     architecture_session_id: "architecture_session_id" in base &&
       typeof base.architecture_session_id === "string" ? base.architecture_session_id : null,
+    source_chat: sourceChat(base),
   };
+}
+
+/** Reads the chat branch a session was started from. */
+function sourceChat(value: Record<string, unknown>): Session["source_chat"] {
+  const chat = value.source_chat;
+  return isObject(chat) && typeof chat.chat_session_id === "string" && typeof chat.request_id === "string"
+    ? { chat_session_id: chat.chat_session_id, request_id: chat.request_id, via_fork: chat.via_fork === true }
+    : null;
 }
 
 export default function Requirements() {
@@ -697,6 +709,15 @@ export default function Requirements() {
             <p className="request-id">
               Part of a task flow:{" "}
               <a href={flowStepsLink(session.task_flow_id)}>show all its steps</a>
+            </p>
+          )}
+
+          {session?.source_chat && (
+            <p className="request-id">
+              {session.source_chat.via_fork
+                ? "A fork of a session started from a chat: "
+                : "Started from a chat: "}
+              <a href={chatLink(session.source_chat.request_id)}>open the chat</a>
             </p>
           )}
 

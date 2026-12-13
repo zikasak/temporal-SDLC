@@ -2633,5 +2633,93 @@
     "priority": "must",
     "rationale": "User's acceptance criterion.",
     "title": "Test: refresh that drops the selected model blocks saving"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "The chat window offers a button and a slash command in the message box, and either one starts preparing a requirements interview from the current chat conversation.",
+    "id": "FR-311",
+    "priority": "must",
+    "title": "Start a requirements interview from the chat window"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "When the user starts a requirements interview from a chat, an LLM prepares a task description, a list of requirements and a proposed kind of task from the messages of the chat branch currently shown, up to its latest message, including the text of documents attached in that branch, and not from other branches.",
+    "id": "FR-312",
+    "priority": "must",
+    "title": "LLM prepares requirements and a task description from the chat history"
+  },
+  {
+    "category": "functional",
+    "component": "Session services",
+    "description": "A requirements session started from a chat is created in the same repository and on the same branch as the chat session, uses the prepared task description, and contains the prepared requirements as recorded requirements.",
+    "id": "FR-313",
+    "priority": "must",
+    "title": "Requirements session uses the chat's repository and branch"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "The button and the slash command for starting a requirements interview are unavailable in a chat that has no repository selected, and the API rejects such a request for a chat without a repository.",
+    "id": "FR-314",
+    "priority": "must",
+    "title": "Unavailable without a repository"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "Before the requirements session starts, the chat window shows a preview of the prepared task description, requirements and proposed kind of task. The user can edit all of them, including changing the kind, and must confirm the preview. The session then starts with the edited content and the chosen kind.",
+    "id": "FR-315",
+    "priority": "must",
+    "title": "Editable preview before the session starts"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "After the user confirms the preview and the requirements session is created, the web client opens the new requirements session.",
+    "id": "FR-316",
+    "priority": "should",
+    "title": "Open the new session after start"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "A requirements session started from a chat shows a link to that chat, and the chat shows a link to the requirements session it started.",
+    "id": "FR-317",
+    "priority": "should",
+    "title": "Links between the chat and its requirements session"
+  },
+  {
+    "category": "functional",
+    "component": "Session services",
+    "description": "Each chat branch, including each branch created by forking a chat message, can start only one requirements session. Once a branch has started one, the button and slash command are unavailable in that branch and the API rejects another start request for it. Forking the requirements session started from the chat is still allowed.",
+    "id": "FR-318",
+    "priority": "must",
+    "title": "One requirements session per chat branch"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "If the user cancels the preview, no requirements session is created, and the user can start a requirements interview from that chat branch again later.",
+    "id": "FR-319",
+    "priority": "must",
+    "title": "Cancelling the preview creates nothing"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "If the LLM fails to prepare the requirements, the chat window shows an error with a retry option that runs the preparation again.",
+    "id": "FR-320",
+    "priority": "must",
+    "title": "Error with retry when preparation fails"
+  },
+  {
+    "category": "technical",
+    "component": "Orchestration worker",
+    "description": "The LLM that prepares requirements from a chat is the model configured for requirements interviews in the model settings.",
+    "id": "TR-25",
+    "priority": "must",
+    "title": "Preparation uses the requirements interview model"
   }
 ]
