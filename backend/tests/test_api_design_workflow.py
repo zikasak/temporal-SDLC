@@ -57,6 +57,8 @@ class FakeActivities(FakeStages):
         self.fail_draft = False
         self.fail_turn = False
         self.draft_endpoints: list[dict[str, Any]] = []
+        # What writing the OpenAPI document fails with, when it does.
+        self.document_error: ApplicationError | None = None
         self.documents: list[str] = []
         # The language the model records on its next turn, when any.
         self.language: str | None = None
@@ -90,6 +92,8 @@ class FakeActivities(FakeStages):
     async def write_openapi_document(self, session_id: str, api: dict[str, Any]
                                      ) -> dict[str, Any]:
         self.documents.append(session_id)
+        if self.document_error:
+            raise self.document_error
         return DOCUMENT
 
 
@@ -434,6 +438,25 @@ async def test_generation_retry_http_validation(env, worker, connected):
             assert response.status_code == 404
     finally:
         await handle.terminate()
+
+
+@pytest.mark.parametrize("error, shown", [
+    # The design renders the same way every time, so the user learns what to change.
+    (ApplicationError("The document is 2.1 MiB, over the 2.0 MiB limit.", non_retryable=True),
+     "The OpenAPI document could not be generated from this design. "
+     "Cause: The document is 2.1 MiB, over the 2.0 MiB limit."),
+    (ApplicationError("database unavailable"),
+     "The OpenAPI document could not be generated. Try again."),
+])
+async def test_failed_document_says_whether_trying_again_can_help(env, worker, error, shown):
+    handle = await start(env)
+    await wait_for_status(handle, "interviewing")
+    await handle.execute_update(ApiDesignWorkflow.send_message, "/rooms")
+    worker.document_error = error
+    await handle.execute_update(ApiDesignWorkflow.finalize)
+    state = await handle.query(ApiDesignWorkflow.get_state)
+    assert state.status == "interviewing" and state.error == shown
+    await handle.terminate()
 
 
 async def test_failed_draft_falls_back_to_opening_question(env, worker):

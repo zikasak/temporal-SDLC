@@ -8,6 +8,7 @@ from app.documents.errors import (
     DocumentValidationError,
 )
 from app.documents.generated import (
+    MAX_RENDERED_BYTES,
     copy_generated_documents,
     create_generated_document,
     delete_generated_document,

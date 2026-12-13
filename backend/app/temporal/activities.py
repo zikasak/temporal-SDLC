@@ -28,6 +28,7 @@ from app.delivery.contract import (
 )
 from app.documentation.activities import is_documentation_file
 from app.documents import (
+    MAX_RENDERED_BYTES,
     DocumentConflict,
     DocumentNotFound,
     DocumentParseError,
@@ -1092,7 +1093,10 @@ async def requirements_turn(
 async def _save_session_document(
     session_id: str, filename: str, content: str
 ) -> dict[str, Any]:
-    """Create the session's document, or replace it when it already exists."""
+    """Create the session's document, or replace it when it already exists.
+
+    The server renders these documents from the session's state, so they get the
+    rendered-document limit, not the one for what the model writes itself."""
     try:
         existing = next(
             (item for item in await list_generated_documents(session_id)
@@ -1102,10 +1106,12 @@ async def _save_session_document(
         if existing:
             document = await edit_generated_document(
                 session_id, existing["document_id"], existing["revision"], "replace",
-                content=content,
+                content=content, max_bytes=MAX_RENDERED_BYTES,
             )
         else:
-            document = await create_generated_document(session_id, filename, content)
+            document = await create_generated_document(
+                session_id, filename, content, max_bytes=MAX_RENDERED_BYTES,
+            )
     except DocumentValidationError as exc:
         activity.logger.warning("Could not save %s: %s", filename, exc)
         raise ApplicationError(str(exc), non_retryable=True) from exc

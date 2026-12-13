@@ -20,6 +20,7 @@ with workflow.unsafe.imports_passed_through():
     from app.api_design.source import design_state
     from app.architecture.models import ARCHITECTURE_KINDS, ArchitectureResult, ArchitectureState
     from app.architecture.source import architecture_state
+    from app.delivery.causes import with_cause
     from app.delivery.models import TASK_IDLE_TIMEOUT, DeliveryState, TaskSpec, delivery_id
     from app.github.models import RepositorySelection
     from app.temporal.closing import end_cancelled
@@ -1086,7 +1087,13 @@ class ApiDesignWorkflow(Interview[ApiDesignState], _Delivering, FlowFlags, Pendi
         except ActivityError as exc:
             workflow.logger.warning("OpenAPI document failed: %s", exc.cause or exc)
             self.state.status = "interviewing"
-            self.state.error = "The OpenAPI document could not be generated. Try again."
+            cause = exc.cause
+            if isinstance(cause, ApplicationError) and cause.non_retryable:
+                # The design itself is the problem, so trying again cannot help.
+                self.state.error = with_cause(
+                    "The OpenAPI document could not be generated from this design.", cause)
+            else:
+                self.state.error = "The OpenAPI document could not be generated. Try again."
             return False
         workflow.logger.info("OpenAPI document written")
         self.state.status = "completed"
