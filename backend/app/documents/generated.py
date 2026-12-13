@@ -13,7 +13,11 @@ from app.documents.storage import new_expiry
 
 logger = logging.getLogger(__name__)
 
+# What the model may write through its document tools.
 MAX_GENERATED_BYTES = 256 * 1024
+# What the server renders itself from a session's state, such as openapi.yaml: a
+# large but valid design must not fail on the limit meant for the model's own writing.
+MAX_RENDERED_BYTES = 2 * 1024 * 1024
 CONTENT_TYPES = {"md": "text/markdown", "yaml": "application/yaml", "yml": "application/yaml",
                  "json": "application/json"}
 
@@ -44,15 +48,21 @@ def _generated_filename(filename: str) -> str:
     return filename
 
 
-def _generated_content(content: str) -> bytes:
+def _kib(size: int) -> str:
+    return f"{size / 1024:,.0f} KiB" if size < 1024 * 1024 else f"{size / 1024 / 1024:.1f} MiB"
+
+
+def _generated_content(content: str, max_bytes: int) -> bytes:
     if "\x00" in content:
         raise DocumentValidationError("Document content cannot contain NUL characters.")
     try:
         encoded = content.encode("utf-8")
     except UnicodeError as exc:
         raise DocumentValidationError("Document content must be UTF-8 text.") from exc
-    if len(encoded) > MAX_GENERATED_BYTES:
-        raise DocumentValidationError("The generated document exceeds 256 KiB.")
+    if len(encoded) > max_bytes:
+        raise DocumentValidationError(
+            f"The document is {_kib(len(encoded))}, over the {_kib(max_bytes)} limit."
+        )
     return encoded
 
 
@@ -122,10 +132,10 @@ async def get_generated_document(document_id: str, session_id: str) -> dict[str,
 
 
 async def create_generated_document(
-    session_id: str, filename: str, content: str
+    session_id: str, filename: str, content: str, max_bytes: int = MAX_GENERATED_BYTES
 ) -> dict[str, Any]:
     filename = _generated_filename(filename)
-    encoded = _generated_content(content)
+    encoded = _generated_content(content, max_bytes)
     document_id = uuid.uuid4().hex
     content_type = CONTENT_TYPES.get(filename.rsplit(".", 1)[-1].lower(), "text/plain")
     async with await connect() as conn:
@@ -156,6 +166,7 @@ async def edit_generated_document(
     content: str | None = None,
     old_text: str | None = None,
     new_text: str | None = None,
+    max_bytes: int = MAX_GENERATED_BYTES,
 ) -> dict[str, Any]:
     async with await connect() as conn:
         async with conn.transaction():
@@ -181,7 +192,7 @@ async def edit_generated_document(
                 updated = row["parsed_text"].replace(old_text, new_text, 1)
             else:
                 raise DocumentValidationError("Use replace or replace_text for edit_mode.")
-            encoded = _generated_content(updated)
+            encoded = _generated_content(updated, max_bytes)
             cursor = await conn.execute(
                 """
                 UPDATE app.documents SET parsed_text = %s, size_bytes = %s,
