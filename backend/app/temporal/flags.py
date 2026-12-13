@@ -66,7 +66,10 @@ class FlowFlags:
     def _keep_flags(self) -> None:
         """Start keeping the flags, unless the run was recorded before they were kept or
         works in no repository: flows are listed with their repository's fields, and only
-        a namespace that registered those has the flags' search attributes too."""
+        a namespace that registered those has the flags' search attributes too. Kept once
+        per run, however many rounds it carries on."""
+        if self._flags_on:
+            return
         started_with = workflow.info().typed_search_attributes
         if not any(pair.key.name == REPOSITORY_ATTRIBUTE.name for pair in started_with):
             return
