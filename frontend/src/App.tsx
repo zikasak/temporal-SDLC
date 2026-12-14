@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Markdown from "react-markdown";
 import { readJson, requestId as nextRequestId } from "./api";
+import {
+  RequirementsPreview, isRequirementsCommand, requirementsSessionLink, requirementsStart,
+  useRequirementsPreparation, type RequirementsStart,
+} from "./ChatRequirements";
 import { Composer, ComposerActions, ComposerSection } from "./Composer";
 import ForkButton from "./ForkButton";
 import RepositoryPicker, { RepositorySummary } from "./RepositoryPicker";
@@ -45,6 +49,8 @@ type RequestRecord = {
   repository: RepositorySelection | null;
   /** The chat's session, whose repository checkout mentions name; null when unknown. */
   session_id: string | null;
+  /** Whether this branch can start a requirements interview, and the session it started. */
+  requirements_start: RequirementsStart | null;
 };
 
 type Submission = {
@@ -169,6 +175,7 @@ function requestRecord(value: unknown): RequestRecord {
       "parent_request_id" in value && typeof value.parent_request_id === "string"
         ? value.parent_request_id
         : null,
+    requirements_start: requirementsStart("requirements_start" in value ? value.requirements_start : null),
   };
 }
 
@@ -190,6 +197,8 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   // The answer a new message will branch from, instead of the latest one.
   const [forkAfter, setForkAfter] = useState<number | null>(null);
+  // Why the /requirements command did nothing.
+  const [commandNotice, setCommandNotice] = useState("");
   const [view, setView] = useState<ViewState>(() => {
     const id = requestIdFromUrl();
     return id ? { kind: "loading", requestId: id } : { kind: "idle" };
@@ -306,6 +315,7 @@ export default function App() {
           repository,
           // A reply continues its parent's session; a fork or a new chat gets its own.
           session_id: forkAfterIndex === null ? fallbackRecord?.session_id ?? null : null,
+          requirements_start: null,
           parent_request_id: parentRequestId,
           generated_documents:
             forkAfterIndex === null ? fallbackRecord?.generated_documents ?? [] : [],
@@ -330,6 +340,18 @@ export default function App() {
   function submitMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = message.trim();
+    if (isRequirementsCommand(trimmed)) {
+      // The slash command starts the preparation instead of sending a message.
+      setMessage("");
+      if (requirementsReady) {
+        setCommandNotice("");
+        preparation.prepare();
+      } else {
+        setCommandNotice(requirementsUnavailable);
+      }
+      return;
+    }
+    setCommandNotice("");
     if (!trimmed || fileError || (!visibleRecord(view) && repositoryChoice && !repositoryChoice.branch)) return;
     const record = visibleRecord(view);
     if (record && forkAfter !== null) {
@@ -378,6 +400,7 @@ export default function App() {
           messages: kept,
           repository: record.repository,
           session_id: null,
+          requirements_start: null,
           parent_request_id: record.request_id,
           generated_documents: [],
         },
@@ -450,6 +473,7 @@ export default function App() {
   }
 
   const record = visibleRecord(view);
+  const preparation = useRequirementsPreparation(record?.request_id ?? null);
   const isForking = record !== null && forkAfter !== null;
   const messages =
     view.kind === "submitting"
@@ -482,6 +506,17 @@ export default function App() {
     record.status !== "completed" &&
     record.status !== "running" &&
     record.messages.at(-1)?.role === "user";
+  const startInfo = record?.requirements_start ?? null;
+  // The button and the slash command: only in a completed chat branch with a repository
+  // that has not started a requirements interview yet.
+  const requirementsReady = Boolean(
+    record && startInfo?.available && record.status === "completed" && record.messages.length > 0 &&
+    !isForking && !isBusy && preparation.state.kind === "idle");
+  const requirementsUnavailable = !record || !record.repository || startInfo?.unavailable_reason === "no_repository"
+    ? "A requirements interview can be started from a chat that works in a repository."
+    : startInfo?.unavailable_reason === "session_started"
+      ? "This conversation has started a requirements interview already."
+      : "A requirements interview can be started once the conversation has an answer.";
   const status = view.kind === "error" ? "error" : record?.status ?? view.kind;
   const displayedRequestId =
     record?.request_id ?? (view.kind === "loading" ? view.requestId : "");
@@ -688,6 +723,22 @@ export default function App() {
                 <span>{record.error ?? "The request ended without an answer."}</span>
               </div>
             )}
+
+            {preparation.state.kind === "running" && (
+              <div className="pending-answer" role="status">
+                <span className="loading-line" aria-hidden="true" />
+                <p>Preparing the requirements from this conversation…</p>
+              </div>
+            )}
+
+            {preparation.state.kind === "failed" && (
+              <div className="error-state" role="alert">
+                <p>The requirements could not be prepared.</p>
+                <span>{preparation.state.message}</span>
+                <button type="button" onClick={preparation.retry}>Retry the preparation</button>
+                <button type="button" onClick={preparation.cancel}>Dismiss</button>
+              </div>
+            )}
           </div>
         </section>
         <ComposerSection labelledBy="request-title" session="chat">
@@ -702,6 +753,44 @@ export default function App() {
               <button type="button" onClick={() => setForkAfter(null)}>
                 Cancel
               </button>
+            </p>
+          )}
+
+          {record && startInfo && record.status === "completed" && !isForking && (
+            <div className="requirements-start">
+              {startInfo.session ? (
+                <p>
+                  A requirements interview was started from this conversation:{" "}
+                  <a href={requirementsSessionLink(startInfo.session.session_id)}>open it</a>
+                  {startInfo.forks.map((fork, index) => (
+                    <span key={fork.session_id}>
+                      {" · "}
+                      <a href={requirementsSessionLink(fork.session_id)}>fork {index + 1}</a>
+                    </span>
+                  ))}
+                </p>
+              ) : (
+                <button type="button" className="requirements-start-button"
+                  disabled={!requirementsReady}
+                  title={requirementsReady ? "Prepare a requirements interview from this conversation"
+                    : requirementsUnavailable}
+                  onClick={() => {
+                    setCommandNotice("");
+                    preparation.prepare();
+                  }}>
+                  Start requirements interview
+                </button>
+              )}
+              {!startInfo.session && requirementsReady && (
+                <span className="attachment-hint">or type {"/requirements"} in the message box</span>
+              )}
+            </div>
+          )}
+
+          {commandNotice && (
+            <p className="file-error" role="status">
+              <span>{commandNotice}</span>
+              <button type="button" onClick={() => setCommandNotice("")}>Clear</button>
             </p>
           )}
 
@@ -767,6 +856,11 @@ export default function App() {
           </Composer>
         </ComposerSection>
       </div>
+      {preparation.state.kind === "preview" && (
+        <RequirementsPreview key={preparation.state.id} initial={preparation.state.prepared}
+          starting={preparation.state.starting} error={preparation.state.error}
+          onStart={(edited) => void preparation.start(edited)} onCancel={preparation.cancel} />
+      )}
     </main>
   );
 }

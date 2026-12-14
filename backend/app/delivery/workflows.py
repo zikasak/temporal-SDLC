@@ -70,11 +70,18 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
 
     @workflow.init
     def __init__(self, state: DeliveryState) -> None:
+        # How often each child workflow ID was used in this run, to keep them unique.
+        self._child_ids: dict[str, int] = {}
+        self._init_run(state)
+        self._init_flags()
+        self._init_pending()
+
+    def _init_run(self, state: DeliveryState) -> None:
+        """The bookkeeping of one round of work from `state`: a run's first, or a base
+        merge fix round that continues in the same run (see `run`)."""
         self.state = state
         self.spec = state.spec
         self.progress = state.progress
-        # How often each child workflow ID was used in this run, to keep them unique.
-        self._child_ids: dict[str, int] = {}
         # How many contract tests the repository has, as this run's record of them says.
         self._repository_tests = 0
         self._next: DeliveryState | None = None
@@ -131,8 +138,6 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
         self._base_merge_error: str | None = None
         self._base_conflict_told = False
         self._conflict_requested = False
-        self._init_flags()
-        self._init_pending()
 
     def _flags(self) -> tuple[bool | None, bool | None]:
         """Waiting for the user while an agent asks questions or, once the run waits, open
@@ -143,6 +148,19 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
 
     @workflow.run
     async def run(self, state: DeliveryState) -> DeliveryProgress:
+        while True:
+            finished = await self._run_once()
+            if finished is not None:
+                return finished
+            # A base merge fix round of the pull request's conflict with its base branch
+            # goes on in this run: a run that continues as a new one starts only after the
+            # server's minimal interval, and the round shows in the progress at once.
+            self._init_run(self.state)
+
+    async def _run_once(self) -> DeliveryProgress | None:
+        """One round of work and the wait after it: the progress the run ends with, or
+        None when a base merge fix round starts next in this run. Any other next run
+        continues as a new one."""
         if self.state.pending:
             # Created by its task flow before the task was specified.
             await self._wait_pending()
@@ -227,6 +245,9 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
             following.mention_queue = [
                 item for item in self.state.mention_queue
                 if following.mention is None or not _same_mention(mention_key(item), running)]
+        elif is_base_merge(following) and following.mention is None:
+            workflow.logger.info('Base merge fix round continues in this run')
+            return None
         workflow.continue_as_new(following)
 
     @workflow.update

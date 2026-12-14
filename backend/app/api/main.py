@@ -16,6 +16,7 @@ from app.api.routes import (
     settings, skills, workflows,
 )
 from app.auth.sessions import ensure_schema as ensure_session_schema
+from app.chat_requirements.storage import ensure_schema as ensure_chat_requirements_schema
 from app.auth.storage import ensure_schema as ensure_auth_schema
 from app.delivery.acceptances import ensure_schema as ensure_acceptance_schema
 from app.delivery.mentions import ensure_schema as ensure_mention_schema
@@ -64,6 +65,7 @@ async def lifespan(_: FastAPI):
     await ensure_acceptance_schema()
     await ensure_onboarding_schema()
     await requirements_store.ensure_schema()
+    await ensure_chat_requirements_schema()
     tasks = [asyncio.create_task(_cleanup_loop()), asyncio.create_task(refresh_pi_credentials_loop()),
              asyncio.create_task(github.recover_mentions_loop()),
              # Onboardings from before they ran under task flows are cancelled once.

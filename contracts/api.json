@@ -1075,16 +1075,16 @@
       "tag": "chat"
     },
     {
-      "description": "The request's status and conversation.",
+      "description": "The request's status and conversation. Also reads a requirements preparation request (llm-preparation- ID), whose prepared content is in prepared once completed. requirements_start tells whether the branch can start a requirements interview and links to the session it started and its forks.",
       "error_statuses": [
         401,
-        503,
-        404
+        404,
+        503
       ],
       "method": "GET",
       "parameters": [
         {
-          "description": "llm-request- followed by 32 hex digits.",
+          "description": "llm-request- or llm-preparation- followed by 32 hex digits.",
           "location": "path",
           "name": "request_id",
           "required": true,
@@ -1095,7 +1095,12 @@
       "request_schema": null,
       "requirement_ids": [
         "FR-16",
-        "FR-298"
+        "FR-298",
+        "FR-312",
+        "FR-314",
+        "FR-317",
+        "FR-318",
+        "FR-320"
       ],
       "response_array": false,
       "response_schema": "LLMRequest",
@@ -1169,17 +1174,88 @@
       "tag": "chat"
     },
     {
-      "description": "Answers the failed request again.",
+      "description": "request_id must be the latest ordinary request of the chat branch currently shown; its chat session ID identifies the branch. 409 when it is not (such as after another message was sent in the branch), so the client retries with the branch's latest request. Starts a preparation request (request_type requirements_preparation, ID llm-preparation- followed by 32 hex digits) after that request: an LLM with the requirements interviewer's model settings reads the branch's messages up to its latest one and the text of the documents attached in that branch (not other branches), summarising them in chunks first when they do not fit the model's context, and prepares a task description, a proposed kind of task and requirements. Poll GET /llm/requests/{request_id} with the returned ID for prepared; a failed one is retried with POST /llm/requests/{request_id}/retry. Nothing is stored for the preview, so cancelling needs no call. 409 also when the chat has no repository, when the branch already holds a live requirements session (one whose task flow was not cancelled), or while the branch's latest request is still running. Preparation requests are not listed by GET /workflows.",
       "error_statuses": [
         401,
-        503,
         404,
-        409
+        409,
+        503
       ],
       "method": "POST",
       "parameters": [
         {
-          "description": "llm-request- followed by 32 hex digits.",
+          "description": "llm-request- followed by 32 hex digits; the branch's latest request.",
+          "location": "path",
+          "name": "request_id",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "path": "/llm/requests/{request_id}/requirements-preparations",
+      "request_schema": null,
+      "requirement_ids": [
+        "FR-311",
+        "FR-312",
+        "FR-314",
+        "FR-318",
+        "FR-319",
+        "FR-320",
+        "TR-25"
+      ],
+      "response_array": false,
+      "response_schema": "LLMRequestStarted",
+      "response_status": 202,
+      "summary": "Prepare a requirements interview from a chat branch",
+      "tag": "chat"
+    },
+    {
+      "description": "Confirms the (edited) preview. request_id is any request of the chat branch, such as its preparation request; its chat session ID identifies the branch. Checks that the chat's repository and branch still exist, claims the branch (one live claim per chat branch), then starts a new top-level task flow (TaskWorkflow with origin requirements, returned as task_flow_id) in the chat's repository and branch with the given task, the chosen kind recorded as if confirmed in the interview, and the requirements recorded as created requirements numbered by category after the branch's highest existing ID. The session links back to the chat (source_chat) and the chat branch to the session (requirements_start). A failed start releases the claim. 409 when the chat has no repository, the branch already holds a live requirements session, or the repository or branch no longer exists; 422 for an invalid body.",
+      "error_statuses": [
+        401,
+        404,
+        409,
+        413,
+        422,
+        503
+      ],
+      "method": "POST",
+      "parameters": [
+        {
+          "description": "llm-request- or llm-preparation- followed by 32 hex digits.",
+          "location": "path",
+          "name": "request_id",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "path": "/llm/requests/{request_id}/requirements-sessions",
+      "request_schema": "ChatRequirementsSessionCreate",
+      "requirement_ids": [
+        "FR-313",
+        "FR-314",
+        "FR-315",
+        "FR-316",
+        "FR-317",
+        "FR-318"
+      ],
+      "response_array": false,
+      "response_schema": "SessionCreated",
+      "response_status": 201,
+      "summary": "Start a requirements session from a chat branch",
+      "tag": "chat"
+    },
+    {
+      "description": "Answers the failed request again. For a failed requirements preparation request (llm-preparation- ID), runs the preparation again and returns the new preparation request's ID.",
+      "error_statuses": [
+        401,
+        404,
+        409,
+        503
+      ],
+      "method": "POST",
+      "parameters": [
+        {
+          "description": "llm-request- or llm-preparation- followed by 32 hex digits.",
           "location": "path",
           "name": "request_id",
           "required": true,
@@ -1189,13 +1265,120 @@
       "path": "/llm/requests/{request_id}/retry",
       "request_schema": null,
       "requirement_ids": [
-        "FR-16"
+        "FR-16",
+        "FR-320"
       ],
       "response_array": false,
       "response_schema": "LLMRequestStarted",
       "response_status": 202,
       "summary": "Retry a chat request",
       "tag": "chat"
+    },
+    {
+      "description": "What the session's user can mention: the files its repository checkout tracks and the skills its model gets. 409 while the session has no repository checkout on the server.",
+      "error_statuses": [
+        401,
+        404,
+        409,
+        503
+      ],
+      "method": "GET",
+      "parameters": [
+        {
+          "description": "A requirements-session-, onboarding-session-, architecture-session- or api-design-session- ID, or a chat's session ID (llm-request-), each followed by 32 hex digits.",
+          "location": "path",
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "path": "/mentions/{session_id}",
+      "request_schema": null,
+      "requirement_ids": [
+        "FR-298",
+        "FR-302",
+        "TR-20"
+      ],
+      "response_array": false,
+      "response_schema": "MentionIndex",
+      "response_status": 200,
+      "summary": "List what a session can mention",
+      "tag": "mentions"
+    },
+    {
+      "description": "A file the session's mention index lists, as its checkout holds it; 404 for any other path.",
+      "error_statuses": [
+        401,
+        404,
+        409,
+        422,
+        503
+      ],
+      "method": "GET",
+      "parameters": [
+        {
+          "description": "A requirements-session-, onboarding-session-, architecture-session- or api-design-session- ID, or a chat's session ID (llm-request-), each followed by 32 hex digits.",
+          "location": "path",
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "description": "The path relative to the repository root, as the index lists it; 1 to 4096 characters.",
+          "location": "query",
+          "name": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "path": "/mentions/{session_id}/file",
+      "request_schema": null,
+      "requirement_ids": [
+        "FR-300",
+        "FR-303",
+        "NFR-18"
+      ],
+      "response_array": false,
+      "response_schema": "MentionedFile",
+      "response_status": 200,
+      "summary": "Read a mentioned file",
+      "tag": "mentions"
+    },
+    {
+      "description": "A skill the session's model gets: its SKILL.md and its files. A chat without a repository reads its global skills.",
+      "error_statuses": [
+        401,
+        404,
+        503
+      ],
+      "method": "GET",
+      "parameters": [
+        {
+          "description": "A requirements-session-, onboarding-session-, architecture-session- or api-design-session- ID, or a chat's session ID (llm-request-), each followed by 32 hex digits.",
+          "location": "path",
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "description": "The skill name, as the index lists it.",
+          "location": "path",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "path": "/mentions/{session_id}/skills/{name}",
+      "request_schema": null,
+      "requirement_ids": [
+        "FR-300",
+        "FR-303"
+      ],
+      "response_array": false,
+      "response_schema": "MentionedSkill",
+      "response_status": 200,
+      "summary": "Read a mentioned skill",
+      "tag": "mentions"
     },
     {
       "description": "Starts a new top-level task flow (TaskWorkflow with origin onboarding, its ID returned as task_flow_id) on the repository and branch, outside requirements sessions and the intake, which starts the onboarding interview as its child and creates its requirements review and delivery children up front as pending. Any signed-in user can start one, and every signed-in user can list (GET /workflows?origin=onboarding) and reopen all onboardings. When the branch already has a contract in contracts/, contract tests in contract-tests/ or a root Dockerfile, the onboarding waits as awaiting_confirmation, with existing_artifacts saying which were found and architecture_missing whether the contract lacks contracts/architecture.md or contracts/architecture.json, until the user decides through POST /onboarding/sessions/{session_id}/contract-decision; otherwise the LLM drafts the requirements, the architecture, the API and the language from the existing code, all reviewed in the same interview. 409 while another onboarding of the same repository and branch is unfinished.",
@@ -1685,7 +1868,7 @@
       "tag": "requirements"
     },
     {
-      "description": "The session's conversation, state, the kind of task currently recorded (null while none is) and delivery progress, with lookup_requirements for explaining requirement IDs, resolved from the requirements stored for the session's task flow, each with its component. The delivery progress's ci reports the CI of the pull request's current head commit.",
+      "description": "The session's conversation, state, the kind of task currently recorded (null while none is) and delivery progress, with lookup_requirements for explaining requirement IDs, resolved from the requirements stored for the session's task flow, each with its component. The delivery progress's ci reports the CI of the pull request's current head commit. source_chat links to the chat branch the session, or the session it was forked from, was started from.",
       "error_statuses": [
         401,
         404,
@@ -1728,7 +1911,8 @@
         "FR-234",
         "FR-254",
         "FR-255",
-        "FR-265"
+        "FR-265",
+        "FR-317"
       ],
       "response_array": false,
       "response_schema": "RequirementsSession",
@@ -2408,112 +2592,6 @@
       "response_status": 200,
       "summary": "List workflow executions",
       "tag": "workflows"
-    },
-    {
-      "description": "What the session's user can mention: the files its repository checkout tracks and the skills its model gets. 409 while the session has no repository checkout on the server.",
-      "error_statuses": [
-        401,
-        404,
-        409,
-        503
-      ],
-      "method": "GET",
-      "parameters": [
-        {
-          "description": "A requirements-session-, onboarding-session-, architecture-session- or api-design-session- ID, or a chat's session ID (llm-request-), each followed by 32 hex digits.",
-          "location": "path",
-          "name": "session_id",
-          "required": true,
-          "type": "string"
-        }
-      ],
-      "path": "/mentions/{session_id}",
-      "request_schema": null,
-      "requirement_ids": [
-        "FR-298",
-        "FR-302",
-        "TR-20"
-      ],
-      "response_array": false,
-      "response_schema": "MentionIndex",
-      "response_status": 200,
-      "summary": "List what a session can mention",
-      "tag": "mentions"
-    },
-    {
-      "description": "A file the session's mention index lists, as its checkout holds it; 404 for any other path.",
-      "error_statuses": [
-        401,
-        404,
-        409,
-        422,
-        503
-      ],
-      "method": "GET",
-      "parameters": [
-        {
-          "description": "A requirements-session-, onboarding-session-, architecture-session- or api-design-session- ID, or a chat's session ID (llm-request-), each followed by 32 hex digits.",
-          "location": "path",
-          "name": "session_id",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "description": "The path relative to the repository root, as the index lists it; 1 to 4096 characters.",
-          "location": "query",
-          "name": "path",
-          "required": true,
-          "type": "string"
-        }
-      ],
-      "path": "/mentions/{session_id}/file",
-      "request_schema": null,
-      "requirement_ids": [
-        "FR-300",
-        "FR-303",
-        "NFR-18"
-      ],
-      "response_array": false,
-      "response_schema": "MentionedFile",
-      "response_status": 200,
-      "summary": "Read a mentioned file",
-      "tag": "mentions"
-    },
-    {
-      "description": "A skill the session's model gets: its SKILL.md and its files. A chat without a repository reads its global skills.",
-      "error_statuses": [
-        401,
-        404,
-        503
-      ],
-      "method": "GET",
-      "parameters": [
-        {
-          "description": "A requirements-session-, onboarding-session-, architecture-session- or api-design-session- ID, or a chat's session ID (llm-request-), each followed by 32 hex digits.",
-          "location": "path",
-          "name": "session_id",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "description": "The skill name, as the index lists it.",
-          "location": "path",
-          "name": "name",
-          "required": true,
-          "type": "string"
-        }
-      ],
-      "path": "/mentions/{session_id}/skills/{name}",
-      "request_schema": null,
-      "requirement_ids": [
-        "FR-300",
-        "FR-303"
-      ],
-      "response_array": false,
-      "response_schema": "MentionedSkill",
-      "response_status": 200,
-      "summary": "Read a mentioned skill",
-      "tag": "mentions"
     }
   ],
   "info": {
@@ -3219,7 +3297,7 @@
         },
         {
           "array": false,
-          "description": "The kind of task currently recorded by the interviewer with set_task_kind after the user confirmed it or named another; null while none is recorded (the panel shows \"not set yet\"). It can change any number of times until the session is finalized; finalizing without it answers 409. A fork starts with the kind recorded at the fork point. A session started before the kind moved into the interview returns the kind chosen in its intake as its recorded kind.",
+          "description": "The kind of task currently recorded by the interviewer with set_task_kind after the user confirmed it or named another; null while none is recorded (the panel shows \"not set yet\"). It can change any number of times until the session is finalized; finalizing without it answers 409. A fork starts with the kind recorded at the fork point. A session started before the kind moved into the interview returns the kind chosen in its intake as its recorded kind. A session started from a chat starts with the kind confirmed in the preview.",
           "enum": [
             "new_service",
             "api_change",
@@ -3321,6 +3399,13 @@
           "name": "delivery",
           "required": false,
           "type": "object"
+        },
+        {
+          "array": false,
+          "description": "The chat branch this session was started from, or that the session it was forked from (directly or through earlier forks) was started from; null for any other session.",
+          "name": "source_chat",
+          "required": false,
+          "type": "SourceChat"
         }
       ]
     },
@@ -3708,6 +3793,31 @@
           "name": "repository",
           "required": false,
           "type": "RepositorySelection"
+        },
+        {
+          "array": false,
+          "description": "chat for an ordinary chat request; requirements_preparation for a preparation of a requirements interview from the branch, which adds no message to the conversation and is never sent to the model by later chat messages.",
+          "enum": [
+            "chat",
+            "requirements_preparation"
+          ],
+          "name": "request_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "For a completed requirements_preparation request, the prepared task description, proposed kind and requirements for the preview; null otherwise. When the preparation failed, status is failed with error, and POST /llm/requests/{request_id}/retry runs it again.",
+          "name": "prepared",
+          "required": false,
+          "type": "PreparedRequirements"
+        },
+        {
+          "array": false,
+          "description": "Whether this request's chat branch can start a requirements interview, and the session it started with its forks.",
+          "name": "requirements_start",
+          "required": true,
+          "type": "ChatRequirementsStart"
         }
       ]
     },
@@ -5414,6 +5524,200 @@
           "name": "files",
           "required": true,
           "type": "string"
+        }
+      ]
+    },
+    {
+      "description": "A requirement prepared from a chat, as shown and edited in the preview; it has no ID until the session is started, when it is numbered after the branch's highest existing ID of its category.",
+      "name": "PreparedRequirement",
+      "properties": [
+        {
+          "array": false,
+          "description": "1 to 300 characters after trimming.",
+          "name": "title",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "1 to 10000 characters after trimming.",
+          "name": "description",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "Numbered as FR, NFR or TR when the session starts.",
+          "enum": [
+            "functional",
+            "non_functional",
+            "technical"
+          ],
+          "name": "category",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "enum": [
+            "must",
+            "should",
+            "could"
+          ],
+          "name": "priority",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "description": "What the LLM prepared from the chat branch for a requirements interview: the task description, the proposed kind of task and the requirements.",
+      "name": "PreparedRequirements",
+      "properties": [
+        {
+          "array": false,
+          "description": "The prepared task description (what needs to be done).",
+          "name": "task",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The proposed kind of task, one of the values of RequirementsSession.kind.",
+          "enum": [
+            "new_service",
+            "api_change",
+            "bugfix",
+            "maintenance",
+            "docs"
+          ],
+          "name": "kind",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": true,
+          "name": "requirements",
+          "required": true,
+          "type": "PreparedRequirement"
+        }
+      ]
+    },
+    {
+      "description": "The confirmed (edited) preview that starts a requirements session from a chat branch.",
+      "name": "ChatRequirementsSessionCreate",
+      "properties": [
+        {
+          "array": false,
+          "description": "What needs to be done; 1 to 10000 characters after trimming.",
+          "name": "task",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The kind chosen in the preview, one of the values of RequirementsSession.kind; recorded at start as if confirmed in the interview and still changeable until finalize.",
+          "enum": [
+            "new_service",
+            "api_change",
+            "bugfix",
+            "maintenance",
+            "docs"
+          ],
+          "name": "kind",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": true,
+          "description": "The edited requirements, recorded as created requirements of the new task flow; 0 to 200 entries (422 above).",
+          "name": "requirements",
+          "required": true,
+          "type": "PreparedRequirement"
+        }
+      ]
+    },
+    {
+      "description": "A requirements session started from a chat branch, or a fork of one.",
+      "name": "ChatRequirementsLink",
+      "properties": [
+        {
+          "array": false,
+          "description": "requirements-session- followed by 32 hex digits.",
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "name": "task_flow_id",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "description": "Whether the chat branch can start a requirements interview, and the session it started with that session's forks.",
+      "name": "ChatRequirementsStart",
+      "properties": [
+        {
+          "array": false,
+          "description": "True when the branch has a repository and holds no live claim (no session it started, or only one whose task flow was cancelled).",
+          "name": "available",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "array": false,
+          "description": "Why available is false; null when it is true.",
+          "enum": [
+            "no_repository",
+            "session_started"
+          ],
+          "name": "unavailable_reason",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The requirements session this branch started; null when none (or when its task flow was cancelled, releasing the branch).",
+          "name": "session",
+          "required": false,
+          "type": "ChatRequirementsLink"
+        },
+        {
+          "array": true,
+          "description": "Every fork of that session, and forks of forks, oldest first; empty when none.",
+          "name": "forks",
+          "required": true,
+          "type": "ChatRequirementsLink"
+        }
+      ]
+    },
+    {
+      "description": "The chat branch a requirements session (or the session it was forked from) was started from.",
+      "name": "SourceChat",
+      "properties": [
+        {
+          "array": false,
+          "description": "The chat branch's session ID (llm-request- followed by 32 hex digits).",
+          "name": "chat_session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The latest ordinary request of that branch, to open the chat at.",
+          "name": "request_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "True when this session is a fork of the session the chat started.",
+          "name": "via_fork",
+          "required": true,
+          "type": "boolean"
         }
       ]
     }

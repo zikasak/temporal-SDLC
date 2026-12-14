@@ -1,5 +1,6 @@
 import json
 import re
+from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
@@ -7,12 +8,18 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 from starlette.datastructures import UploadFile
 
-from app.api.errors import http_error
+from app.api.errors import http_error, validation_detail
 from app.api.routes.github import RepositoryInput
 from app.api.routes.requirements import ForkBody
 from app.asyncio_utils import run_sync
 from app.conversations.errors import ConversationNotReady, ConversationTooLarge
+from app.chat_requirements.service import (
+    retry_preparation,
+    start_preparation,
+    start_session as start_requirements_session,
+)
 from app.conversations.service import (
+    PREPARATION_PREFIX,
     fork_llm_request,
     get_llm_request,
     retry_llm_request,
@@ -32,6 +39,10 @@ from app.temporal.sessions import InvalidForkPoint
 
 router = APIRouter()
 REQUEST_ID_PATTERN = re.compile(r"llm-request-[0-9a-f]{32}")
+# A requirements preparation request is read and retried like a chat request.
+ANY_REQUEST_ID_PATTERN = re.compile(r"llm-(request|preparation)-[0-9a-f]{32}")
+# What the confirmed preview of a requirements session may weigh at most.
+MAX_START_BODY_BYTES = 3 * 1024 * 1024
 DOCUMENT_ID_PATTERN = re.compile(r"[0-9a-f]{32}")
 
 
@@ -61,8 +72,9 @@ class LLMRequestBody(BaseModel):
         return self
 
 
-def _check_request_id(request_id: str) -> None:
-    if not REQUEST_ID_PATTERN.fullmatch(request_id):
+def _check_request_id(request_id: str, *, preparation: bool = False) -> None:
+    pattern = ANY_REQUEST_ID_PATTERN if preparation else REQUEST_ID_PATTERN
+    if not pattern.fullmatch(request_id):
         raise HTTPException(status_code=404, detail="Request not found")
 
 
@@ -162,9 +174,12 @@ async def submit_llm_request(request: Request):
 
 @router.post("/llm/requests/{request_id}/retry", status_code=202)
 async def retry_request(request_id: str):
-    _check_request_id(request_id)
+    _check_request_id(request_id, preparation=True)
     try:
-        new_request_id = await retry_llm_request(request_id)
+        if request_id.startswith(PREPARATION_PREFIX):
+            new_request_id = await retry_preparation(request_id)
+        else:
+            new_request_id = await retry_llm_request(request_id)
     except Exception as exc:
         raise http_error(exc) from exc
     return {"request_id": new_request_id, "status": "running"}
@@ -183,7 +198,7 @@ async def fork_request(request_id: str, body: ForkBody):
 
 @router.get("/llm/requests/{request_id}")
 async def retrieve_llm_request(request_id: str):
-    _check_request_id(request_id)
+    _check_request_id(request_id, preparation=True)
     try:
         # session_id names the chat's repository checkout, which mentions read
         # (GET /mentions/{session_id}).
@@ -226,3 +241,77 @@ async def download_document(request_id: str, document_id: str):
     return FileResponse(
         path, media_type=document["content_type"], filename=document["filename"]
     )
+
+
+@router.post("/llm/requests/{request_id}/requirements-preparations", status_code=202)
+async def prepare_requirements(request_id: str):
+    """Prepare a requirements interview from the chat branch whose latest request this is."""
+    _check_request_id(request_id)
+    try:
+        preparation_id = await start_preparation(request_id)
+    except Exception as exc:
+        raise http_error(exc) from exc
+    return {"request_id": preparation_id, "status": "running"}
+
+
+class PreparedRequirement(BaseModel):
+    title: str = Field(max_length=2000)
+    description: str = Field(max_length=100000)
+    category: Literal["functional", "non_functional", "technical"]
+    priority: Literal["must", "should", "could"]
+
+    @field_validator("title")
+    @classmethod
+    def bound_title(cls, value: str) -> str:
+        value = value.strip()
+        if not 1 <= len(value) <= 300:
+            raise ValueError("A requirement's title has 1 to 300 characters")
+        return value
+
+    @field_validator("description")
+    @classmethod
+    def bound_description(cls, value: str) -> str:
+        value = value.strip()
+        if not 1 <= len(value) <= 10000:
+            raise ValueError("A requirement's description has 1 to 10000 characters")
+        return value
+
+
+class ChatRequirementsBody(BaseModel):
+    task: str = Field(max_length=100000)
+    kind: Literal["new_service", "api_change", "bugfix", "maintenance", "docs"]
+    requirements: list[PreparedRequirement] = Field(max_length=200)
+
+    @field_validator("task")
+    @classmethod
+    def bound_task(cls, value: str) -> str:
+        value = value.strip()
+        if not 1 <= len(value) <= 10000:
+            raise ValueError("The task has 1 to 10000 characters")
+        return value
+
+
+@router.post("/llm/requests/{request_id}/requirements-sessions", status_code=201)
+async def start_requirements_from_chat(request_id: str, request: Request):
+    """Start a requirements session in the chat's repository and branch from the
+    confirmed (edited) preview."""
+    _check_request_id(request_id, preparation=True)
+    content_length = request.headers.get("content-length")
+    try:
+        if content_length and int(content_length) > MAX_START_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="The request is too large.")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid content length.") from exc
+    raw = await request.body()
+    if len(raw) > MAX_START_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="The request is too large.")
+    try:
+        body = ChatRequirementsBody.model_validate_json(raw)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=validation_detail(exc.errors())) from exc
+    try:
+        created = await start_requirements_session(
+            request_id, body.task, body.kind, [item.model_dump() for item in body.requirements])
+    except Exception as exc:
+        raise http_error(exc) from exc
+    return created
