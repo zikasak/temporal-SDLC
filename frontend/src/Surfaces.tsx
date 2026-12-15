@@ -67,6 +67,21 @@ function sameDigest(a: SurfaceApproval, b: SurfaceApproval) {
   return a.repository.toLowerCase() === b.repository.toLowerCase() && a.surface === b.surface && a.digest === b.digest;
 }
 
+/** The row with the decision the server recorded on its digest: only the status, who
+ * decided and the rejection notice change; the row keeps its own source, branch, delivery
+ * and whether it is current. A row that is no longer current is not changed. */
+function withDecision(item: SurfaceApproval, updated: SurfaceApproval): SurfaceApproval {
+  if (!sameDigest(item, updated) || !item.current) return item;
+  return {
+    ...item,
+    status: updated.status,
+    decided_by: updated.decided_by,
+    decided_at: updated.decided_at,
+    rejection_notice: updated.rejection_notice,
+    rejection_notice_url: updated.rejection_notice_url,
+  };
+}
+
 /** Whether the signed-in user is the administrator: the app provides it from the user it
  * holds (GET /auth/me at sign-in), so it follows the user across sign-out and sign-in. */
 export const AdministratorContext = createContext(false);
@@ -158,7 +173,7 @@ export function RunnerApprovals({ approvals }: { approvals: SurfaceApproval[] })
   const admin = useIsAdmin();
   const [decided, setDecided] = useState<SurfaceApproval[]>([]);
   if (!approvals.length) return null;
-  const shown = approvals.map((item) => decided.find((other) => sameDigest(other, item)) ?? item);
+  const shown = approvals.map((item) => decided.reduce(withDecision, item));
   const waiting = shown.some((item) => item.status === "pending");
   const rejected = shown.some((item) => item.status === "rejected");
   return (
@@ -203,7 +218,7 @@ export default function SurfaceSettings({ admin: given }: { admin?: boolean }) {
   }, []);
 
   function decided(updated: SurfaceApproval) {
-    setItems((current) => (current ?? []).map((item) => sameDigest(item, updated) ? updated : item));
+    setItems((current) => (current ?? []).map((item) => withDecision(item, updated)));
   }
 
   const repositories = [...new Set((items ?? []).map((item) => item.repository))];

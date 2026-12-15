@@ -107,11 +107,15 @@ class Publication(FlowBase):
                 'architecture': self.spec.architecture,
                 'architecture_structure': self.spec.architecture_structure,
             })
-            if self.spec.onboarding and self.spec.surface_files:
+            if self.spec.onboarding and (
+                    self.spec.surface_files or self.spec.http_surface is False):
                 # The surfaces the onboarding drafted and smoke-tested are published with
-                # it; without an http surface so is no API.
+                # it; without an http surface so is no API, whether or not any surface
+                # is left.
                 contract = cast(RepositoryContract, {
-                    **contract, 'surface_files': self.spec.surface_files,
+                    **contract,
+                    **({'surface_files': self.spec.surface_files}
+                       if self.spec.surface_files else {}),
                     **({'http_surface': False} if self.spec.http_surface is False else {})})
             if self.spec.brief and self.spec.kind in CHANGE_KINDS:
                 # The repository's contract grows by what the change required of the service;

@@ -1,9 +1,12 @@
 """The digest of a surface's runner code and the diff of it against an approved version.
 
 The digest covers the surface's descriptor entry, its runner Dockerfile or build script,
-its run script and every file they reference, in a fixed order, so any change of any of
-them gives another digest and the administrator's approval of the earlier one no longer
-applies (FR-338, FR-339). Each surface has its own: a change to one never revokes another.
+its run script, its authoring guide and the support files of the runner they reference
+inside the runner's directory, in a fixed order, so any change of any of them gives another
+digest and the administrator's approval of the earlier one no longer applies (FR-338,
+FR-339). Never the surface's tests or the application: `.` or a build context does not pull
+the repository in, so ordinary deliveries leave the digest unchanged. Each surface has its
+own: a change to one never revokes another.
 """
 
 import difflib
@@ -89,24 +92,64 @@ def _inside_directory(root: Path, path: Path) -> Path | None:
     return resolved if resolved.is_dir() and path.is_dir() else None
 
 
-def _references(root: Path, owner: str, text: str) -> list[Path]:
-    """The files and directories of the repository a script or Dockerfile names: any of its
-    words that is a relative path to a regular file or a directory, from the repository's
-    root or the script's own directory. `.` names the whole repository."""
+def _under(relative: str, directory: str) -> bool:
+    """Whether the repository path `relative` is `directory` or inside it."""
+    directory = directory.strip('/')
+    return bool(directory) and (relative == directory or relative.startswith(directory + '/'))
+
+
+class _Scope:
+    """What of the repository may be part of a surface's runner: the runner's own files,
+    never the surface's tests or the application the tests are about."""
+
+    def __init__(self, surface: Surface) -> None:
+        self.runner_dir = surface.runner_dir.strip('/')
+        self.tests_dir = surface.tests_dir.strip('/')
+
+    def tests(self, relative: str) -> bool:
+        return _under(relative, self.tests_dir)
+
+    def allows(self, relative: str, is_dir: bool) -> bool:
+        """Whether a file or directory a runner file names is a support file of the
+        runner: inside the runner's directory, and never the repository's root, its tests
+        or a directory that holds them."""
+        if not relative or relative == '.' or self.tests(relative):
+            return False
+        if self.tests_dir and is_dir and _under(self.tests_dir, relative):
+            return False
+        if self.runner_dir:
+            return _under(relative, self.runner_dir)
+        # A runner at the root of the repository: its single named files only.
+        return not is_dir
+
+
+def _references(root: Path, owner: str, text: str, scope: _Scope, *,
+                anywhere: bool = False) -> list[Path]:
+    """The support files of a runner a script or Dockerfile names: any of its words that
+    is a relative path to a regular file or a directory, from the script's own directory,
+    the runner's directory or the repository's root, that the scope allows. `.` never
+    names the repository. With `anywhere`, a regular file outside the tests is allowed."""
     found: list[Path] = []
-    directory = Path(owner).parent
+    directories = [Path(owner).parent, Path(scope.runner_dir), Path('')]
     for word in sorted(set(_WORD.findall(text))):
         word = word.strip(',=')
         if word not in ('.', './'):
             # A sentence's full stop is no part of a path; a leading one (`.sdlc/`) is.
             word = word.rstrip('.,=')
-        if not word or word.startswith('/') or '..' in word.split('/'):
+        if not word or word in ('.', './') or word.startswith('/') or '..' in word.split('/'):
             continue
-        for base in (Path(''), directory):
-            candidate = _inside(root, root / base / word)
+        for base in directories:
+            path = root / base / word
+            candidate = _inside(root, path)
+            is_dir = False
             if candidate is None:
-                candidate = _inside_directory(root, root / base / word)
-            if candidate is not None:
+                candidate = _inside_directory(root, path)
+                is_dir = True
+            if candidate is None:
+                continue
+            relative = _relative(root, candidate)
+            if scope.allows(relative, is_dir) or (
+                    anywhere and not is_dir and not scope.tests(relative)):
                 found.append(candidate)
                 break
     return found
@@ -135,16 +178,19 @@ class _Tail:
                 f'directories, by path, size and content hash: sha256:{self._hasher.hexdigest()}\n')
 
 
-def _members(root: Path, directory: Path, tail: _Tail) -> list[Path]:
+def _members(root: Path, directory: Path, tail: _Tail, scope: _Scope) -> list[Path]:
     """Every regular file under the directory, in a fixed order, links out of the
-    repository and the directories no runner is made of left out. The first
-    MAX_HASHED_FILES are returned; the rest go into `tail`, never dropped."""
+    repository, the directories no runner is made of and the surface's tests left out.
+    The first MAX_HASHED_FILES are returned; the rest go into `tail`, never dropped."""
     members: list[Path] = []
+    base = root.resolve()
     for current, names, files in os.walk(directory, followlinks=False):
-        names[:] = sorted(name for name in names if name not in SKIPPED_DIRS)
+        names[:] = sorted(
+            name for name in names if name not in SKIPPED_DIRS
+            and not scope.tests((Path(current) / name).relative_to(base).as_posix()))
         for name in sorted(files):
             member = _inside(root, Path(current) / name)
-            if member is None:
+            if member is None or scope.tests(_relative(root, member)):
                 continue
             if len(members) < MAX_HASHED_FILES:
                 members.append(member)
@@ -160,14 +206,20 @@ def collect(root: Path, surface: Surface) -> dict[str, str]:
     files: dict[str, str] = {
         f'{DESCRIPTOR_PATH}#{surface.name}': json.dumps(surface.entry, sort_keys=True,
                                                         indent=2, default=str) + '\n'}
+    scope = _Scope(surface)
     pending: list[tuple[Path, int]] = []
-    for path in (surface.runner, surface.run):
+    for path in (surface.runner, surface.run, *([surface.authoring] if surface.authoring else [])):
         candidate = _inside(root, root / path)
         if candidate is not None:
             pending.append((candidate, 0))
         else:
             # A runner file that is missing is part of what is approved too.
             files[path] = '<missing>\n'
+    if surface.list_command:
+        # The script the list command runs, when it names one; never the tests.
+        pending.extend((item, MAX_DEPTH) for item in _references(
+            root, surface.runner, surface.list_command, scope, anywhere=True)
+            if item.is_file())
     seen: set[str] = set()
     # What the file bound left out: still covered, by one hash of its files.
     overflow: list[Path] = []
@@ -181,7 +233,7 @@ def collect(root: Path, surface: Surface) -> dict[str, str]:
         if path.is_dir():
             # Every file of a referenced directory is part of the runner; what the files
             # of the references of those do not name is not followed.
-            for member in _members(root, path, tail):
+            for member in _members(root, path, tail, scope):
                 if _relative(root, member) not in seen:
                     pending.append((member, MAX_DEPTH))
             continue
@@ -194,7 +246,8 @@ def collect(root: Path, surface: Surface) -> dict[str, str]:
             continue
         files[relative] = text
         if depth < MAX_DEPTH:
-            pending.extend((item, depth + 1) for item in _references(root, relative, text))
+            pending.extend((item, depth + 1)
+                           for item in _references(root, relative, text, scope))
     if tail.count:
         files[f'{DESCRIPTOR_PATH}#{surface.name}/tail-files'] = tail.text()
     if overflow:
