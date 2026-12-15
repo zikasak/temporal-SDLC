@@ -336,6 +336,21 @@ def get_language(name: str | None) -> Language:
     return language
 
 
+def neutral_language() -> Language:
+    """A language-neutral setup for work on a project whose language is not registered,
+    such as the review of an onboarding of a project without an http surface: no build
+    directories to skip, no static checks and no service, tests or generator of its own,
+    in the same agent image the registered languages use."""
+    return Language(
+        name='', label='language-neutral', generator_args=None, build_dirs=(),
+        implementation=Implementation(instructions='', contract_paths=(), test_dirs=()),
+        test_reports=TestReports(directory='', pattern=''),
+        test_suite=TestSuite(
+            template=Path(), instructions='', published=(), test_glob='',
+            test_cases=lambda project: {}, case_id=lambda class_name, name: f'{class_name}#{name}'),
+        agent_dockerfile=Path(__file__).resolve().parents[1] / 'agent_workflows' / 'Dockerfile')
+
+
 def _discover() -> None:
     """Import every language package of this directory, which registers itself."""
     for module in sorted(pkgutil.iter_modules(__path__), key=lambda item: item.name):

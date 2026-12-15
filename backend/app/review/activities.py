@@ -31,7 +31,7 @@ from app.github.checkout import (
 from app.implementation.activities import (
     SEAM_DIR, checkout_parts, copy_service, is_service_file, is_unit_test_file,
 )
-from app.languages import RUNTIME_FILE, Language, StaticCheck, part_languages
+from app.languages import RUNTIME_FILE, Language, StaticCheck, neutral_language, part_languages
 from app.requirements.document import without_repeated_tables
 from app.routing.parts import component_suite, read_routed_parts
 from app.test_generation.activities import copy_test_suite
@@ -569,6 +569,17 @@ def _paused_dir(artifact_dir: Path, part: int, continuing: bool) -> Path:
     return shared if kept == part + 1 else own
 
 
+def review_language(context: dict[str, Any]) -> Language:
+    """The language the review runs in. The review of an onboarding of a project without an
+    http surface reviews the drafted surface files and the contract only, with no
+    contract suite, so a project whose language is not registered is reviewed in a
+    language-neutral setup without language-specific static checks (NFR-23)."""
+    if (not context.get('language') and context.get('onboarding')
+            and context.get('contract_tests') is False):
+        return neutral_language()
+    return session_language(context.get('language'))
+
+
 def count_review_parts(language: Language, session_dir: Path, context: dict[str, Any],
                        record: list[dict[str, Any]], round_id: str) -> int:
     """The number of parts the round's changes are reviewed in, as the run of each part
@@ -589,7 +600,7 @@ async def plan_review_parts(session_id: str, context: dict[str, Any]) -> dict[st
         raise ApplicationError('Invalid session ID', non_retryable=True)
     context = {key: value for key, value in context.items()
                if key not in (ANSWERS_KEY, RESUME_KEY, PART_KEY)}
-    language = session_language(context.get('language'))
+    language = review_language(context)
     session_dir = GENERATED_CODE_DIR / session_id
     scope = context.get(SCOPE_KEY)
     if scope is not None and scope not in SCOPE_TARGETS:
@@ -650,7 +661,7 @@ async def run_review(session_id: str, context: dict[str, Any]) -> dict[str, Any]
     part = int(context.get(PART_KEY) or 0)
     context = {key: value for key, value in context.items()
                if key not in (ANSWERS_KEY, RESUME_KEY, PART_KEY)}
-    language = session_language(context.get('language'))
+    language = review_language(context)
     session_dir = GENERATED_CODE_DIR / session_id
     # A stage review keeps its findings and paused agent apart from the delivery's review;
     # a resumed review is given the same context, its scope included.

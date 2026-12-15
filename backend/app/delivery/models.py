@@ -425,11 +425,32 @@ def surface_reproduce_request(attempt: int) -> dict[str, Any]:
             'failing_tests': 0}
 
 
+def _surface_passing_tests(record: dict[str, Any],
+                           files: list[str] | None) -> list[str] | None:
+    """The new tests of one surface that did not fail in its baseline run: the report's
+    cases whose file is one the surface's author added or changed (TR-33: identity comes
+    from the report). None when the report cannot tell the new tests apart: it names no
+    file, or no case's file is one of the author's."""
+    cases = record.get('cases')
+    if not files or not cases:
+        return None
+    wanted = {path.strip('/') for path in files}
+    new = [case for case in cases
+           if case.get('file') and case['file'].lstrip('./').strip('/') in wanted]
+    if not new:
+        return None
+    return [case['identity'] for case in new if case['outcome'] not in ('failed', 'error')]
+
+
 def judge_surface_baseline(result: dict[str, Any] | None, names: list[str],
+                           changed: dict[str, list[str]] | None = None,
                            ) -> tuple[BaselineStatus, str | None, list[str]]:
     """What the run of the surfaces' new tests against the repository as it is proves: that
-    every surface's tests fail there (`reproduced`), or why not. The surfaces whose tests
-    passed are returned third: their authors rewrite them."""
+    every new test of every surface fails there (`reproduced`), or why not. The new tests
+    are the report's cases from the files the surface's author added or changed
+    (`changed`, by surface); when a report names no such file, the surface counts as
+    reproduced when its run failed at all. The surfaces with new tests that passed are
+    returned third, their tests named in the message: their authors rewrite them."""
     records = {item['surface']: item for item in (result or {}).get('surfaces') or []}
     errors = [f'{name}: {records.get(name, {}).get("error") or "no result"}' for name in names
               if name not in records or records[name].get('status') == 'error'
@@ -438,11 +459,23 @@ def judge_surface_baseline(result: dict[str, Any] | None, names: list[str],
         return 'error', ('The new tests of the surfaces could not be run against the code as '
                          'the repository holds it'
                          + (f' ({"; ".join(errors)[:600]}).' if errors else '.')), []
-    passing = [name for name in names if records[name].get('status') != 'failed']
+    passing: list[str] = []
+    named: list[str] = []
+    for name in names:
+        new_passing = _surface_passing_tests(records[name], (changed or {}).get(name))
+        if new_passing is None:
+            # The report cannot say which tests are new: the run has to have failed.
+            if records[name].get('status') != 'failed':
+                passing.append(name)
+        elif new_passing:
+            passing.append(name)
+            named += [f'{name}: {test}' for test in new_passing]
     if passing:
+        which = (f'The new tests that do not fail: {", ".join(named[:NAMED_TESTS])} '
+                 f'({len(named)}). ' if named else '')
         return 'not_reproduced', (
             f'The tests of the surfaces {", ".join(passing)} do not fail against the code as '
-            'the repository holds it, so the problem was not reproduced and nothing was '
+            f'the repository holds it. {which}The problem was not reproduced, so nothing was '
             'changed.'), passing
     return 'reproduced', None, []
 

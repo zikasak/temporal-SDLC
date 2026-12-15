@@ -16,6 +16,7 @@ from temporalio.exceptions import ApplicationError
 
 from app.asyncio_utils import run_sync
 from app.agent_workflows.host import session_language
+from app.languages import neutral_language
 from app.api_design.models import ApiDesignState, ApiModel
 from app.api_design.openapi import DOCUMENT_FILENAME as OPENAPI_FILENAME
 from app.api_design.openapi import api_problems, render_openapi
@@ -648,12 +649,14 @@ async def publish_onboarding_from(
 
     Reads the workspace's checkout, service, unit tests and contract tests; the contract
     written is `contract`."""
-    registered = session_language(contract['language'])
+    # A project without an http surface has no service image, HTTP contract tests or root
+    # Dockerfile to publish: its contract and its surface files are, and it needs no
+    # registered language (NFR-23).
+    http = contract.get('http_surface') is not False
+    registered = (session_language(contract['language']) if http or contract['language']
+                  else neutral_language())
     service_files = partial(is_service_file, registered)
     target, service, suite = workspace.checkout, workspace.service, workspace.suite
-    # A project without an http surface has no service image, HTTP contract tests or root
-    # Dockerfile to publish: its contract and its surface files are.
-    http = contract.get('http_surface') is not False
     needed = (target, service, suite) if http else (target,)
     if not await run_sync(all, (item.is_dir() for item in needed)):
         raise ApplicationError("The verified sources or the repository checkout are unavailable.",

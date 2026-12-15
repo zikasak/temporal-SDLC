@@ -298,6 +298,12 @@ class Stages(FlowBase):
                     f'The tests of surface {name} could not be '
                     f'{"repaired" if repair else "written"}.', exc)
                 return
+            previous = (self.progress.surface_tests or {}).get(name)
+            if repair and repair.get('reproduce') and previous:
+                # A rewrite changes only what the baseline showed wrong; the files of the
+                # earlier round are still new tests of the change.
+                tests = {**tests, 'changed': sorted({*(previous.get('changed') or []),
+                                                     *(tests.get('changed') or [])})}
             self.progress.surface_tests = {**(self.progress.surface_tests or {}), name: tests}
 
         await asyncio.gather(*(write(name) for name in (

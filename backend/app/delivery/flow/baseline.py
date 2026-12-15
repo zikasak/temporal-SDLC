@@ -182,7 +182,9 @@ class Baseline(FlowBase):
         self.progress.surface_baseline = result
         if not self._suites_written():
             self.progress.baseline = cast(VerificationResult, result)
-        status, error, passing = judge_surface_baseline(result, names)
+        changed = {name: list(tests.get('changed') or [])
+                   for name, tests in (self.progress.surface_tests or {}).items()}
+        status, error, passing = judge_surface_baseline(result, names, changed)
         self._unreproduced_surfaces = passing
         self.progress.baseline_status, self.progress.baseline_error = status, error
         workflow.logger.info('Surface baseline run: %s', status)

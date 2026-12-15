@@ -72,6 +72,9 @@ class SurfaceRun:
                 'test_failures': failures[:MAX_FAILURE_DETAILS],
                 'details_truncated': len(failures) > MAX_FAILURE_DETAILS,
                 'identities': [case.identity for case in self.cases][:1000],
+                # Each test's file and outcome, which tell the new tests' results apart.
+                'cases': [{'identity': case.identity, 'file': case.file,
+                           'outcome': case.outcome} for case in self.cases][:1000],
                 'log': self.log, 'error': self.error,
                 'duration_seconds': round(self.duration_seconds, 3)}
 

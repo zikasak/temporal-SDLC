@@ -144,7 +144,7 @@ def write_contract(repository: Path, contract: RepositoryContract) -> None:
         API_FILENAME: _json(contract['api']),
         OPENAPI_FILENAME: render_openapi(contract['api'])})
     for name, text in {
-        LANGUAGE_FILENAME: _json({'name': contract['language']}),
+        LANGUAGE_FILENAME: _json({'name': contract['language'] or ''}),
         REQUIREMENTS_FILENAME: _json(published_requirements(contract['requirements'])),
         NARRATIVE_FILENAME: contract['requirements_document'],
         **api_files,
