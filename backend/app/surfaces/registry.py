@@ -88,6 +88,12 @@ def all_routes() -> tuple[str, ...]:
     return tuple([*routes, *(route for route in FALLBACK_ROUTES if route not in routes)])
 
 
+# The HTTP kind is registered first: its route, `contract`, is the one the delivery always
+# had, and the routes are listed in this order.
+http = register(SurfaceKind(
+    name='http', label='HTTP API', route='contract', declared=True, needs_service=True,
+    description=('The criterion is observed over HTTP against the running service, by '
+                 'contract tests written from the OpenAPI document.')))
 component = register(SurfaceKind(
     name='component', label='Component', route='component', declared=False,
     description=FALLBACK_ROUTES['component']))
@@ -95,12 +101,43 @@ browser = register(SurfaceKind(
     name='browser', label='Browser page', route='browser', declared=False,
     description=('The criterion is observed in a real browser on a page of a part\'s built '
                  'web client, through a page contract.')))
-http = register(SurfaceKind(
-    name='http', label='HTTP API', route='contract', declared=True, needs_service=True,
-    description=('The criterion is observed over HTTP against the running service, by '
-                 'contract tests written from the OpenAPI document.')))
 command = register(SurfaceKind(
     name='command', label='Command', route='command', declared=True,
     description=('The criterion is observed by the repository\'s own runner, which the '
                  'descriptor defines: it drives the application however the repository '
                  'says and writes JUnit XML.')))
+
+
+def route_names(offered: tuple[str, ...] | list[str] | None = None) -> tuple[str, ...]:
+    """The routes the routing agent may choose from: those of the kinds in `offered` (kind
+    names; every registered kind when None) and the fallback routes, which are always
+    available (FR-337)."""
+    routes = [kind.route for kind in _KINDS.values() if offered is None or kind.name in offered]
+    # A fallback route a kind owns (the component seam) needs the kind: a language without
+    # component contracts has no seam to route to. The others are always there.
+    return tuple([*routes, *(route for route in FALLBACK_ROUTES
+                             if route not in routes and kind_of_route(route) is None)])
+
+
+def kind_name_of(route: str | None) -> str | None:
+    """The name of the kind a route is observed through; None for a fallback route."""
+    kind = kind_of_route(route) if route else None
+    return kind.name if kind else None
+
+
+def describe_routes(offered: tuple[str, ...] | list[str] | None = None,
+                    surfaces: list[dict[str, str]] | None = None) -> str:
+    """The list of routes the routing agent's prompt gives, assembled from the registered
+    kinds' descriptions and the fallback routes. `surfaces` are the project's declared
+    surfaces that are offered (`name`, `kind`, `description`), listed under their kind's
+    route."""
+    lines: list[str] = []
+    for route in route_names(offered):
+        kind = kind_of_route(route)
+        text = kind.description if kind else FALLBACK_ROUTES[route]
+        lines.append(f'- `{route}`: {text}')
+        if kind and kind.declared and kind.name != 'http':
+            for surface in surfaces or []:
+                if surface.get('kind') == kind.name:
+                    lines.append(f'    surface `{surface["name"]}`: {surface.get("description", "")}')
+    return '\n'.join(lines)

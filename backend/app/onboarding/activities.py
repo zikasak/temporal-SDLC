@@ -33,6 +33,8 @@ from app.tools import api_design as api_design_tools
 from app.tools import architecture as architecture_tools
 from app.tools import questions as question_tools
 from app.tools import repository as repository_tools
+from app.tools import surfaces as surface_tools
+from app.surfaces import drafting as surface_drafting
 from app.skills.service import agent_skills
 from app.tools import requirements as requirements_tools
 from app.llm.limits import AGENT_RECURSION_LIMIT
@@ -283,3 +285,72 @@ async def _architecture_turn(state: OnboardingState, root: Path,
     return {"reply": reply, "questions": asked.questions, "requirements": state.requirements,
             "api": state.api, "language": state.language,
             "architecture_structure": updated, "conflicts": conflicts}
+
+
+SURFACE_MESSAGE = (
+    "Detect the surfaces of the project in this repository from its code and record each "
+    "with propose_surface. Read the code first. Then briefly say which surfaces you "
+    "recorded and why."
+)
+
+
+def _http_glob(language: str | None) -> str:
+    """The test glob of the HTTP contract suite of the project's language."""
+    from app.languages import UnsupportedLanguage, get_language
+
+    try:
+        return get_language(language or '').test_suite.test_glob
+    except UnsupportedLanguage:
+        return f'{surface_drafting.HTTP_TESTS_DIR}/**/*'
+
+
+@activity.defn
+@trace_activity('onboarding-surfaces', feature='onboarding', as_type='agent')
+async def draft_onboarding_surfaces(state: OnboardingState) -> dict[str, Any]:
+    """Detect the project's surfaces from its code and draft their files: `.sdlc/surfaces.yaml`
+    and, for each command surface, its runner Dockerfile, run script, AUTHORING.md and a
+    smoke test. An http surface is recorded only when the project serves HTTP. Returns the
+    `surfaces` (OnboardingSurface entries, smoke test not started), `http_surface` and the
+    `surface_files`; nothing has been built or run."""
+    workflow_id = activity.info().workflow_id
+    assert workflow_id is not None  # run by the onboarding's workflow
+    root = repository_checkout.checkout_path(GENERATED_CODE_DIR, workflow_id)
+    repository = (await run_sync(repository_tools.build, root)
+                  if await run_sync(root.is_dir) else [])
+    if not repository:
+        raise ApplicationError("The repository checkout is unavailable.")
+    skills = await agent_skills(root, 'api_design')
+    context = surface_tools.SurfacesContext()
+    tools = [*surface_tools.build(context), *repository, *skills.tools]
+    messages = [SystemMessage(content=(
+        "You are a senior engineer working out what the tests of an existing project can "
+        "observe. Its Git repository is checked out for you; read it with list_files, "
+        "search_files and read_file (paths are relative to the repository root)."
+        f"{surface_tools.GUIDANCE}{skills.guidance}")), HumanMessage(content=SURFACE_MESSAGE)]
+    try:
+        model = await get_model('api_design')
+        graph = get_message_graph(tools, until=lambda: False, model=model)
+        async with native_session(model, _conversation("onboarding-surfaces")):
+            await interview(graph, messages,
+                            langchain_config(recursion_limit=AGENT_RECURSION_LIMIT,
+                                             run_name='onboarding-surfaces-with-tools'),
+                            lambda: False)
+    except GraphRecursionError:
+        activity.logger.warning("The surface drafting hit the recursion limit")
+    except ValueError as exc:
+        activity.logger.warning("Surface drafting failed: %s", exc)
+        raise ApplicationError(str(exc), non_retryable=True) from exc
+    proposals = list(context.proposals.values())
+    if not proposals:
+        # No surface the LLM could detect: the project is drafted as it always was.
+        return {"surfaces": [], "http_surface": None, "surface_files": None}
+    try:
+        files = surface_drafting.build_files(proposals, _http_glob(state.language))
+    except ValueError as exc:
+        raise ApplicationError(str(exc), non_retryable=True) from exc
+    return {"surfaces": [{"name": item.name, "kind": item.kind,
+                          "description": item.description.strip(),
+                          "smoke_test": "not_started", "excluded": False, "error": None}
+                         for item in proposals],
+            "http_surface": any(item.kind == "http" for item in proposals),
+            "surface_files": files}

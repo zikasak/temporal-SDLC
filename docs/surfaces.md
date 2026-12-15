@@ -58,6 +58,45 @@ earlier approval no longer applies; the other surfaces keep theirs.
   delivery, and its task flow closes as cancelled. The workflow code is behind the
   `surface-runner-approval` patch.
 
+* A delivery's runner files are the base branch's; its own branch's are used only when the
+  digest of the files that would run is approved (`select_surfaces` in
+  `surfaces/activities.py`). The digest also covers every file under a directory the
+  Dockerfile or run script names (`COPY tests/cli /t`, `COPY . .`), bounded: past
+  `MAX_FILES` the remaining files are covered by one hash entry, so a change still changes
+  the digest.
+* A decision applies to the digest wherever it was seen: every delivery waiting on it gets
+  the `runner_decided` signal, and a rejection is announced on each one's pull request.
+
+## Routing and verification
+
+The routing prompt, the allowed routes and the route checks come from the registry
+(`registry.route_names`, `describe_routes`, `kind_name_of`), not from route literals. The
+routing is offered the `command` route only for the base branch's declared surfaces whose
+current digest is approved (`routing.activities.offered_surfaces`), a `contract` route only
+unless the descriptor declares surfaces without an http one, and the `component` and
+`browser` routes as before; `unobservable` and `already_met` are always there. A `command`
+route names its `surface`.
+
+Verification runs each surface the criteria were routed to through its runner
+(`verify_surfaces` activity, `surfaces/runner.py`): the runner Dockerfile is built with the
+candidate tree as context, the image runs its run script as its command with `REPORT_DIR`
+(`/reports`) set, in the usual confinement and without a network (an http surface gets the
+service on its own network as `service:8080`, `SERVICE_BASE_URL`), and the JUnit XML it
+wrote is read with `junit.parse_directory`. The HTTP service/runner pair is started only for
+an http surface; a project without one routes nothing to `contract`.
+
+## Onboarding
+
+For a full onboarding the LLM detects the surfaces (`draft_onboarding_surfaces`, tool
+`propose_surface`), and `surfaces/drafting.py` turns them into `.sdlc/surfaces.yaml`, each
+command surface's runner Dockerfile, `run-tests.sh`, `AUTHORING.md` and smoke test. Before
+the delivery starts, `smoke_test_surfaces` builds and runs each one in the sandbox without
+waiting for approval; one that fails or writes no JUnit XML is excluded from the files and
+reported in the session's `surfaces`. Without an http surface the session has no API
+problems to fix, and its delivery writes no service, HTTP contract tests, root Dockerfile,
+`api.json` or `openapi.yaml`: the drafted surfaces are what is verified, and their files are
+published with the contract.
+
 The web client shows the approvals in the Settings page's *Surfaces* section and in a
 delivery's flow panel; only the administrator sees Approve and Reject.
 

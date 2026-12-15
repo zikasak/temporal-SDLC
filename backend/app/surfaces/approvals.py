@@ -197,10 +197,11 @@ async def approved_surfaces(full_name: str, digests: dict[str, str]) -> set[str]
 
 
 async def decide(full_name: str, surface: str, digest: str, decision: str,
-                 login: str) -> tuple[dict[str, Any], bool]:
+                 login: str) -> tuple[dict[str, Any], bool, list[dict[str, Any]]]:
     """Record the administrator's decision on a digest, replacing an earlier one. The row
     returned is the digest's most recently seen one; the flag says whether the decision
-    changed anything (the same decision again changes nothing). Raises NotFound for an
+    changed anything (the same decision again changes nothing); the list holds every
+    current row of the digest, wherever it was seen, with the decision applied. Raises NotFound for an
     unknown repository, surface or digest and NotCurrent when the runner files changed
     since."""
     if decision not in ('approve', 'reject'):
@@ -227,8 +228,10 @@ async def decide(full_name: str, surface: str, digest: str, decision: str,
                     "decided_at = now(), rejection_notice = NULL, rejection_notice_url = NULL "
                     "WHERE id = ANY(%s)", (status, login, [row['id'] for row in current]))
             cursor = await conn.execute(
-                f"SELECT * FROM ({_VIEW}) v WHERE id = %s", (current[0]['id'],))
-            return await cursor.fetchone(), changed  # type: ignore[return-value]
+                f"SELECT * FROM ({_VIEW}) v WHERE id = ANY(%s) "
+                "ORDER BY seen_at DESC, id DESC", ([row['id'] for row in current],))
+            decided_rows = list(await cursor.fetchall())
+            return decided_rows[0], changed, decided_rows
 
 
 async def set_rejection_notice(row_id: int, notice: str, url: str | None) -> dict[str, Any]:

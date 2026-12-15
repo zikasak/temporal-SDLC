@@ -85,7 +85,14 @@ def parse_directory(directory: Path, root: Path | None = None) -> list[Case]:
         raise ReportError('The run script wrote no JUnit XML to $REPORT_DIR.')
     cases: list[Case] = []
     for report in reports:
-        cases.extend(parse_report(report.read_bytes(), root))
+        try:
+            # The size is checked before the file is read into memory.
+            if report.stat().st_size > MAX_REPORT_BYTES:
+                raise ReportError('A JUnit report is larger than the limit.')
+            data = report.read_bytes()
+        except OSError:
+            raise ReportError('A JUnit report cannot be read.') from None
+        cases.extend(parse_report(data, root))
     if not cases:
         raise ReportError('The JUnit reports hold no test.')
     return cases

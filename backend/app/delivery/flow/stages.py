@@ -212,11 +212,14 @@ class Stages(FlowBase):
             await self._repair_suites(repair, suite)
             return
         component = {} if repair else self._component_routes()
+        # Criteria routed to a declared surface are proved by its runner, not by the
+        # contract tests: those are given the criteria routed to them alone.
+        surfaces = bool(self._surface_names())
         routes = {requirement: {'route': route['route'], 'reason': route['reason']}
                   for requirement, route in (self.progress.routing or {}).items()
-                  if route['route'] == 'contract'} if component else None
+                  if route['route'] == 'contract'} if component or surfaces else None
         authors = [self._generate_component_tests(component)] if component else []
-        if routes or not component:
+        if routes or not (component or surfaces):
             authors.append(self._generate_contract_tests(repair, routes))
         await asyncio.gather(*authors)
 

@@ -9,6 +9,7 @@ applies (FR-338, FR-339). Each surface has its own: a change to one never revoke
 import difflib
 import hashlib
 import json
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,8 +17,15 @@ from pathlib import Path
 from app.surfaces.descriptor import DESCRIPTOR_PATH, Descriptor, Surface
 
 MAX_FILES = 300
+# Files of referenced directories beyond MAX_FILES are covered by one hash of their paths and
+# contents, so a change to any of them changes the digest; past this many, by path and size.
+MAX_HASHED_FILES = 20_000
 MAX_FILE_BYTES = 512 * 1024
 MAX_DEPTH = 6
+# Directories that are never part of a runner: version control and dependency or build
+# output a runner's build recreates.
+SKIPPED_DIRS = frozenset({'.git', 'node_modules', '__pycache__', '.venv', 'venv', 'target',
+                          'dist', 'build'})
 MAX_DIFF_CHARS = 200_000
 # A word of a script that may name a file of the repository.
 _WORD = re.compile(r'[A-Za-z0-9_@%+=,./-]+')
@@ -69,22 +77,53 @@ def _file_hash(path: Path) -> str:
     return hasher.hexdigest()
 
 
+def _inside_directory(root: Path, path: Path) -> Path | None:
+    """The directory `path` of the repository, when it is one inside `root` and not a link
+    out of it."""
+    try:
+        resolved = path.resolve(strict=True)
+        resolved.relative_to(root.resolve())
+    except (OSError, ValueError, RuntimeError):
+        return None
+    return resolved if resolved.is_dir() and path.is_dir() else None
+
+
 def _references(root: Path, owner: str, text: str) -> list[Path]:
-    """The files of the repository a script or Dockerfile names: any of its words that is
-    a relative path to a regular file, from the repository's root or the script's own
-    directory."""
+    """The files and directories of the repository a script or Dockerfile names: any of its
+    words that is a relative path to a regular file or a directory, from the repository's
+    root or the script's own directory. `.` names the whole repository."""
     found: list[Path] = []
     directory = Path(owner).parent
-    for word in set(_WORD.findall(text)):
-        word = word.strip('.,=')
-        if not word or word.startswith('/') or '..' in word.split('/') or word in ('.', './'):
+    for word in sorted(set(_WORD.findall(text))):
+        word = word.strip(',=')
+        if word not in ('.', './'):
+            # A sentence's full stop is no part of a path; a leading one (`.sdlc/`) is.
+            word = word.rstrip('.,=')
+        if not word or word.startswith('/') or '..' in word.split('/'):
             continue
         for base in (Path(''), directory):
             candidate = _inside(root, root / base / word)
+            if candidate is None:
+                candidate = _inside_directory(root, root / base / word)
             if candidate is not None:
                 found.append(candidate)
                 break
     return found
+
+
+def _members(root: Path, directory: Path) -> list[Path]:
+    """Every regular file under the directory, in a fixed order, links out of the
+    repository and the directories no runner is made of left out; bounded."""
+    members: list[Path] = []
+    for current, names, files in os.walk(directory, followlinks=False):
+        names[:] = sorted(name for name in names if name not in SKIPPED_DIRS)
+        for name in sorted(files):
+            member = _inside(root, Path(current) / name)
+            if member is not None:
+                members.append(member)
+            if len(members) >= MAX_HASHED_FILES:
+                return members
+    return members
 
 
 def collect(root: Path, surface: Surface) -> dict[str, str]:
@@ -103,12 +142,24 @@ def collect(root: Path, surface: Surface) -> dict[str, str]:
             # A runner file that is missing is part of what is approved too.
             files[path] = '<missing>\n'
     seen: set[str] = set()
-    while pending and len(files) < MAX_FILES:
+    # What the file bound left out: still covered, by one hash of its files.
+    overflow: list[Path] = []
+    while pending:
         path, depth = pending.pop(0)
         relative = _relative(root, path)
         if relative in seen:
             continue
         seen.add(relative)
+        if path.is_dir():
+            # Every file of a referenced directory is part of the runner; what the files
+            # of the references of those do not name is not followed.
+            for member in _members(root, path):
+                if _relative(root, member) not in seen:
+                    pending.append((member, MAX_DEPTH))
+            continue
+        if len(files) >= MAX_FILES:
+            overflow.append(path)
+            continue
         text = _read(path)
         if text is None:
             files[relative] = f'sha256:{_file_hash(path)}\n'
@@ -116,6 +167,11 @@ def collect(root: Path, surface: Surface) -> dict[str, str]:
         files[relative] = text
         if depth < MAX_DEPTH:
             pending.extend((item, depth + 1) for item in _references(root, relative, text))
+    if overflow:
+        listing = '\n'.join(f'{_relative(root, path)} sha256:{_file_hash(path)}'
+                            for path in sorted(overflow, key=lambda item: _relative(root, item)))
+        files[f'{DESCRIPTOR_PATH}#{surface.name}/more-files'] = (
+            f'{len(overflow)} more files of the runner, by content hash:\n{listing}\n')
     return files
 
 

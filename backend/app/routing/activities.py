@@ -31,6 +31,10 @@ from app.languages.python.component_contract.make_stub import (
 from app.requirements.document import without_repeated_tables
 from app.review.activities import record_baseline
 from app.routing.agent import ROUTES
+from app.surfaces import approvals as surface_approvals
+from app.surfaces import registry
+from app.surfaces.activities import read_descriptor
+from app.surfaces.digest import digests as runner_digests
 from app.api_design.openapi import render_openapi
 from app.routing.browser import (
     OPERATIONS_FILE, PAGES_FILE, VIEWPORTS_FILE, absent_elements, check_page_conformance, check_page_routes,
@@ -52,6 +56,49 @@ from app.tracing import trace_operation
 logger = logging.getLogger(__name__)
 
 MAX_ROUTES_BYTES = 256 * 1024
+
+
+@dataclasses.dataclass(frozen=True)
+class OfferedSurfaces:
+    """What the routing is offered of the repository's declared surfaces."""
+    # The declared surfaces whose runner code is approved, as `name`, `kind` and
+    # `description`: the only ones a `command` route may name (FR-341).
+    surfaces: tuple[dict[str, str], ...] = ()
+    # Whether the project has an HTTP API: a descriptor that declares surfaces and no
+    # http one says it has none, so it has no `contract` route (FR-344). A repository
+    # without a descriptor is judged as it always was.
+    http: bool = True
+
+    def names(self) -> tuple[str, ...]:
+        return tuple(item['name'] for item in self.surfaces)
+
+
+async def offered_surfaces(checkout: Path, context: dict[str, Any]) -> OfferedSurfaces:
+    """The surfaces of the base branch's descriptor that routing is offered: a delivery's
+    own runner files are never offered, and a surface whose current digest the administrator
+    has not approved is hidden (FR-341, NFR-26)."""
+    if not checkout.is_dir():
+        return OfferedSurfaces()
+    descriptor = await run_sync(read_descriptor, checkout)
+    if not descriptor.surfaces:
+        return OfferedSurfaces()
+    repository = context.get('repository')
+    full_name = repository.get('full_name') if isinstance(repository, dict) else None
+    approved: set[str] = set()
+    if full_name:
+        found = await run_sync(runner_digests, checkout, descriptor)
+        try:
+            approved = await surface_approvals.approved_surfaces(
+                full_name, {name: item.digest for name, item in found.items()})
+        except Exception:  # noqa: BLE001 - without the approvals nothing is offered
+            logger.warning('The surface approvals could not be read; no surface is offered',
+                           exc_info=True)
+    command = registry.command.name
+    return OfferedSurfaces(
+        surfaces=tuple({'name': item.name, 'kind': item.kind, 'description': item.description}
+                       for item in descriptor.surfaces
+                       if item.name in approved and registry.get_kind(item.kind).name == command),
+        http=descriptor.has_http)
 
 
 def brief_ids(context: dict[str, Any]) -> list[str]:
@@ -102,7 +149,8 @@ def describe_parts(parts: list[ComponentPart]) -> list[dict[str, Any]]:
 
 def prepare_routing(language: Language, session_dir: Path, context: dict[str, Any],
                     workspace: Path, parts: list[ComponentPart], *,
-                    embed_chars: int = DEFAULT_CONTRACT_EMBED_CHARS) -> None:
+                    embed_chars: int = DEFAULT_CONTRACT_EMBED_CHARS,
+                    offered: OfferedSurfaces | None = None) -> None:
     """The repository as the delivery checked it out, without its Git data or build
     output, the contracts with the brief, and the published component contract of each
     part with its language's instructions and tools."""
@@ -162,14 +210,17 @@ def prepare_routing(language: Language, session_dir: Path, context: dict[str, An
     write_language(workspace, language, label=language.label, components=(
         component.instructions.format(runtime=RUNTIME_FILE) if component else ''),
         **({'part_components': part_components} if part_components else {}),
-        **({'part_browser': part_browser} if part_browser else {}))
+        **({'part_browser': part_browser} if part_browser else {}),
+        **({'surfaces': list(offered.surfaces)} if offered and offered.surfaces else {}),
+        **({'http': False} if offered and not offered.http else {}))
     if files:
         write_contracts(workspace, files)
     (workspace / 'input.json').write_text(json.dumps(index, ensure_ascii=False))
 
 
 def read_output(output: Path, requirement_ids: list[str], language: Language,
-                parts: list[ComponentPart]) -> dict[str, dict[str, Any]]:
+                parts: list[ComponentPart],
+                offered: OfferedSurfaces | None = None) -> dict[str, dict[str, Any]]:
     """The agent's output is untrusted: accept one bounded, complete routing, with the
     `component` route only at a seam of a part whose language has component contracts."""
     file = output / ROUTES
@@ -182,12 +233,19 @@ def read_output(output: Path, requirement_ids: list[str], language: Language,
     others = tuple(part.name for part in parts if not part.is_service and not part.browser)
     browsers = tuple(part.name for part in parts if part.browser)
     components = bool(language.component_contract) or bool(others)
-    allowed = tuple(route for route in ALL_ROUTES
-                    if (route != 'component' or components) and (route != 'browser' or browsers))
-    routes = read_routes(data, requirement_ids, allowed, others, browsers)
+    offered = offered or OfferedSurfaces()
+    # The routes of the registered surface kinds that this project offers, and the fallback
+    # routes (FR-337): the route checks look kinds up, they compare no route literal.
+    kinds = [kind.name for kind in registry.kinds()
+             if {registry.component.name: components, registry.browser.name: bool(browsers),
+                 registry.command.name: bool(offered.surfaces),
+                 registry.http.name: offered.http}.get(kind.name, True)]
+    allowed = tuple(route for route in ALL_ROUTES if route in registry.route_names(kinds))
+    routes = read_routes(data, requirement_ids, allowed, others, browsers, offered.names())
     if language.component_contract is None:
         for requirement, route in routes.items():
-            if route['route'] == 'component' and 'part' not in route['seam']:
+            if (registry.kind_name_of(route['route']) == registry.component.name
+                    and 'part' not in route['seam']):
                 raise RuntimeError(f'Requirement {requirement} is routed to a seam of the '
                                    f'service, but {language.label} services have no component '
                                    'contracts')
@@ -197,9 +255,10 @@ def read_output(output: Path, requirement_ids: list[str], language: Language,
 def _part_routes(part: ComponentPart, routes: dict[str, dict[str, Any]]) -> dict[str, Any]:
     if part.browser:
         return {requirement: route for requirement, route in routes.items()
-                if route['route'] == 'browser' and route['page']['part'] == part.name}
+                if registry.kind_name_of(route['route']) == registry.browser.name
+                and route['page']['part'] == part.name}
     return {requirement: route for requirement, route in routes.items()
-            if route['route'] == 'component'
+            if registry.kind_name_of(route['route']) == registry.component.name
             and route['seam'].get('part', SERVICE_PART) == part.name}
 
 
@@ -317,7 +376,7 @@ async def _publish_part(part: ComponentPart, session_dir: Path, output: Path,
         seams: set[tuple[str, str]] = set()
         reasons: dict[tuple[str, str], str] = {}
         for route in routes.values():
-            if route.get('route') != 'component':
+            if registry.kind_name_of(route.get('route')) != registry.component.name:
                 continue
             seam = route.get('seam') or {}
             module = seam.get('module')
@@ -474,6 +533,8 @@ async def run_routing(session_id: str, context: dict[str, Any]) -> dict[str, Any
     parts = (await run_sync(component_parts, language, checkout) if checkout.is_dir()
              else [ComponentPart(SERVICE_PART, '.', language)])
     paused = artifact_dir / docker_agents.PAUSED_DIR
+    # The surfaces the routing is offered: the base branch's descriptor and the approved ones.
+    offered = await offered_surfaces(checkout, context)
     async with async_context(tempfile.TemporaryDirectory) as temporary:
         work = Path(temporary)
         workspace = work / 'workspace'
@@ -487,7 +548,8 @@ async def run_routing(session_id: str, context: dict[str, Any]) -> dict[str, Any
         else:
             await run_sync(workspace.mkdir)
             await run_sync(prepare_routing, language, session_dir, context, workspace,
-                           parts, embed_chars=(await get_agent_settings()).contract_embed_chars)
+                           parts, embed_chars=(await get_agent_settings()).contract_embed_chars,
+                           offered=offered)
             try:
                 async with docker_agents.keep_activity_alive(
                         'Checking the published component contract'):
@@ -520,7 +582,7 @@ async def run_routing(session_id: str, context: dict[str, Any]) -> dict[str, Any
                                            non_retryable=True) from exc
             try:
                 routes = await run_sync(read_output, output, brief_ids(context), language,
-                                        parts)
+                                        parts, offered)
                 document = (await run_sync(api_document, context, checkout)
                             if any(part.browser for part in parts) else None)
                 async with docker_agents.keep_activity_alive('Checking the component contract'):
@@ -541,7 +603,8 @@ async def run_routing(session_id: str, context: dict[str, Any]) -> dict[str, Any
                 await run_sync(workspace.mkdir)
                 await run_sync(prepare_routing, language, session_dir,
                                {**context, REJECTED_KEY: str(exc)}, workspace, parts,
-                               embed_chars=(await get_agent_settings()).contract_embed_chars)
+                               embed_chars=(await get_agent_settings()).contract_embed_chars,
+                               offered=offered)
                 await run_sync(keep_routing, output, workspace / 'routing')
             except RuntimeError as exc:
                 # The same routing fails the same way again: the user is told why.
@@ -551,6 +614,9 @@ async def run_routing(session_id: str, context: dict[str, Any]) -> dict[str, Any
     # The parts with routes, which the stages after the routing read from this file.
     result = {'session_id': session_id, 'routes': routes, 'path': str(artifact_dir),
               PARTS_KEY: [part.record() for part in parts if part.key in routed],
+              # The surfaces the routing was offered, which the verification runs the
+              # routed ones of.
+              **({'surfaces': list(offered.surfaces)} if offered.surfaces else {}),
               # Every part beside the service the routing could route to, routed or not.
               **({'repository_parts': others} if (others := sorted(
                   {part.name for part in parts if not part.is_service})) else {}),

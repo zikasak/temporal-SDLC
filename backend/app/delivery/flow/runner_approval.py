@@ -11,6 +11,7 @@ from app.delivery.flow.base import FlowBase
 
 with workflow.unsafe.imports_passed_through():
     from app.config import VERIFICATION_TASK_QUEUE
+    from app.delivery.causes import with_cause
     from app.delivery.models import TASK_IDLE_TIMEOUT
     from app.temporal.closing import end_cancelled
 
@@ -87,3 +88,25 @@ class RunnerApproval(FlowBase):
                 plural='s' if len(rejected) > 1 else '', names=', '.join(rejected))
             await end_cancelled(self.progress.verification_error)
         return True
+
+    async def _run_surfaces(self, names: list[str]) -> dict[str, Any] | None:
+        """Run the runner of each surface the criteria were routed to, and read the JUnit
+        reports they wrote: a verification result, or None when the run could not be made
+        (its error is then recorded). The runner files are the base branch's, or the
+        delivery branch's once the administrator approved their digest."""
+        repository = self.spec.repository
+        try:
+            return await workflow.execute_activity(
+                'verify_surfaces',
+                args=[self.spec.session_id, (repository or {}).get('full_name', ''), names,
+                      None],
+                task_queue=VERIFICATION_TASK_QUEUE, result_type=dict,
+                start_to_close_timeout=timedelta(minutes=45),
+                heartbeat_timeout=timedelta(minutes=2),
+                retry_policy=RetryPolicy(maximum_attempts=1))
+        except ActivityError as exc:
+            workflow.logger.warning('The surfaces could not be run: %s', exc.cause or exc)
+            self.progress.verification_error = with_cause(
+                'The surfaces the criteria were routed to could not be run.', exc)
+            self.progress.verification_status = 'error'
+            return None

@@ -88,11 +88,24 @@ async def _signal_delivery(row: dict[str, Any], decision: str) -> None:
 async def decide(full_name: str, surface: str, digest: str, decision: str,
                  login: str) -> dict[str, Any]:
     """Record a decision. Raises approvals.NotFound, approvals.NotCurrent or
-    approvals.Invalid. The decision a digest already has changes nothing."""
-    row, changed = await approvals.decide(full_name, surface, digest, decision, login)
-    if changed:
-        if row['delivery_workflow_id'] and row['source'] == 'delivery_branch':
-            await _signal_delivery(row, decision)
-        if decision == 'reject':
-            row = await _notify_rejection(row, login)
+    approvals.Invalid. The decision a digest already has changes nothing.
+
+    Every delivery that saw the digest on its branch is told of it, not one of them: the
+    decision applies to the digest wherever it was seen. A rejection is announced on each
+    of those deliveries' pull requests, or, when no delivery saw the digest, once on the
+    pull request or issue of the row the decision was made on."""
+    row, changed, current = await approvals.decide(full_name, surface, digest, decision, login)
+    if not changed:
+        return approvals.view(row)
+    deliveries: dict[str, dict[str, Any]] = {}
+    for item in current:
+        if item['delivery_workflow_id'] and item['source'] == 'delivery_branch':
+            deliveries.setdefault(item['delivery_workflow_id'], item)
+    for item in deliveries.values():
+        await _signal_delivery(item, decision)
+    if decision == 'reject':
+        for item in (deliveries.values() or [row]):
+            notified = await _notify_rejection(item, login)
+            if item['id'] == row['id']:
+                row = notified
     return approvals.view(row)

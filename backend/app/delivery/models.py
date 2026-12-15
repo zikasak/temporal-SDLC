@@ -198,6 +198,12 @@ class TaskSpec:
     # An onboarding that adds only the architecture to the repository's contract: nothing
     # is written, verified or reviewed, the two files are pushed with a pull request.
     architecture_only: bool = False
+    # An onboarding's surfaces: whether the project serves HTTP (False: no api.json,
+    # openapi.yaml, HTTP contract tests or root Dockerfile, and verification runs through
+    # the drafted surfaces; None for an onboarding that did not detect any), and the drafted
+    # surface files by repository path that passed their smoke test.
+    http_surface: bool | None = None
+    surface_files: dict[str, str] | None = None
 
 
 def maintenance_concerns(spec: TaskSpec) -> MaintenanceConcerns | None:

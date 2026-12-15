@@ -22,6 +22,7 @@ with workflow.unsafe.imports_passed_through():
     from app.llm.limits import PROVIDER_LIMIT_ERROR
     from app.llm.questions import answer_problem
     from app.verification.checks import fallback_analysis
+    from app.surfaces.results import merge
     from app.config import DIAGNOSIS_TASK_QUEUE, VERIFICATION_TASK_QUEUE
     from app.delivery.models import (
         judge_kept, kept_tests, maintenance_concerns, restorable_tests, touched_tests,
@@ -101,8 +102,11 @@ class Verification(RunnerApproval):
             else:
                 await self._drop_review_ahead()
             return
-        if (self.progress.implementation and self.progress.tests
-                and not self.progress.implementation_error and not self.progress.tests_error):
+        if ((self.progress.implementation and self.progress.tests
+                and not self.progress.implementation_error and not self.progress.tests_error)
+                or (self.progress.implementation and self._surface_names()
+                    and not self.progress.implementation_error
+                    and not self.progress.tests_error)):
             await self._verify_and_repair()
             if self.spec.kind == 'api_change':
                 await self._prove_kept()
@@ -697,10 +701,14 @@ class Verification(RunnerApproval):
         self.progress.verification_status = 'running'
         change = self.spec.kind in CHANGE_KINDS
         implementation, tests = self.progress.implementation, self.progress.tests
-        assert implementation is not None and tests is not None  # both stages succeeded
+        # Both stages succeeded; the tests may be none when only surfaces were routed to.
+        assert implementation is not None and (tests is not None or self._surface_names())
         verification = None
+        surfaces = self._surface_names()
         # A run that could not complete says nothing about the code, so it runs once more.
-        for attempt in range(1, VERIFICATION_ATTEMPTS + 1):
+        # A change whose criteria are all routed to declared surfaces has no contract tests.
+        for attempt in range(1, VERIFICATION_ATTEMPTS + 1 if tests is not None else 1):
+            assert tests is not None  # the loop runs for the contract tests alone
             try:
                 verification = await self._child(
                     'VerificationWorkflow', VERIFICATION_TASK_QUEUE,
@@ -720,7 +728,16 @@ class Verification(RunnerApproval):
                 break
             workflow.logger.warning('Verification run %d could not complete: %s', attempt,
                                     verification['error'])
-        assert verification is not None  # VERIFICATION_ATTEMPTS runs at least once
+        if surfaces:
+            # Each routed surface runs through its own runner, which writes JUnit XML; the
+            # HTTP service and its runner were started above only for the http contract
+            # tests, when the criteria were routed to them.
+            ran = await self._run_surfaces(surfaces)
+            if ran is None:
+                return
+            verification = merge(verification, cast(Any, ran))
+            self.progress.verification = cast(Any, verification)
+        assert verification is not None  # a run of the contract tests or of the surfaces
         self.progress.verification_status = 'completed'
         if change and verification['status'] == 'passed':
             # Red without the fix is only half of it: every test must be seen green.

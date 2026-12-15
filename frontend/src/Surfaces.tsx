@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { errorMessage, failure, isObject, readBody } from "./api";
 
 // One runner digest of a repository's surface and the administrator's latest decision on it
@@ -67,20 +67,11 @@ function sameDigest(a: SurfaceApproval, b: SurfaceApproval) {
   return a.repository.toLowerCase() === b.repository.toLowerCase() && a.surface === b.surface && a.digest === b.digest;
 }
 
-/** Whether the signed-in user is the administrator, from GET /auth/me; false until known. */
-let adminAnswer: Promise<boolean> | null = null;
+/** Whether the signed-in user is the administrator: the app provides it from the user it
+ * holds (GET /auth/me at sign-in), so it follows the user across sign-out and sign-in. */
+export const AdministratorContext = createContext(false);
 export function useIsAdmin() {
-  const [admin, setAdmin] = useState(false);
-  useEffect(() => {
-    let active = true;
-    adminAnswer ??= fetch("/api/auth/me")
-      .then(readBody)
-      .then((body) => isObject(body) && body.admin === true)
-      .catch(() => { adminAnswer = null; return false; });
-    void adminAnswer.then((value) => { if (active) setAdmin(value); });
-    return () => { active = false; };
-  }, []);
-  return admin;
+  return useContext(AdministratorContext);
 }
 
 const STATUS_LABELS: Record<SurfaceStatus, string> = {
@@ -189,7 +180,9 @@ export function RunnerApprovals({ approvals }: { approvals: SurfaceApproval[] })
 
 /** The Settings page's Surfaces section: every repository's surfaces and their runner
  * digests, pending, approved and rejected; decided by the administrator only. */
-export default function SurfaceSettings({ admin }: { admin: boolean }) {
+export default function SurfaceSettings({ admin: given }: { admin?: boolean }) {
+  const fromUser = useIsAdmin();
+  const admin = given ?? fromUser;
   const [items, setItems] = useState<SurfaceApproval[] | null>(null);
   const [error, setError] = useState("");
 

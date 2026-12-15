@@ -646,20 +646,26 @@ async def publish_onboarding_from(
     registered = session_language(contract['language'])
     service_files = partial(is_service_file, registered)
     target, service, suite = workspace.checkout, workspace.service, workspace.suite
-    if not await run_sync(all, (item.is_dir() for item in (target, service, suite))):
+    # A project without an http surface has no service image, HTTP contract tests or root
+    # Dockerfile to publish: its contract and its surface files are.
+    http = contract.get('http_surface') is not False
+    needed = (target, service, suite) if http else (target,)
+    if not await run_sync(all, (item.is_dir() for item in needed)):
         raise ApplicationError("The verified sources or the repository checkout are unavailable.",
                                non_retryable=True)
     unit_tests = workspace.unit_tests
     has_unit_tests = await run_sync(unit_tests.is_dir)
 
     def update() -> None:
-        repository_checkout.replace_files(service, target, service_files)
+        if http:
+            repository_checkout.replace_files(service, target, service_files)
         if has_unit_tests:
             # The tests the changes to the existing code broke, as their author updated them.
             repository_checkout.replace_files(unit_tests, target,
                                               partial(is_unit_test_file, registered))
-        repository_checkout.replace_files(suite, target / repository_checkout.TESTS_DIR,
-                                          lambda relative: True)
+        if http:
+            repository_checkout.replace_files(suite, target / repository_checkout.TESTS_DIR,
+                                              lambda relative: True)
         write_contract(target, contract)
 
     branch = onboarding_branch(repository['branch'], session_id)

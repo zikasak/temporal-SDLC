@@ -73,6 +73,15 @@ class Change(FlowBase):
             return
         if self.progress.component_tests:
             workflow.deprecate_patch(COMPONENT_RUNS_PATCH)
+        if self._surface_names() and not self.progress.tests and not self.progress.component_tests:
+            # Every criterion is routed to a declared surface, whose runner and tests the
+            # repository holds: the platform wrote no test to show red before the fix, and
+            # the surfaces' own tests are run, against the fix, by verification.
+            self.progress.baseline_status = 'reproduced'
+            if not self.progress.implementation:
+                await self._implement_service()
+            await self._verify_built()
+            return
         # Nothing is fixed before the added tests are shown to fail without the fix, and
         # reviewed as the regression tests they are.
         if not await self._reproduce_bounded() or not await self._review_regression_tests():

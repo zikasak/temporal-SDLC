@@ -5,6 +5,7 @@ from temporalio import workflow
 
 with workflow.unsafe.imports_passed_through():
     from app.delivery.models import DeliveryProgress, DeliveryState, TaskSpec
+    from app.surfaces import registry
 
 
 class FlowBase:
@@ -28,6 +29,23 @@ class FlowBase:
         from app.delivery.flow.stages import ONBOARDING_CODE_CHANGED_PATCH
         return bool(self.spec.onboarding and self.progress.existing_code_changed
                     and workflow.patched(ONBOARDING_CODE_CHANGED_PATCH))
+
+    def _command_routes(self) -> dict[str, Any]:
+        """The criteria routed to a declared surface (the `command` route), with their
+        reasons and the surface each names: their runners observe them."""
+        # The registry names the kind a route belongs to, as every route check does.
+        return {requirement: route
+                for requirement, route in (self.progress.routing or {}).items()
+                if registry.kind_name_of(route['route']) == registry.command.name}
+
+    def _surface_names(self) -> list[str]:
+        """The declared surfaces the criteria were routed to, under the workflow code that
+        runs them; none for a run recorded before it, which had no such route."""
+        routes = self._command_routes()
+        if not routes or not workflow.patched('surface-routes'):
+            return []
+        return sorted({str(route.get('surface')) for route in routes.values()
+                       if route.get('surface')})
 
     def _stub_findings(self) -> bool:
         """Whether review findings about the stubs of a component contract go to the

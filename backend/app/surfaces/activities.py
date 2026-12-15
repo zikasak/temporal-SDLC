@@ -92,3 +92,188 @@ async def runner_changes(session_id: str, workflow_id: str, full_name: str,
         entries.append(approvals.view(row))
     logger.info('Delivery %s changed the runner code of %d surface(s)', workflow_id, len(entries))
     return entries
+
+
+def _runner_tree(session_dir: Path) -> tuple[Descriptor, Descriptor, dict[str, Any], dict[str, Any], Path]:
+    """The checkout and the delivery's candidate tree (the checkout with the files the
+    delivery wrote over it), with the descriptor and runner digests of each. The candidate
+    tree is left for the caller to remove."""
+    workspace = SessionWorkspace(session_dir)
+    base = read_descriptor(workspace.checkout)
+    merged = Path(tempfile.mkdtemp(dir=session_dir, prefix='surfaces-'))
+    try:
+        _overlay(workspace.checkout, workspace.service, merged)
+        proposed = read_descriptor(merged)
+        branch_digests = digests(merged, proposed)
+    except BaseException:
+        shutil.rmtree(merged, ignore_errors=True)
+        raise
+    return (base, proposed, digests(workspace.checkout, base), branch_digests, merged)
+
+
+async def select_surfaces(full_name: str, names: list[str], base: Descriptor,
+                          proposed: Descriptor, base_digests: dict[str, Any],
+                          branch_digests: dict[str, Any]) -> tuple[list[Any], dict[str, str]]:
+    """The surfaces to run, as the candidate tree declares them, and why some cannot: a
+    surface runs from the base branch's descriptor and runner files, or from the delivery
+    branch's when it changed them, but only once the administrator approved the digest of
+    the files that would run (NFR-26, FR-340, FR-341)."""
+    chosen: list[Any] = []
+    refused: dict[str, str] = {}
+    for name in names:
+        before, after = base.get(name), proposed.get(name)
+        if after is None:
+            refused[name] = (f'Surface {name} is not declared in {DESCRIPTOR_PATH}'
+                             + (' any more.' if before else '.'))
+            continue
+        digest = branch_digests[name].digest
+        changed = before is None or base_digests[name].digest != digest
+        if not await approvals.is_approved(full_name, name, digest):
+            refused[name] = (
+                f'The runner code of surface {name} '
+                f'{"was changed by this delivery and " if changed else ""}'
+                'is not approved by the administrator, so it was not run.')
+            continue
+        chosen.append(after)
+    return chosen, refused
+
+
+@activity.defn
+async def verify_surfaces(session_id: str, full_name: str, names: list[str],
+                          service_image: str | None = None) -> dict[str, Any]:
+    """Run the runner of each of the surfaces the criteria were routed to against the
+    delivery's candidate tree, and read the JUnit reports each wrote to $REPORT_DIR. An
+    http surface is run beside the service image `service_image`, and only an http
+    surface starts one. The result is a verification's: `passed` only when every surface
+    passed."""
+    from app import docker_agents
+    from app.surfaces import runner
+
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,200}', session_id):
+        raise ApplicationError('Invalid session ID', non_retryable=True)
+    if not names or len(names) > 20 or not all(isinstance(name, str) for name in names):
+        raise ApplicationError('Invalid surfaces', non_retryable=True)
+    if service_image is not None and not re.fullmatch(r'sha256:[0-9a-f]{64}', service_image):
+        raise ApplicationError('Invalid service image ID', non_retryable=True)
+    session_dir = GENERATED_CODE_DIR / session_id
+    if not await run_sync(SessionWorkspace(session_dir).checkout.is_dir):
+        raise ApplicationError('The repository checkout is unavailable', non_retryable=True)
+    base, proposed, base_digests, branch_digests, tree = await run_sync(
+        _runner_tree, session_dir)
+    runs: list[runner.SurfaceRun] = []
+    try:
+        chosen, refused = await select_surfaces(
+            full_name, list(dict.fromkeys(names)), base, proposed, base_digests,
+            branch_digests)
+        work = Path(tempfile.mkdtemp(dir=session_dir, prefix='surface-runs-'))
+        try:
+            async with docker_agents.keep_activity_alive('Running the surfaces'):
+                for surface in chosen:
+                    runs.append(await runner.run_surface(
+                        session_id, tree, surface, work, service_image=service_image))
+        finally:
+            await run_sync(shutil.rmtree, work, ignore_errors=True)
+    finally:
+        await run_sync(shutil.rmtree, tree, ignore_errors=True)
+    for name, why in refused.items():
+        runs.append(runner.SurfaceRun(surface=name, kind='command', error=why))
+    result = runner.combine(runs)
+    result['session_id'] = session_id
+    result['path'] = ''
+    logger.info('Surfaces verified (session=%s, status=%s, surfaces=%s)', session_id,
+                result['status'], names)
+    return result
+
+
+MAX_SURFACE_FILES = 200
+MAX_SURFACE_FILE_CHARS = 200_000
+SMOKE_ERROR_CHARS = 600
+
+
+def _smoke_tree(session_dir: Path, files: dict[str, str]) -> tuple[Path, Descriptor]:
+    """The checkout with the drafted surface files written over it, and the descriptor
+    they declare. The caller removes the tree."""
+    from app.delivery.contract import ContractError, write_surface_files
+
+    workspace = SessionWorkspace(session_dir)
+    tree = Path(tempfile.mkdtemp(dir=session_dir, prefix='smoke-'))
+    try:
+        shutil.copytree(workspace.checkout, tree, ignore=IGNORED, symlinks=True,
+                        dirs_exist_ok=True)
+        try:
+            write_surface_files(tree, files)
+        except ContractError as exc:
+            raise ApplicationError(str(exc), non_retryable=True) from exc
+        return tree, read_descriptor(tree)
+    except BaseException:
+        shutil.rmtree(tree, ignore_errors=True)
+        raise
+
+
+@activity.defn
+async def smoke_test_surfaces(session_id: str, surface_files: dict[str, str],
+                              surfaces: list[dict[str, Any]]) -> dict[str, Any]:
+    """Build each drafted command surface's runner image and run it through the trusted
+    runner path in the sandbox, with the drafted files over the checkout and without
+    waiting for approval; it must produce JUnit output. A surface that fails is
+    `excluded`: removed from the files, with its error. An http surface is run by the
+    delivery's own verification of its contract tests, so it is not run here.
+
+    Returns the updated `surfaces` (OnboardingSurface entries), the `surface_files` without
+    the excluded surfaces and `result`, the runs of the surfaces that passed as one
+    verification result."""
+    from app import docker_agents
+    from app.surfaces import drafting, runner
+
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,200}', session_id):
+        raise ApplicationError('Invalid session ID', non_retryable=True)
+    if (len(surface_files) > MAX_SURFACE_FILES or not all(
+            isinstance(path, str) and isinstance(text, str) and len(text) <= MAX_SURFACE_FILE_CHARS
+            for path, text in surface_files.items())):
+        raise ApplicationError('Invalid surface files', non_retryable=True)
+    session_dir = GENERATED_CODE_DIR / session_id
+    if not await run_sync(SessionWorkspace(session_dir).checkout.is_dir):
+        raise ApplicationError('The repository checkout is unavailable', non_retryable=True)
+    tree, descriptor = await run_sync(_smoke_tree, session_dir, surface_files)
+    runs: dict[str, runner.SurfaceRun] = {}
+    try:
+        work = Path(tempfile.mkdtemp(dir=session_dir, prefix='smoke-runs-'))
+        try:
+            async with docker_agents.keep_activity_alive('Smoke-testing the drafted surfaces'):
+                for surface in descriptor.surfaces:
+                    if surface.kind == 'http':
+                        continue
+                    runs[surface.name] = await runner.run_surface(
+                        session_id, tree, surface, work)
+        finally:
+            await run_sync(shutil.rmtree, work, ignore_errors=True)
+    finally:
+        await run_sync(shutil.rmtree, tree, ignore_errors=True)
+    excluded: set[str] = set()
+    updated: list[dict[str, Any]] = []
+    for item in surfaces:
+        entry = dict(item)
+        run = runs.get(str(entry.get('name')))
+        declared = descriptor.get(str(entry.get('name')))
+        if run is None and declared is None and entry.get('kind') != 'http':
+            # Left out of the descriptor as invalid: it cannot be smoke-tested.
+            run = runner.SurfaceRun(
+                surface=str(entry.get('name')), kind='command',
+                error=descriptor.problems.get(str(entry.get('name')),
+                                              'The surface is not in the descriptor.'))
+        if run is not None:
+            failed = run.status != 'passed'
+            counts = run.counts()
+            why = run.error or (f'The smoke test failed: {counts["failures"] + counts["errors"]} '
+                                'test(s) did not pass.')
+            entry.update(smoke_test='failed' if failed else 'passed', excluded=failed,
+                         error=why[:SMOKE_ERROR_CHARS] if failed else None)
+            if failed:
+                excluded.add(run.surface)
+        updated.append(entry)
+    survivors = [run for name, run in runs.items() if name not in excluded]
+    result = runner.combine(survivors) if survivors else None
+    logger.info('Surfaces smoke-tested (session=%s, passed=%d, excluded=%s)', session_id,
+                len(survivors), sorted(excluded))
+    return {'surfaces': updated, 'surface_files': drafting.without(surface_files, excluded),
+            'result': result}

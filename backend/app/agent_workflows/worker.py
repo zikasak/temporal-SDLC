@@ -33,7 +33,7 @@ from app.routing.activities import route_requirements
 from app.routing.workflows import ObservabilityWorkflow
 from app.settings.storage import ensure_schema as ensure_settings_schema
 from app.temporal.lifecycle import run_worker
-from app.surfaces.activities import runner_changes
+from app.surfaces.activities import runner_changes, smoke_test_surfaces, verify_surfaces
 from app.test_generation.activities import generate_service_tests
 from app.test_generation.components import generate_component_tests
 from app.test_generation.workflows import ComponentTestGenerationWorkflow, TestGenerationWorkflow
@@ -63,7 +63,7 @@ STAGES = (
     ('Verification', VERIFICATION_TASK_QUEUE, VerificationWorkflow,
      [verify_service, build_baseline, snapshot_repository_tests, build_repository_tests,
       verify_documentation, build_component_runner, run_component_suite,
-      run_repository_checks, analyze_checks_failure, runner_changes]),
+      run_repository_checks, analyze_checks_failure, runner_changes, verify_surfaces, smoke_test_surfaces]),
     ('Diagnosis', DIAGNOSIS_TASK_QUEUE, DiagnosisWorkflow, [diagnose_failure]),
     ('Code review', REVIEW_TASK_QUEUE, ReviewWorkflow, [plan_review_parts, review_changes]),
     ('Documentation', DOCUMENTATION_TASK_QUEUE, DocumentationWorkflow, [write_documentation]),

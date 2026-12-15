@@ -421,12 +421,54 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
         """Onboard the existing code: its Dockerfile and the contract tests written apart,
         then verification against each other, as for a generated service."""
         self.progress.verification_status = 'waiting'
+        if self.spec.http_surface is False and workflow.patched('onboarding-surfaces'):
+            # No http surface: no service image, HTTP contract tests or root Dockerfile are
+            # written; the drafted surfaces are what is verified.
+            await self._onboard_surfaces()
+            return
         if not self.spec.language:
             self.progress.implementation_error = 'No implementation language was chosen.'
             self.progress.verification_status = 'skipped'
             return
         await asyncio.gather(self._implement_service(), self._generate_tests())
         await self._verify_built()
+
+    async def _onboard_surfaces(self) -> None:
+        """Verify an onboarding of a project without an http surface through its drafted
+        surfaces: each one's runner is built and run in the sandbox, and the JUnit XML it
+        writes is the verification's result."""
+        files = self.spec.surface_files
+        if not files:
+            self.progress.verification_error = (
+                'No surface of the project passed its smoke test, so nothing could be '
+                'verified and nothing is published. Start a new onboarding after fixing '
+                'the surfaces it reported.')
+            self.progress.verification_status = 'error'
+            return
+        self.progress.verification_status = 'running'
+        try:
+            result = await workflow.execute_activity(
+                'smoke_test_surfaces', args=[self.spec.session_id, files, []],
+                task_queue=VERIFICATION_TASK_QUEUE, result_type=dict,
+                start_to_close_timeout=timedelta(minutes=45),
+                heartbeat_timeout=timedelta(minutes=2),
+                retry_policy=RetryPolicy(maximum_attempts=1))
+        except ActivityError as exc:
+            workflow.logger.warning('Surface verification failed: %s', exc.cause or exc)
+            self.progress.verification_error = with_cause(
+                'The drafted surfaces could not be run.', exc)
+            self.progress.verification_status = 'error'
+            return
+        verification = result.get('result')
+        if verification is None or set(result['surface_files']) != set(files):
+            # A surface that passed its smoke test failed now: what was published would
+            # not be what ran.
+            self.progress.verification_error = (
+                'A drafted surface failed when it was run again, so nothing was verified.')
+            self.progress.verification_status = 'error'
+            return
+        self.progress.verification = verification
+        self.progress.verification_status = 'completed'
 
     async def _document(self, instructions: str | None = None) -> None:
         """Change the repository's documentation: its author, then the check of what it
