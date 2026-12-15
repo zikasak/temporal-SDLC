@@ -52,10 +52,6 @@ PHASED_ROUNDS_PATCH = 'phased-repair-rounds'
 # Rounds in which the test author of an API change puts back the repository's tests the
 # changed service still passes, each verified again.
 MAX_RESTORE_ROUNDS = 2
-# Marks the workflow code that runs the repository's own HTTP contract tests, beside the
-# routed surfaces' runners, for a change whose criteria none was routed to the http surface
-# of a project that declares one.
-HTTP_REGRESSION_PATCH = 'http-regression-run'
 # Failed tests a verification that is not repaired names.
 NAMED_FAILURES = 5
 # What an onboarding asks the user when the diagnosis finds the existing code at fault.
@@ -741,49 +737,20 @@ class Verification(RunnerApproval):
                 break
             workflow.logger.warning('Verification run %d could not complete: %s', attempt,
                                     verification['error'])
-        judged = verification
-        if (tests is None and surfaces and self.spec.http_surface is not False
-                and self._repository_tests and workflow.patched(HTTP_REGRESSION_PATCH)):
-            # No criterion was routed to the http surface, but the project declares one: the
-            # HTTP service and its runner still run, with the repository's own contract
-            # tests, so that a change of the code is checked for regressions of its API.
-            try:
-                suite = await self._contract_suite()
-                if suite:
-                    test_image, suite_dir, _, _ = suite
-                    for attempt in range(1, VERIFICATION_ATTEMPTS + 1):
-                        verification = await self._child(
-                            'VerificationWorkflow', VERIFICATION_TASK_QUEUE,
-                            self._child_id('verification', repair), implementation['image_id'],
-                            test_image, self.spec.language, [], suite_dir)
-                        self.progress.verification = verification
-                        if verification['status'] != 'error':
-                            break
-                        workflow.logger.warning('Verification run %d could not complete: %s',
-                                                attempt, verification['error'])
-            except (ActivityError, ChildWorkflowError) as exc:
-                workflow.logger.warning('Service verification failed: %s', exc.cause or exc)
-                self.progress.verification_error = with_cause(
-                    'Service verification could not complete.', exc)
-                self.progress.verification_status = 'error'
-                return
         if surfaces:
             # Each routed surface runs through its own runner, which writes JUnit XML; the
-            # HTTP service and its runner run above for the http contract tests: those the
-            # criteria were routed to, or the repository's own when the project declares an
-            # http surface.
+            # HTTP service and its runner were started above only for the http contract
+            # tests, when the criteria were routed to them.
             ran = await self._run_surfaces(surfaces)
             if ran is None:
                 return
             verification = merge(verification, cast(Any, ran))
             self.progress.verification = cast(Any, verification)
-            # The skips of the repository's own suite are not this change's to remove.
-            judged = verification if tests is not None else cast(Any, ran)
         assert verification is not None  # a run of the contract tests or of the surfaces
         self.progress.verification_status = 'completed'
         if change and verification['status'] == 'passed':
             # Red without the fix is only half of it: every test must be seen green.
-            self.progress.verification_error = unproven_green(judged)
+            self.progress.verification_error = unproven_green(verification)
 
     async def _repair(self, attempt: int) -> bool:
         """Decide which side the failed tests condemn and have its own stage correct it."""

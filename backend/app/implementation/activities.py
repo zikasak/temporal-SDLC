@@ -17,7 +17,7 @@ from app.agent_workflows.contracts import on_demand_contracts, write_contracts
 from app.settings.models import DEFAULT_CONTRACT_EMBED_CHARS
 from app.agent_workflows.host import (
     StageInputs, StageSpec, WorkTarget, build_image, copy_regular_files, run_stage,
-    delivery_language, write_language,
+    session_language, write_language,
 )
 from app.agent_workflows.parts import repository_parts
 from app.config import GENERATED_CODE_DIR
@@ -347,7 +347,7 @@ async def prepare_seam(language: Language, session_id: str,
 
 @activity.defn
 async def implement_service(session_id: str, context: dict[str, Any]) -> dict[str, Any]:
-    language = delivery_language(context.get('language'))
+    language = session_language(context.get('language'))
     if context.get('seam'):
         return await prepare_seam(language, session_id, context)
     if not context.get('onboarding'):

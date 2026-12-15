@@ -19,7 +19,7 @@ from app.agent_workflows.contracts import on_demand_contracts, write_contracts
 from app.settings.models import DEFAULT_CONTRACT_EMBED_CHARS
 from app.settings.storage import get_agent_settings
 from app.agent_workflows.host import (
-    ANSWERS_KEY, RESUME_KEY, limited_result, copy_regular_files, paused_result, delivery_language, write_language,
+    ANSWERS_KEY, RESUME_KEY, limited_result, copy_regular_files, paused_result, session_language, write_language,
 )
 from app.config import GENERATED_CODE_DIR
 from app.diagnosis.agent import VERDICT
@@ -210,7 +210,7 @@ async def run_diagnosis(session_id: str, context: dict[str, Any]) -> dict[str, A
     resume = bool(context.get(RESUME_KEY))
     context = {key: value for key, value in context.items()
                if key not in (ANSWERS_KEY, RESUME_KEY)}
-    language = delivery_language(context.get('language'))
+    language = session_language(context.get('language'))
     session_dir = GENERATED_CODE_DIR / session_id
     artifact_dir = session_dir / 'diagnosis'
     paused = artifact_dir / docker_agents.PAUSED_DIR

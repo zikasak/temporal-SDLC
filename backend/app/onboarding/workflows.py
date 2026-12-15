@@ -10,7 +10,7 @@ from temporalio.exceptions import ActivityError, ApplicationError
 with workflow.unsafe.imports_passed_through():
     from app.api_design.models import empty_api
     from app.architecture.models import normalize_structure, render_architecture_markdown
-    from app.delivery.models import DeliveryState, SurfaceTaskSpec
+    from app.delivery.models import DeliveryState, TaskSpec
     from app.config import VERIFICATION_TASK_QUEUE
     from app.onboarding.activities import (
         draft_onboarding_surfaces, find_onboarding_artifacts, inspect_onboarding_contract,
@@ -688,7 +688,7 @@ class OnboardingWorkflow(Interview[OnboardingState], ReviewedInterview, _Deliver
         architecture, structure = self._architecture()
         if self.state.architecture_only:
             # Only contracts/architecture.md and contracts/architecture.json are pushed.
-            return DeliveryState(spec=SurfaceTaskSpec(
+            return DeliveryState(spec=TaskSpec(
                 session_id=workflow.info().workflow_id,
                 requirements=[],
                 requirements_document="",
@@ -701,7 +701,7 @@ class OnboardingWorkflow(Interview[OnboardingState], ReviewedInterview, _Deliver
                 architecture_only=True,
             ))
         contradictions = self._remaining_contradictions()
-        return DeliveryState(spec=SurfaceTaskSpec(
+        return DeliveryState(spec=TaskSpec(
             session_id=workflow.info().workflow_id,
             requirements=self.state.requirements,
             requirements_document=render_requirements_markdown(

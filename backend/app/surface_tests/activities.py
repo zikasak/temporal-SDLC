@@ -63,29 +63,18 @@ def tests_tree(workspace: SessionWorkspace, surface: Surface) -> Path:
     return published if published.is_dir() else workspace.checkout
 
 
-# The directory a repository keeps platform files in, which holds no application code.
-PLATFORM_DIR = '.sdlc'
-
-
-def _inside(path: str, directory: str | None) -> bool:
-    return bool(directory) and (path == directory or path.startswith(f'{directory}/'))
-
-
 def reference_file(surface: Surface, relative: Path) -> bool:
-    """A file the author reads but never changes: the runner file, the run script, the
-    authoring instructions and the contract directory. The directory the runner sits in
-    is shown only where it holds nothing but platform files (under `.sdlc/`): a runner
-    beside the code (`cli/Dockerfile`) would hand the author the code its tests are held
-    to."""
+    """A file the author reads but never changes: the runner's files, the authoring
+    instructions and the contract directory."""
     path = relative.as_posix()
     if authored.owns(surface, relative):
         return False
     if path in (surface.runner, surface.run, surface.authoring):
         return True
-    if _inside(path, surface.contract_dir):
-        return True
-    runner_dir = surface.runner_dir
-    return _inside(runner_dir, PLATFORM_DIR) and _inside(path, runner_dir)
+    for directory in (surface.runner_dir, surface.contract_dir):
+        if directory and (path == directory or path.startswith(f'{directory}/')):
+            return True
+    return False
 
 
 def surface_info(surface: Surface) -> dict[str, Any]:

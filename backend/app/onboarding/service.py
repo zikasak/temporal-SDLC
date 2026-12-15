@@ -13,7 +13,7 @@ from temporalio.service import RPCError, RPCStatusCode
 
 from app.config import TASK_QUEUE
 from app.delivery import service as delivery_service
-from app.delivery.models import FlowProgress, RetryStage
+from app.delivery.models import DeliveryProgress, RetryStage
 from app.github.models import RepositorySelection
 from app.onboarding import storage
 from app.architecture.models import normalize_structure, render_architecture_markdown
@@ -255,19 +255,19 @@ async def answer_delivery_questions(session_id: str, workflow_id: str,
     await delivery_service.answer(session_id, workflow_id, answers)
 
 
-async def retry_generation(session_id: str, stage: RetryStage) -> FlowProgress:
+async def retry_generation(session_id: str, stage: RetryStage) -> DeliveryProgress:
     if not _delivers(await get_state(session_id)):
         raise SessionBusy("Only failed generation can be retried.")
     return await delivery_service.retry(session_id, stage)
 
 
-async def accept_findings(session_id: str, login: str) -> FlowProgress:
+async def accept_findings(session_id: str, login: str) -> DeliveryProgress:
     if not _delivers(await get_state(session_id)):
         raise SessionBusy("The delivery has no open review findings.")
     return await delivery_service.accept_findings(session_id, login)
 
 
-async def instruct_findings(session_id: str, instructions: str) -> FlowProgress:
+async def instruct_findings(session_id: str, instructions: str) -> DeliveryProgress:
     if not _delivers(await get_state(session_id)):
         raise SessionBusy("The delivery has no open review findings.")
     return await delivery_service.instruct_findings(session_id, instructions)
@@ -289,7 +289,7 @@ async def get_session(session_id: str) -> dict[str, Any]:
             session["architecture_structure"] = delivered.spec.architecture_structure
         delivery = dataclasses.asdict(
             delivered.progress if delivered
-            else FlowProgress(verification_status=(
+            else DeliveryProgress(verification_status=(
                 "not_applicable" if state.architecture_only else "waiting")))
     architecture = None
     if session["architecture_structure"]:

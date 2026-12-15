@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any
 from temporalio import workflow
 
 with workflow.unsafe.imports_passed_through():
-    from app.delivery.models import FlowProgress, DeliveryState, SurfaceTaskSpec
+    from app.delivery.models import DeliveryProgress, DeliveryState, TaskSpec
     from app.surfaces import registry
 
 
@@ -13,8 +13,8 @@ class FlowBase:
     `__init__` and the methods its mixins call on one another."""
 
     state: DeliveryState
-    spec: SurfaceTaskSpec
-    progress: FlowProgress
+    spec: TaskSpec
+    progress: DeliveryProgress
     _child_ids: dict[str, int]
     _correcting: list[dict[str, Any]]
     _review_next: tuple[str | None, list[Any]] | None

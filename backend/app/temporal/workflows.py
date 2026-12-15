@@ -21,7 +21,7 @@ with workflow.unsafe.imports_passed_through():
     from app.architecture.models import ARCHITECTURE_KINDS, ArchitectureResult, ArchitectureState
     from app.architecture.source import architecture_state
     from app.delivery.causes import with_cause
-    from app.delivery.models import TASK_IDLE_TIMEOUT, DeliveryState, SurfaceTaskSpec, delivery_id
+    from app.delivery.models import TASK_IDLE_TIMEOUT, DeliveryState, TaskSpec, delivery_id
     from app.github.models import RepositorySelection
     from app.temporal.closing import end_cancelled
     from app.temporal.deadline import CHAT_ANSWER_HEARTBEAT, CHAT_ANSWER_TIMEOUT
@@ -832,7 +832,7 @@ class RequirementsWorkflow(Interview[RequirementsState], ReviewedInterview, _Del
         document = await self._requirements_text()
         contract = self.state.contract
         assert contract is not None  # a task on an existing service read its contract
-        return DeliveryState(spec=SurfaceTaskSpec(
+        return DeliveryState(spec=TaskSpec(
             session_id=session_id,
             requirements=contract["requirements"],
             requirements_document=contract["requirements_document"],
@@ -848,8 +848,6 @@ class RequirementsWorkflow(Interview[RequirementsState], ReviewedInterview, _Del
             # Given to the coding agents read-only; the repository's files stay as they are.
             architecture=contract.get("architecture"),
             architecture_structure=contract.get("architecture_structure"),
-            # A repository without an http surface has no API for the delivery to test.
-            http_surface=False if contract.get("http_surface") is False else None,
         ))
 
     async def _expire(self) -> None:
@@ -1108,7 +1106,7 @@ class ApiDesignWorkflow(Interview[ApiDesignState], _Delivering, FlowFlags, Pendi
     def _delivery_state(self) -> DeliveryState:
         document = self.state.document
         assert document is not None  # delivered only once the document was written
-        return DeliveryState(spec=SurfaceTaskSpec(
+        return DeliveryState(spec=TaskSpec(
             session_id=workflow.info().workflow_id,
             requirements=self.state.requirements,
             requirements_document=self.state.requirements_document,

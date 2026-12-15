@@ -18,7 +18,7 @@ from temporalio.exceptions import ApplicationError
 from app import docker_agents
 from app.agent_workflows.contracts import on_demand_contracts, write_contracts
 from app.agent_workflows.host import (
-    ANSWERS_KEY, RESUME_KEY, StageInputs, StageSpec, WorkTarget, copy_regular_files, run_stage, delivery_language,
+    ANSWERS_KEY, RESUME_KEY, StageInputs, StageSpec, WorkTarget, copy_regular_files, run_stage, session_language,
     write_language,
 )
 from app.asyncio_utils import async_context, run_sync
@@ -217,7 +217,7 @@ async def write_unit_tests(session_id: str, context: dict[str, Any]) -> dict[str
     """Activity 'write_unit_tests': stub the sources, then run the unit test author.
     Returns the stage result with the unit test files it `changed`, or the `questions`
     it asked."""
-    language = delivery_language(context.get('language'))
+    language = session_language(context.get('language'))
     session_dir = GENERATED_CODE_DIR / session_id
     workspace = SessionWorkspace(session_dir)
     # What its output is compared with: the tests as the author's last run left them.

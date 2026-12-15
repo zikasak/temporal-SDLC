@@ -549,10 +549,7 @@ async def publish_repository_from(
 
     Reads the workspace's checkout, service, contract tests and, with `components`, its
     component tests; the contract written is `contract`."""
-    # A project without an http surface may have no registered language (NFR-23).
-    registered = (neutral_language()
-                  if not contract['language'] and contract.get('http_surface') is False
-                  else session_language(contract['language']))
+    registered = session_language(contract['language'])
     target, service, suite = workspace.checkout, workspace.service, workspace.suite
     # The code its author wrote and the repository's unit tests their author wrote, each
     # when this delivery has one: a maintenance task about the tests has no code, and a
@@ -736,8 +733,7 @@ async def publish_documentation_from(
     `verified` the commit and the publication say that nothing checked the change.
 
     Reads the workspace's checkout and the documentation its author wrote."""
-    documentation_files = partial(is_documentation_file,
-                                  session_language(language) if language else neutral_language())
+    documentation_files = partial(is_documentation_file, session_language(language))
     target, written = workspace.checkout, workspace.documentation
     if not await run_sync(all, (item.is_dir() for item in (target, written))):
         raise ApplicationError("The documentation or the repository checkout is unavailable.",

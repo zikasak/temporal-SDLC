@@ -13,7 +13,7 @@ from app.asyncio_utils import run_sync
 from app.agent_workflows.contracts import on_demand_contracts, write_contracts
 from app.settings.models import DEFAULT_CONTRACT_EMBED_CHARS
 from app.agent_workflows.host import (
-    StageInputs, StageSpec, WorkTarget, copy_regular_files, run_stage, delivery_language,
+    StageInputs, StageSpec, WorkTarget, copy_regular_files, run_stage, session_language,
     write_language,
 )
 from app.config import GENERATED_CODE_DIR
@@ -96,7 +96,7 @@ def stage(language: Language, checkout: Path) -> StageSpec:
 
 @activity.defn
 async def write_documentation(session_id: str, context: dict[str, Any]) -> dict[str, Any]:
-    language = delivery_language(context.get('language'))
+    language = session_language(context.get('language'))
     checkout = GENERATED_CODE_DIR / session_id / CHECKOUT_DIR
     result = await run_stage(stage(language, checkout), session_id, context, GENERATED_CODE_DIR)
     if 'questions' in result or 'provider_limit' in result:

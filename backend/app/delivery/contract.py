@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 
 from app.agent_workflows.contracts import NARRATIVE_FILENAME, REQUIREMENTS_FILENAME
-from app.api_design.models import ApiModel, empty_api
+from app.api_design.models import ApiModel
 from app.api_design.openapi import DOCUMENT_FILENAME as OPENAPI_FILENAME
 from app.api_design.openapi import render_openapi
 from app.architecture.models import (
@@ -17,7 +17,6 @@ from app.architecture.models import (
 from app.github.checkout import COMPONENTS_DIR, CONTRACT_PARTS_DIR, CONTRACTS_DIR
 from app.requirements.document import render_requirements_markdown, requirements_narrative
 from app.requirements.models import CATEGORY_PREFIXES, Requirement
-from app.surfaces.descriptor import DESCRIPTOR_PATH, DescriptorError, parse as parse_descriptor
 
 # The model the OpenAPI document is rendered from; the YAML alone cannot be read back.
 API_FILENAME = 'api.json'
@@ -302,42 +301,16 @@ def _read(directory: Path, name: str, parse: Any) -> Any:
         raise _unreadable(name, exc) from exc
 
 
-def _declares_no_http(repository: Path) -> bool:
-    """Whether the repository's surface descriptor declares surfaces and none of them is
-    http: such a project has no API, and so no api.json or openapi.yaml, and may have no
-    language to generate a service in."""
-    path = repository / DESCRIPTOR_PATH
-    try:
-        if path.is_symlink() or not path.is_file():
-            return False
-        descriptor = parse_descriptor(path.read_text())
-    except (OSError, ValueError, DescriptorError):
-        return False
-    return bool(descriptor.surfaces) and not descriptor.problems and not descriptor.has_http
-
-
 def read_service_contract(repository: Path) -> RepositoryContract:
     """The contract of a repository this pipeline published, without its architecture;
-    ContractError names the first file that is missing or unreadable. A repository whose
-    surface descriptor declares no http surface has no api.json, openapi.yaml or language
-    to read: its contract has an empty API and `http_surface` False, so that later tasks
-    design and test no API for it."""
+    ContractError names the first file that is missing or unreadable."""
     directory = repository / CONTRACTS_DIR
-    no_http = _declares_no_http(repository)
-    has_api = (directory / API_FILENAME).is_file()
-    if no_http and not (directory / LANGUAGE_FILENAME).is_file():
-        language: Any = ''
-    else:
-        language = _read(directory, LANGUAGE_FILENAME, lambda text: json.loads(text)['name'])
     contract: RepositoryContract = {
-        'language': language,
+        'language': _read(directory, LANGUAGE_FILENAME, lambda text: json.loads(text)['name']),
         'requirements': _read(directory, REQUIREMENTS_FILENAME, json.loads),
         'requirements_document': _read(directory, NARRATIVE_FILENAME, str),
-        'api': (empty_api() if no_http and not has_api
-                else _read(directory, API_FILENAME, json.loads)),
+        'api': _read(directory, API_FILENAME, json.loads),
     }
-    if no_http and not has_api:
-        contract['http_surface'] = False
     # The files are a repository's content: anything a later stage would trip over is
     # found here, where it can still be reported as an unsupported repository.
     if not isinstance(contract['language'], str):
@@ -351,8 +324,6 @@ def read_service_contract(repository: Path) -> RepositoryContract:
         render_requirements_markdown(contract['requirements'])
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise _unreadable(REQUIREMENTS_FILENAME, exc) from exc
-    if contract.get('http_surface') is False:
-        return contract
     try:
         render_openapi(contract['api'])
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
