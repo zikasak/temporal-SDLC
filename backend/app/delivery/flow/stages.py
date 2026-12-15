@@ -312,13 +312,18 @@ class Stages(FlowBase):
             # A diagnosis names the suite; one recorded without it condemns the failed one.
             component = self.progress.component_verification
             suite = 'component' if component and component['status'] == 'failed' else 'contract'
-        if suite == 'contract' and not self.progress.tests:
+        surfaces_failed = bool(self._failed_surfaces() and self._surface_names()
+                               and workflow.patched(SURFACE_TESTS_PATCH))
+        if suite == 'contract' and not self.progress.tests and not surfaces_failed:
             self.progress.tests_error = ("The repository's own contract tests are not "
                                          'repaired: no author of this change wrote any.')
             return
         suites = [suite] if suite else ['component', *(['contract'] if self.progress.tests else [])]
         authors = []
         for name in suites:
+            if name == 'contract' and not self.progress.tests:
+                # The repository's own contract tests: only the surfaces' authors remain.
+                continue
             own = repair
             if review and not suite:
                 findings = for_suite(review['findings'], name, self._stub_findings())

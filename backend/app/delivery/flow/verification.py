@@ -252,6 +252,15 @@ class Verification(RunnerApproval):
             assert components is not None  # only a change with component tests runs them
             self.progress.component_verification = await self._run_components(
                 runner['image_id'], components['added_tests'][:MAX_TRACKED])
+            surfaces = self._surface_names()
+            if surfaces and workflow.patched(SURFACE_TESTS_PATCH):
+                # The criteria routed to declared surfaces are proved by their runners,
+                # beside the two suites; their result joins the contract tests' run.
+                ran = await self._run_surfaces(surfaces)
+                if ran is None:
+                    return
+                self.progress.verification = cast(Any, merge(
+                    cast(Any, self.progress.verification), cast(Any, ran)))
         except (ActivityError, ChildWorkflowError) as exc:
             workflow.logger.warning('Verification of the change failed: %s', exc.cause or exc)
             self.progress.verification_error = with_cause(

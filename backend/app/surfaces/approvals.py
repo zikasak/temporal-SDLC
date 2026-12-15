@@ -59,10 +59,14 @@ async def ensure_schema() -> None:
                 touched_at timestamptz NOT NULL DEFAULT clock_timestamp()
             )
         """)
+        # A base-branch row is identified by its branch too: each base branch has its own
+        # current digest.
+        await conn.execute("DROP INDEX IF EXISTS app.surface_approvals_seen")
         await conn.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS surface_approvals_seen
+            CREATE UNIQUE INDEX IF NOT EXISTS surface_approvals_seen_branch
             ON app.surface_approvals
-                (lower(full_name), surface, digest, source, delivery_workflow_id)
+                (lower(full_name), surface, digest, source, delivery_workflow_id,
+                 (CASE WHEN source = 'base_branch' THEN branch ELSE '' END))
         """)
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS surface_approvals_surface
@@ -71,12 +75,14 @@ async def ensure_schema() -> None:
 
 
 # A row is the current one of its surface when no later row of the same repository, surface,
-# source and delivery exists: the runner files of that branch have not changed since.
+# source and delivery exists (for a base-branch row, on the same branch): the runner files of
+# that branch have not changed since.
 _VIEW = """
     SELECT a.*, NOT EXISTS (
         SELECT 1 FROM app.surface_approvals later
         WHERE lower(later.full_name) = lower(a.full_name) AND later.surface = a.surface
           AND later.source = a.source AND later.delivery_workflow_id = a.delivery_workflow_id
+          AND (a.source <> 'base_branch' OR later.branch = a.branch)
           AND (later.touched_at, later.id) > (a.touched_at, a.id)
     ) AS is_current
     FROM app.surface_approvals a
@@ -149,8 +155,9 @@ async def record_seen(*, full_name: str, surface: str, kind: str, description: s
                                (f"surface:{full_name.lower()}:{surface}",))
             cursor = await conn.execute(
                 "SELECT id FROM app.surface_approvals WHERE lower(full_name) = lower(%s) "
-                "AND surface = %s AND digest = %s AND source = %s AND delivery_workflow_id = %s",
-                (full_name, surface, digest, source, delivery))
+                "AND surface = %s AND digest = %s AND source = %s AND delivery_workflow_id = %s "
+                "AND (source <> 'base_branch' OR branch = %s)",
+                (full_name, surface, digest, source, delivery, branch))
             existing = await cursor.fetchone()
             if existing:
                 # Seen again: it is the current one again if another digest followed it.
