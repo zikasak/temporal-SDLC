@@ -19,7 +19,7 @@ from temporalio.service import RPCError, RPCStatusCode
 
 from app.config import GENERATED_CODE_DIR
 from app.delivery.models import (
-    DELIVERY_CLOSING, FOLLOW_UP_PREFIX, MENTION_HANDLED, OUTCOME_OWED, RETRY_STAGES, DeliveryProgress, DeliveryState, RetryStage, delivery_id, interrupted,
+    DELIVERY_CLOSING, FOLLOW_UP_PREFIX, MENTION_HANDLED, OUTCOME_OWED, RETRY_STAGES, FlowProgress, DeliveryState, RetryStage, delivery_id, interrupted,
     maintenance_concerns,
     restorable_tests, with_ci_defaults,
 )
@@ -50,7 +50,7 @@ from app.temporal.sessions import (
 logger = logging.getLogger(__name__)
 
 
-async def get_progress(session_id: str) -> DeliveryProgress | None:
+async def get_progress(session_id: str) -> FlowProgress | None:
     """None in the moment between the session finishing and its delivery starting. A
     delivery stopped from outside reports the stage it stopped in as failed, which is
     how a retry finds it. The progress is the one its `get_state` query reports, with
@@ -152,7 +152,7 @@ async def _with_acceptance(client: Client, session_id: str,
 
 
 async def with_mention_history(session_id: str,
-                               progress: DeliveryProgress) -> DeliveryProgress:
+                               progress: FlowProgress) -> FlowProgress:
     """The progress with every mention of the delivery, oldest first, from the mention
     history, as the workflow last reported those it still works on, and with the text of
     the comments that review rounds refer to as their instructions."""
@@ -530,7 +530,7 @@ async def _flagged(session_id: str) -> _Finished:
     return finished
 
 
-async def accept_findings(session_id: str, login: str) -> DeliveryProgress:
+async def accept_findings(session_id: str, login: str) -> FlowProgress:
     """Keep the delivery pushed with open review findings as it is: the flag is cleared,
     the publication stays unverified and the acceptance is recorded."""
     finished = await _flagged(session_id)
@@ -558,7 +558,7 @@ async def accept_findings(session_id: str, login: str) -> DeliveryProgress:
     return progress
 
 
-async def instruct_findings(session_id: str, instructions: str) -> DeliveryProgress:
+async def instruct_findings(session_id: str, instructions: str) -> FlowProgress:
     """Start a fix round from the user's instructions about the open review findings,
     then verification and code review. While the pull request is open, the result is
     pushed to the same branch; once it was merged or closed, the round runs as a flow of
@@ -627,7 +627,7 @@ def _surfaces_only(spec: Any) -> bool:
     return bool(spec.onboarding and spec.http_surface is False)
 
 
-async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
+async def retry(session_id: str, stage: RetryStage) -> FlowProgress:
     """Restart a failed stage, retaining the task and the successful build artifacts."""
     if stage not in RETRY_STAGES:
         raise SessionBusy('Choose server generation, tests generation, the unit tests, the '

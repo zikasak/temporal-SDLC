@@ -10,7 +10,7 @@ from app.delivery.flow.base import FlowBase
 with workflow.unsafe.imports_passed_through():
     from app.delivery.models import (
         CI_CHECK_INTERVAL, FOLLOW_UP_PREFIX, PULL_REQUEST_CHECK_INTERVAL, TASK_IDLE_TIMEOUT,
-        DeliveryProgress,
+        FlowProgress,
     )
     from app.temporal.closing import end_cancelled
 
@@ -241,7 +241,7 @@ class PullRequestWait(FlowBase):
             self._start_queued()
         return self._next is not None
 
-    async def _close(self, merged: bool) -> DeliveryProgress:
+    async def _close(self, merged: bool) -> FlowProgress:
         """End the delivery as its pull request ended: completed when it was merged,
         cancelled when it was closed without merging. The open-review-findings flag stays
         as it is, for the user to accept the findings or give instructions about them."""

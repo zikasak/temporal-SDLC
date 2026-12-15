@@ -7,7 +7,7 @@ from typing import Any
 from app.chat_requirements import branches as chat_branches
 from app.config import TASK_QUEUE
 from app.delivery import service as delivery_service
-from app.delivery.models import DeliveryProgress, RetryStage
+from app.delivery.models import FlowProgress, RetryStage
 from app.github.models import RepositorySelection
 from app.requirements import store as requirements_store
 from app.requirements.lookup import requirements_session_lookup
@@ -178,19 +178,19 @@ def _delivers(state: RequirementsState) -> bool:
     return state.status == "completed" and state.kind in DIRECT_KINDS
 
 
-async def retry_generation(session_id: str, stage: RetryStage) -> DeliveryProgress:
+async def retry_generation(session_id: str, stage: RetryStage) -> FlowProgress:
     if not _delivers(await get_state(session_id)):
         raise SessionBusy('Only failed generation can be retried.')
     return await delivery_service.retry(session_id, stage)
 
 
-async def accept_findings(session_id: str, login: str) -> DeliveryProgress:
+async def accept_findings(session_id: str, login: str) -> FlowProgress:
     if not _delivers(await get_state(session_id)):
         raise SessionBusy('The delivery has no open review findings.')
     return await delivery_service.accept_findings(session_id, login)
 
 
-async def instruct_findings(session_id: str, instructions: str) -> DeliveryProgress:
+async def instruct_findings(session_id: str, instructions: str) -> FlowProgress:
     if not _delivers(await get_state(session_id)):
         raise SessionBusy('The delivery has no open review findings.')
     return await delivery_service.instruct_findings(session_id, instructions)
@@ -208,7 +208,7 @@ async def get_session(session_id: str) -> dict[str, Any]:
     if _delivers(state):
         delivery = dataclasses.asdict(
             await delivery_service.get_progress(session_id)
-            or DeliveryProgress(
+            or FlowProgress(
                 verification_status='waiting',
                 baseline_status='waiting' if state.kind == 'bugfix' else 'not_applicable',
                 routing_status='waiting' if state.kind == 'bugfix' else 'not_applicable'))

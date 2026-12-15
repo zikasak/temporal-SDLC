@@ -1,9 +1,9 @@
 """What the delivery pipeline is asked to build and how far it has come."""
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, ClassVar, Literal, NotRequired, TypedDict
 
 from app.api_design.models import ApiModel
 from app.config import PULL_REQUEST_CHECK_INTERVAL_SECONDS
@@ -198,10 +198,20 @@ class TaskSpec:
     # An onboarding that adds only the architecture to the repository's contract: nothing
     # is written, verified or reviewed, the two files are pushed with a pull request.
     architecture_only: bool = False
-    # An onboarding's surfaces: whether the project serves HTTP (False: no api.json,
-    # openapi.yaml, HTTP contract tests or root Dockerfile, and verification runs through
-    # the drafted surfaces; None for an onboarding that did not detect any), and the drafted
-    # surface files by repository path that passed their smoke test.
+    # What a task that is not an onboarding with surfaces has: see SurfaceTaskSpec.
+    http_surface: ClassVar[bool | None] = None
+    surface_files: ClassVar[dict[str, str] | None] = None
+
+
+@dataclass
+class SurfaceTaskSpec(TaskSpec):
+    """A task spec that also carries an onboarding's surfaces. TaskSpec's own parameters
+    stay as the published component contract declares them."""
+
+    # Whether the project serves HTTP (False: no api.json, openapi.yaml, HTTP contract
+    # tests or root Dockerfile, and verification runs through the drafted surfaces; None
+    # for an onboarding that did not detect any), and the drafted surface files by
+    # repository path that passed their smoke test.
     http_surface: bool | None = None
     surface_files: dict[str, str] | None = None
 
@@ -261,10 +271,10 @@ class DeliveryProgress:
     baseline_status: BaselineStatus = 'not_applicable'
     # The run of the new tests of the declared surfaces a change's criteria were routed to,
     # against the repository as it holds it (the delivery's code left out).
-    surface_baseline: dict[str, Any] | None = None
+    surface_baseline: ClassVar[dict[str, Any] | None] = None
     # The stage result of each such surface's test author, by the surface's name, with the
     # files of its tests_dir it `changed`.
-    surface_tests: dict[str, Any] | None = None
+    surface_tests: ClassVar[dict[str, Any] | None] = None
     # The review rounds of a change's regression tests once the baseline was reproduced,
     # before the fix: each followed by the authors' correction of their findings and the
     # baseline again.
@@ -307,7 +317,7 @@ class DeliveryProgress:
     # SurfaceApproval entries of the API: pending while the delivery waits for the
     # administrator's decision, approved once verification may run them, rejected when a
     # rejection ended the delivery. Empty when it changed no runner code.
-    runner_approvals: list[dict[str, Any]] = field(default_factory=list)
+    runner_approvals: ClassVar[Sequence[dict[str, Any]]] = ()
     # Raised when the correction of a review round's findings did not pass verification;
     # retrying the review goes on from that correction.
     correction_failed: bool = False
@@ -337,6 +347,17 @@ class DeliveryProgress:
     # The new top-level flows that fix rounds started after this delivery's flow closed,
     # oldest first; reported by the session API, not kept by the workflow.
     fix_flow_ids: list[str] = field(default_factory=list)
+
+
+@dataclass
+class FlowProgress(DeliveryProgress):
+    """The progress of a delivery whose changes the declared surfaces test: DeliveryProgress
+    with the surfaces' stage results. DeliveryProgress's own parameters stay as the
+    published component contract declares them."""
+
+    surface_baseline: dict[str, Any] | None = None
+    surface_tests: dict[str, Any] | None = None
+    runner_approvals: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -762,8 +783,8 @@ def judge_kept(result: VerificationResult, touched: list[str]) -> str | None:
 class DeliveryState:
     """Workflow input and query result; a manual retry starts a new run from it."""
 
-    spec: TaskSpec
-    progress: DeliveryProgress = field(default_factory=DeliveryProgress)
+    spec: SurfaceTaskSpec
+    progress: FlowProgress = field(default_factory=FlowProgress)
     retry_stage: RetryStage | None = None
     # The user's instructions about open review findings, which start a new run of fix
     # rounds, verification and code review on the delivered sources.

@@ -27,7 +27,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from app.delivery.models import (
         DELIVERY_CLOSING, MAX_AGENT_ANSWERS, TASK_IDLE_TIMEOUT, AgentQuestions, ProviderWait,
-        DeliveryProgress, DeliveryState, maintenance_concerns, mention_key,
+        FlowProgress, DeliveryState, maintenance_concerns, mention_key,
         open_review_findings,
     )
     from app.review.models import review_request
@@ -150,7 +150,7 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
                 or self._runner_pending(), open_findings)
 
     @workflow.run
-    async def run(self, state: DeliveryState) -> DeliveryProgress:
+    async def run(self, state: DeliveryState) -> FlowProgress:
         while True:
             finished = await self._run_once()
             if finished is not None:
@@ -160,7 +160,7 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
             # server's minimal interval, and the round shows in the progress at once.
             self._init_run(self.state)
 
-    async def _run_once(self) -> DeliveryProgress | None:
+    async def _run_once(self) -> FlowProgress | None:
         """One round of work and the wait after it: the progress the run ends with, or
         None when a base merge fix round starts next in this run. Any other next run
         continues as a new one."""

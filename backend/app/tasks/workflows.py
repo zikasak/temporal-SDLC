@@ -11,7 +11,7 @@ from app.temporal.flags import FlowFlags
 with workflow.unsafe.imports_passed_through():
     from app.api_design.models import ApiDesignState, empty_api
     from app.architecture.models import ArchitectureResult, ArchitectureState
-    from app.delivery.models import TASK_IDLE_TIMEOUT, DeliveryState, TaskSpec, delivery_id
+    from app.delivery.models import TASK_IDLE_TIMEOUT, DeliveryState, SurfaceTaskSpec, delivery_id
     from app.requirements.models import DIRECT_KINDS
     from app.requirements_review.models import (
         Contradiction, ReviewFlowState, ReviewRoundInput,
@@ -240,7 +240,7 @@ class TaskWorkflow(FlowFlags):
                 kind=self.state.kind, repository=self.state.repository,
                 task_flow_id=workflow_id,
                 architecture_session_id=self.state.architecture_session_id, pending=True)
-        return DeliveryState(spec=TaskSpec(
+        return DeliveryState(spec=SurfaceTaskSpec(
             session_id=self.state.delivery_session_id or "", requirements=[],
             requirements_document="", api=empty_api(), kind=self.state.kind,
             repository=self.state.repository,

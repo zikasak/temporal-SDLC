@@ -10,7 +10,7 @@ from app.requirements import store as requirements_store
 from app.requirements.lookup import source_session_lookup
 from app.requirements_review.models import review_id
 from app.delivery import service as delivery_service
-from app.delivery.models import DeliveryProgress, RetryStage
+from app.delivery.models import FlowProgress, RetryStage
 from app.config import TASK_QUEUE
 from app.tasks.models import FORK_SUFFIX, TaskFlowState
 from app.tasks.service import (
@@ -130,7 +130,7 @@ async def finalize_session(session_id: str) -> None:
     logger.info("Finalizing API design session %s", session_id)
 
 
-async def retry_generation(session_id: str, stage: RetryStage) -> DeliveryProgress:
+async def retry_generation(session_id: str, stage: RetryStage) -> FlowProgress:
     state = await get_state(session_id)
     if state.status != 'completed' or not state.document:
         raise SessionBusy('Only failed generation can be retried.')
@@ -143,12 +143,12 @@ async def _check_delivered(session_id: str) -> None:
         raise SessionBusy('The delivery has no open review findings.')
 
 
-async def accept_findings(session_id: str, login: str) -> DeliveryProgress:
+async def accept_findings(session_id: str, login: str) -> FlowProgress:
     await _check_delivered(session_id)
     return await delivery_service.accept_findings(session_id, login)
 
 
-async def instruct_findings(session_id: str, instructions: str) -> DeliveryProgress:
+async def instruct_findings(session_id: str, instructions: str) -> FlowProgress:
     await _check_delivered(session_id)
     return await delivery_service.instruct_findings(session_id, instructions)
 
@@ -166,10 +166,10 @@ async def get_session(session_id: str) -> dict[str, Any]:
     del session["requirements_document"], session["change_document"], session["contract"]
     del session["pending"]
     # The pipeline's results belong to the delivery a finished design starts.
-    progress = DeliveryProgress()
+    progress = FlowProgress()
     if state.status == 'completed' and state.document:
         progress = (await delivery_service.get_progress(session_id)
-                    or DeliveryProgress(verification_status='waiting'))
+                    or FlowProgress(verification_status='waiting'))
     lookup = await source_session_lookup(
         state.source_session_id, state.requirements,
         (state.contract or {}).get("requirements"), task_flow_id=state.task_flow_id,
