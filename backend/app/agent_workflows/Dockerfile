@@ -60,6 +60,8 @@ COPY app/llm/__init__.py app/llm/factory.py app/llm/native.py app/llm/native_ses
 COPY app/llm/plugins/ /opt/app/llm/plugins/
 COPY app/settings/__init__.py app/settings/models.py /opt/app/settings/
 COPY app/skills/__init__.py app/skills/files.py /opt/app/skills/
+# The routing agent builds its prompt from the surface registry (a standalone module).
+COPY app/surfaces/__init__.py app/surfaces/registry.py /opt/app/surfaces/
 COPY app/${AGENT_ROLE}/agent.py /opt/agent.py
 # The read-only proxy to a build cache, run from this image beside an agent with a Docker
 # daemon of its own (docker_agents.DockerDaemon).
