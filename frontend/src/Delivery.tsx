@@ -3,6 +3,7 @@ import { repositoryPublication, type BaseMerge, type RepositoryPublication, type
 import { QuestionField, QuestionTabs, choiceAnswer, noChoice, questionList, type Choice, type Question } from "./Questions";
 import { isObject } from "./api";
 import { flowStepsLink } from "./url";
+import { RunnerApprovals, surfaceApprovals, type SurfaceApproval } from "./Surfaces";
 
 type GeneratedCode = {
   server: { path: string; files: number };
@@ -175,6 +176,9 @@ export type DeliveryProgress = {
   ci: CiChecks | null;
   // The new top-level flows that fix rounds started after the flow closed, oldest first.
   fix_flow_ids: string[];
+  // The branch digests of the surfaces whose runner code the delivery changed, which the
+  // administrator approves or rejects before verification runs them.
+  runner_approvals: SurfaceApproval[];
 };
 
 const ciStatuses = ["pending", "passed", "failed", "inconclusive", "none", "timed_out", "unavailable"] as const;
@@ -516,6 +520,7 @@ export function deliveryProgress(value: Record<string, unknown>, repository: Rep
     fix_flow_ids: Array.isArray(value.fix_flow_ids)
       ? value.fix_flow_ids.filter((item): item is string => typeof item === "string" && item !== "")
       : [],
+    runner_approvals: surfaceApprovals(value.runner_approvals),
   };
 }
 
@@ -1346,6 +1351,7 @@ export function DeliveryResults({ progress, kind = null, documentation = false, 
   </ol>;
   return <>
     {questions}
+    <RunnerApprovals approvals={progress.runner_approvals} />
     {change && progress.routing_status !== "not_applicable" &&
       <Routing progress={progress} retrying={retrying} disabled={disabled} onRetry={onRetry}
         onRephrase={onRephrase} />}

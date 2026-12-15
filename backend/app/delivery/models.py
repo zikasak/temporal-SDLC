@@ -291,6 +291,11 @@ class DeliveryProgress:
     reviews: list[ReviewRound] = field(default_factory=list)
     # Why the last code review failed to run; cleared when a review completes.
     review_error: str | None = None
+    # The branch digests of the surfaces whose runner code this delivery changed, as the
+    # SurfaceApproval entries of the API: pending while the delivery waits for the
+    # administrator's decision, approved once verification may run them, rejected when a
+    # rejection ended the delivery. Empty when it changed no runner code.
+    runner_approvals: list[dict[str, Any]] = field(default_factory=list)
     # Raised when the correction of a review round's findings did not pass verification;
     # retrying the review goes on from that correction.
     correction_failed: bool = False

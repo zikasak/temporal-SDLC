@@ -143,8 +143,8 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
         """Waiting for the user while an agent asks questions or, once the run waits, open
         review findings wait for a decision; unresolved while those findings are open."""
         open_findings = bool(self.progress.open_findings)
-        return (bool(self.progress.agent_questions) or (self.state.waiting and open_findings),
-                open_findings)
+        return (bool(self.progress.agent_questions) or (self.state.waiting and open_findings)
+                or self._runner_pending(), open_findings)
 
     @workflow.run
     async def run(self, state: DeliveryState) -> DeliveryProgress:

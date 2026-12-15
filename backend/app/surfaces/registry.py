@@ -1,0 +1,106 @@
+"""Registry of the kinds of surface a criterion can be routed to and verified through.
+
+A surface is something of a project that tests can observe: its HTTP API, a seam of its
+code, a page of its web client or, for any other application, whatever a repository's own
+descriptor (`.sdlc/surfaces.yaml`) says a runner can drive, such as a command line, a
+terminal screen or a desktop window. The platform knows no framework, toolkit or language
+of such an application: the `command` kind is defined by the repository alone.
+
+To add a kind, call `register`.
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class SurfaceKind:
+    # The registry key, and what a surface and its verification record as its kind.
+    name: str
+    # What the routing agent and the user are shown.
+    label: str
+    # How the routing agent is told what the route observes.
+    description: str
+    # The route a criterion has when it is observed through the kind. The HTTP contract
+    # tests keep the route they always had.
+    route: str
+    # Whether a project declares it in its descriptor. A built-in kind that is not
+    # declared (component, browser) is found in the code instead.
+    declared: bool
+    # Whether verification starts the service beside the kind's runner: only HTTP.
+    needs_service: bool = False
+
+
+# The routes that are available whatever surfaces a project has (FR-337): a criterion no
+# surface observes, and one the code already meets.
+UNOBSERVABLE = 'unobservable'
+ALREADY_MET = 'already_met'
+FALLBACK_ROUTES: dict[str, str] = {
+    'component': ('The criterion is observed in-process at a seam of the code, through a '
+                  'component contract of stubs.'),
+    UNOBSERVABLE: ('No surface can observe the criterion, such as one that only says how '
+                   'something looks (pixels, layout, colour) and no declared surface can '
+                   'check it.'),
+    ALREADY_MET: ('The code as the repository holds it already does all of the criterion.'),
+}
+
+_KINDS: dict[str, SurfaceKind] = {}
+
+
+class UnknownSurfaceKind(ValueError):
+    pass
+
+
+def register(kind: SurfaceKind) -> SurfaceKind:
+    if kind.name in _KINDS:
+        raise ValueError(f'Surface kind {kind.name} is already registered.')
+    if any(item.route == kind.route for item in _KINDS.values()):
+        raise ValueError(f'Route {kind.route} is already taken by another surface kind.')
+    _KINDS[kind.name] = kind
+    return kind
+
+
+def kinds() -> list[SurfaceKind]:
+    return list(_KINDS.values())
+
+
+def declared_kinds() -> list[SurfaceKind]:
+    """The kinds a repository's descriptor may declare."""
+    return [kind for kind in _KINDS.values() if kind.declared]
+
+
+def get_kind(name: str | None) -> SurfaceKind:
+    kind = _KINDS.get((name or '').strip().lower())
+    if kind is None:
+        raise UnknownSurfaceKind(
+            f'Unknown surface kind {name!r}. Known: {", ".join(_KINDS)}.')
+    return kind
+
+
+def kind_of_route(route: str) -> SurfaceKind | None:
+    """The kind a route is observed through; None for a route no kind owns."""
+    return next((kind for kind in _KINDS.values() if kind.route == route), None)
+
+
+def all_routes() -> tuple[str, ...]:
+    """Every route a criterion can have: those of the registered kinds, then the fallback
+    routes."""
+    routes = [kind.route for kind in _KINDS.values()]
+    return tuple([*routes, *(route for route in FALLBACK_ROUTES if route not in routes)])
+
+
+component = register(SurfaceKind(
+    name='component', label='Component', route='component', declared=False,
+    description=FALLBACK_ROUTES['component']))
+browser = register(SurfaceKind(
+    name='browser', label='Browser page', route='browser', declared=False,
+    description=('The criterion is observed in a real browser on a page of a part\'s built '
+                 'web client, through a page contract.')))
+http = register(SurfaceKind(
+    name='http', label='HTTP API', route='contract', declared=True, needs_service=True,
+    description=('The criterion is observed over HTTP against the running service, by '
+                 'contract tests written from the OpenAPI document.')))
+command = register(SurfaceKind(
+    name='command', label='Command', route='command', declared=True,
+    description=('The criterion is observed by the repository\'s own runner, which the '
+                 'descriptor defines: it drives the application however the repository '
+                 'says and writes JUnit XML.')))

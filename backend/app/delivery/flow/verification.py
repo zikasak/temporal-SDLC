@@ -14,6 +14,7 @@ from app.delivery.flow.stages import (
 )
 
 from app.delivery.flow.base import FlowBase
+from app.delivery.flow.runner_approval import RUNNER_APPROVAL_PATCH, RunnerApproval
 
 with workflow.unsafe.imports_passed_through():
     from app.delivery.causes import with_cause
@@ -61,12 +62,15 @@ TESTS_AT_FAULT = 'No: the code is right, repair the tests and the contract'
 BUG_SUMMARY_CHARS = 600
 
 
-class Verification(FlowBase):
+class Verification(RunnerApproval):
     """Verification of the implementation and the tests against each other, with
     its repair rounds: diagnosis, a repair of the side at fault, and a new run."""
 
     async def _verify_built(self) -> None:
         """Verification needs both images; a failed build leaves nothing to verify."""
+        # A delivery that changed a surface's runner code runs it only once approved.
+        if workflow.patched(RUNNER_APPROVAL_PATCH) and not await self._await_runner_approval():
+            return
         # The first review round, of a run told no findings, may start beside the checks.
         self._review_next = (None, [])
         if self.spec.kind == 'maintenance':

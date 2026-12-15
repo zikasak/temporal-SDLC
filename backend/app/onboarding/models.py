@@ -86,6 +86,10 @@ class OnboardingState:
     # The task flow's requirements review of the drafted requirements, and its state.
     review_id: str | None = None
     review: RequirementsReview = field(default_factory=RequirementsReview)
+    # The surfaces the LLM detected in the repository and drafted (.sdlc/surfaces.yaml with
+    # each runner build script and AUTHORING.md), each with its smoke test's outcome, as
+    # OnboardingSurface entries. A surface that failed its smoke test is `excluded`.
+    surfaces: list[dict[str, Any]] = field(default_factory=list)
 
 
 def drafted_architecture_only(state: OnboardingState) -> bool:
