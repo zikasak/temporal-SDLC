@@ -20,7 +20,7 @@ from app.agent_workflows.contracts import on_demand_contracts, write_contracts
 from app.settings.models import DEFAULT_CONTRACT_EMBED_CHARS
 from app.settings.storage import get_agent_settings
 from app.agent_workflows.host import (
-    ANSWERS_KEY, RESUME_KEY, limited_result, copy_file, copy_regular_files, paused_result, session_language, write_language,
+    ANSWERS_KEY, RESUME_KEY, limited_result, copy_file, copy_regular_files, paused_result, delivery_language, write_language,
 )
 from app.config import GENERATED_CODE_DIR
 from app.github.checkout import CHECKOUT_DIR, COMPONENTS_DIR
@@ -538,7 +538,7 @@ async def run_routing(session_id: str, context: dict[str, Any]) -> dict[str, Any
     resume = bool(context.get(RESUME_KEY))
     context = {key: value for key, value in context.items()
                if key not in (ANSWERS_KEY, RESUME_KEY)}
-    language = session_language(context.get('language'))
+    language = delivery_language(context.get('language'))
     session_dir = GENERATED_CODE_DIR / session_id
     artifact_dir = session_dir / 'routing'
     checkout = session_dir / CHECKOUT_DIR

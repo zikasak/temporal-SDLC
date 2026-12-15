@@ -19,7 +19,7 @@ from temporalio.exceptions import ApplicationError
 from app import config, docker_agents
 from app.agent_workflows.separation import for_author
 from app.asyncio_utils import async_context, run_sync
-from app.languages import Language, UnsupportedLanguage, get_language
+from app.languages import Language, UnsupportedLanguage, get_language, neutral_language
 from app.settings import build_cache
 from app.settings.endpoint import EndpointError
 from app.settings.storage import get_agent_settings
@@ -101,6 +101,15 @@ def session_language(name: str | None) -> Language:
         return get_language(name)
     except UnsupportedLanguage as exc:
         raise ApplicationError(str(exc), non_retryable=True) from exc
+
+
+def delivery_language(name: str | None) -> Language:
+    """The language of a delivery's agents: the registered language of a session, or, for a
+    project that has none because it has no http surface (an app or command-line tool in any
+    language, NFR-23), the language-neutral setup."""
+    if not (name or '').strip():
+        return neutral_language()
+    return session_language(name)
 
 
 def write_language(workspace: Path, language: Language, **details: object) -> None:

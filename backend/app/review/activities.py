@@ -348,7 +348,8 @@ def _criteria_coverage(context: dict[str, Any], diffs: dict[str, str], sides: li
         return None
     return checks.requirement_coverage(
         diffs, ids, list(context.get('component_routes') or {}),
-        contract='tests' in sides, component=COMPONENT_TESTS_DIR in sides)
+        contract='tests' in sides, component=COMPONENT_TESTS_DIR in sides,
+        elsewhere=[str(item) for item in context.get('other_routes') or []])
 
 
 def _seam_verdict(language: Language, session_dir: Path, context: dict[str, Any],
@@ -398,7 +399,7 @@ def plan_review(language: Language, session_dir: Path, context: dict[str, Any],
     contracts = without_repeated_tables(
         {key: value for key, value in context.items()
          if key not in ('instructions', 'repository', 'language', 'contract_tests',
-                        PREVIOUS_KEY, SCOPE_KEY, BASELINE_KEY)})
+                        'other_routes', PREVIOUS_KEY, SCOPE_KEY, BASELINE_KEY)})
     instructions = str(context.get('instructions') or '')[:REVIEW_INSTRUCTIONS_CHARS]
     key = settled.judgement_key(scope, instructions, contracts)
 
@@ -574,8 +575,9 @@ def review_language(context: dict[str, Any]) -> Language:
     http surface reviews the drafted surface files and the contract only, with no
     contract suite, so a project whose language is not registered is reviewed in a
     language-neutral setup without language-specific static checks (NFR-23)."""
-    if (not context.get('language') and context.get('onboarding')
-            and context.get('contract_tests') is False):
+    if not context.get('language'):
+        # A project that has no language has no http surface (an onboarding of it, or a
+        # delivery on it, which the routing gave no contract suite): NFR-23.
         return neutral_language()
     return session_language(context.get('language'))
 

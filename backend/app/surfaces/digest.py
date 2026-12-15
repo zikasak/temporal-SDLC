@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.surfaces.authored import owns
 from app.surfaces.descriptor import DESCRIPTOR_PATH, Descriptor, Surface
 
 MAX_FILES = 300
@@ -89,25 +90,50 @@ def _inside_directory(root: Path, path: Path) -> Path | None:
     return resolved if resolved.is_dir() and path.is_dir() else None
 
 
-def _references(root: Path, owner: str, text: str) -> list[Path]:
+def _code(text: str) -> str:
+    """The text of a script or Dockerfile without its comments: a word in a comment names
+    no file the runner uses."""
+    lines = []
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith('#') and not stripped.startswith('#!'):
+            continue
+        lines.append(re.sub(r'\s#\s.*$', '', line))
+    return '\n'.join(lines)
+
+
+def _authored(surface: Surface, root: Path, path: Path) -> bool:
+    """Whether `path` is a file or directory of the surface's test author: tests are not
+    runner code the administrator approves, so a delivery that adds a test never revokes
+    the approval of the runner that runs it."""
+    try:
+        relative = path.resolve().relative_to(root.resolve())
+    except (OSError, ValueError, RuntimeError):
+        return False
+    return relative.as_posix() == surface.tests_dir or owns(surface, relative)
+
+
+def _references(root: Path, owner: str, text: str, surface: Surface) -> list[Path]:
     """The files and directories of the repository a script or Dockerfile names: any of its
     words that is a relative path to a regular file or a directory, from the repository's
-    root or the script's own directory. `.` names the whole repository."""
+    root or the script's own directory. `.` names the build context, not a file of the
+    runner, so it is not followed; neither is what the surface's test author owns."""
     found: list[Path] = []
     directory = Path(owner).parent
-    for word in sorted(set(_WORD.findall(text))):
+    for word in sorted(set(_WORD.findall(_code(text)))):
         word = word.strip(',=')
-        if word not in ('.', './'):
-            # A sentence's full stop is no part of a path; a leading one (`.sdlc/`) is.
-            word = word.rstrip('.,=')
-        if not word or word.startswith('/') or '..' in word.split('/'):
+        # A sentence's full stop is no part of a path; a leading one (`.sdlc/`) is.
+        word = word.rstrip('.,=')
+        if (not word or word.startswith('/') or '..' in word.split('/')
+                or word.strip('/.') == ''):
             continue
         for base in (Path(''), directory):
             candidate = _inside(root, root / base / word)
             if candidate is None:
                 candidate = _inside_directory(root, root / base / word)
             if candidate is not None:
-                found.append(candidate)
+                if not _authored(surface, root, candidate):
+                    found.append(candidate)
                 break
     return found
 
@@ -135,16 +161,17 @@ class _Tail:
                 f'directories, by path, size and content hash: sha256:{self._hasher.hexdigest()}\n')
 
 
-def _members(root: Path, directory: Path, tail: _Tail) -> list[Path]:
+def _members(root: Path, directory: Path, tail: _Tail, surface: Surface) -> list[Path]:
     """Every regular file under the directory, in a fixed order, links out of the
     repository and the directories no runner is made of left out. The first
     MAX_HASHED_FILES are returned; the rest go into `tail`, never dropped."""
     members: list[Path] = []
     for current, names, files in os.walk(directory, followlinks=False):
-        names[:] = sorted(name for name in names if name not in SKIPPED_DIRS)
+        names[:] = sorted(name for name in names if name not in SKIPPED_DIRS
+                          and not _authored(surface, root, Path(current) / name))
         for name in sorted(files):
             member = _inside(root, Path(current) / name)
-            if member is None:
+            if member is None or _authored(surface, root, member):
                 continue
             if len(members) < MAX_HASHED_FILES:
                 members.append(member)
@@ -181,7 +208,7 @@ def collect(root: Path, surface: Surface) -> dict[str, str]:
         if path.is_dir():
             # Every file of a referenced directory is part of the runner; what the files
             # of the references of those do not name is not followed.
-            for member in _members(root, path, tail):
+            for member in _members(root, path, tail, surface):
                 if _relative(root, member) not in seen:
                     pending.append((member, MAX_DEPTH))
             continue
@@ -194,7 +221,7 @@ def collect(root: Path, surface: Surface) -> dict[str, str]:
             continue
         files[relative] = text
         if depth < MAX_DEPTH:
-            pending.extend((item, depth + 1) for item in _references(root, relative, text))
+            pending.extend((item, depth + 1) for item in _references(root, relative, text, surface))
     if tail.count:
         files[f'{DESCRIPTOR_PATH}#{surface.name}/tail-files'] = tail.text()
     if overflow:

@@ -133,6 +133,12 @@ class Stages(FlowBase):
             # The criteria proved at seams of the code: the fix keeps their stubs'
             # signatures, and the diagnosis and the review read their tests.
             context['component_routes'] = component
+        elsewhere = [requirement for requirement, route in (self.progress.routing or {}).items()
+                     if route['route'] in ('command', 'unobservable', 'already_met')]
+        if elsewhere:
+            # The criteria no HTTP contract test is written for: a declared surface's runner
+            # observes them, or no suite does. The review's tag check leaves them out.
+            context['other_routes'] = sorted(elsewhere)
         if self._seam_prepared():
             # The seam was added first: the fix starts from the code with it, and the
             # component tests are built with that code.
