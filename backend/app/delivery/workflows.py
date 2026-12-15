@@ -28,7 +28,7 @@ with workflow.unsafe.imports_passed_through():
     from app.delivery.models import (
         DELIVERY_CLOSING, MAX_AGENT_ANSWERS, TASK_IDLE_TIMEOUT, AgentQuestions, ProviderWait,
         DeliveryProgress, DeliveryState, maintenance_concerns, mention_key,
-        open_review_findings,
+        open_review_findings, surface_change,
     )
     from app.review.models import review_request
     from app.temporal.execution_fields import task_fields
@@ -295,7 +295,7 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
                 self.progress.pull_request_status = 'waiting'
             if self.spec.onboarding:
                 await self._onboard()
-            elif self.spec.kind == 'bugfix':
+            elif self.spec.kind == 'bugfix' or surface_change(self.spec):
                 await self._change()
             elif self.spec.kind == 'maintenance':
                 await self._maintain()
@@ -569,7 +569,7 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
             # A failed fix from instructions or a mention is retried as that fix.
             await self._retry_fix()
             return
-        if self.spec.kind == 'bugfix':
+        if self.spec.kind == 'bugfix' or surface_change(self.spec):
             if self.state.retry_stage == 'tests':
                 # New tests have to be shown to fail without the fix again.
                 await self._change()

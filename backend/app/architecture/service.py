@@ -85,7 +85,7 @@ async def fork(session_id: str, message_index: int) -> dict[str, str]:
     up to the message, and the draft as it was at that point, in a new top-level task flow
     of its own; 409 once this session's API design has started or its flow closed."""
     source = await get_state(session_id)
-    if source.api_design_session_id:
+    if source.api_design_session_id or source.no_http:
         raise SessionBusy(DESIGN_STARTED)
     flow = source.task_flow_id or source.source_session_id
     if flow and await flow_closed(flow):
@@ -167,7 +167,8 @@ async def get_session(session_id: str) -> dict[str, Any]:
     session = dataclasses.asdict(state)
     # The design's start and the repository's architecture are internal hand-over state.
     for key in ("design", "requirements_document", "change_document",
-                "existing_architecture", "existing_structure", "next_session_id", "pending"):
+                "existing_architecture", "existing_structure", "next_session_id", "pending",
+                "no_http", "delivery_checkout"):
         del session[key]
     structure = session.pop("structure")
     return {

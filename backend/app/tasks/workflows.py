@@ -500,6 +500,12 @@ class TaskWorkflow(FlowFlags):
         result: ArchitectureResult | None = await self._closed(self._id("architecture"))
         if not result:
             return None
+        if result.delivery is not None:
+            # A project without an http surface has no API to design: the API design child
+            # closes as skipped, and the delivery starts at once (FR-345, FR-348).
+            await self._skip("api_design")
+            await self._start("delivery", result.delivery)
+            return "delivery"
         design = result.design
         design.task_flow_id = workflow.info().workflow_id
         design.pending = False

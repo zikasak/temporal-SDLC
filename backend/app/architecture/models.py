@@ -8,6 +8,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from app.api_design.models import ApiDesignState
 from app.conversations.models import ConversationMessage, ForkOrigin
+from app.delivery.models import DeliveryState
 from app.github.models import RepositoryCheckout, RepositorySelection
 from app.requirements.models import Requirement
 
@@ -189,6 +190,11 @@ class ArchitectureState:
     checkout: RepositoryCheckout | None = None
     # The API design the session started once finalized or skipped.
     api_design_session_id: str | None = None
+    # Set once finalized or skipped in a project without an http surface: there is no API
+    # design (api_design_session_id stays None), and the task's delivery starts from the
+    # repository checked out for it under the ID reserved for the API design.
+    no_http: bool = False
+    delivery_checkout: RepositoryCheckout | None = None
     # The start of the task's API design, without the architecture: what the session
     # hands on once finalized or skipped.
     design: ApiDesignState | None = None
@@ -204,10 +210,13 @@ class ArchitectureState:
 @dataclass
 class ArchitectureResult:
     """What a finalized or skipped architecture session hands to its requirements
-    session: the API design to start, under this ID."""
+    session: the API design to start, under this ID. A project without an http surface has
+    no API to design: its `api_design_session_id` is None and its task's delivery is
+    handed on directly as `delivery`."""
 
-    api_design_session_id: str
+    api_design_session_id: str | None
     design: ApiDesignState
+    delivery: DeliveryState | None = None
 
 
 def can_skip(state: ArchitectureState) -> bool:
