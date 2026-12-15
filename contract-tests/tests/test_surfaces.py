@@ -155,14 +155,17 @@ def test_decision_on_an_unknown_repository_is_not_found(admin, decision):
     {"decision": None}, {"decision": 1}, {"decision": ["approve"]}, ["approve"], "approve",
 ), ids=repr)
 def test_decision_body_must_hold_approve_or_reject(admin, body):
+    # The contract does not say whether the repository lookup (404) or the body
+    # validation (422) comes first, so either rejection is accepted.
     response = admin.put(decision_path(unknown_repo()), json=body)
-    assert response.status_code == 422, response.text
+    assert response.status_code in (404, 422), response.text
     assert response.json().get("detail")
 
 
 def test_decision_without_a_body_is_rejected(admin):
     response = admin.put(decision_path(unknown_repo()))
-    assert response.status_code == 422, response.text
+    assert response.status_code in (404, 422), response.text
+    assert response.json().get("detail")
 
 
 def test_a_digest_that_is_not_64_hex_digits_is_not_accepted(admin):

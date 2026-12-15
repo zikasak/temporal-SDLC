@@ -410,7 +410,7 @@ as far as the self-contained service allows: 401 without sign-in, listing open t
 (it creates one more non-administrator account, so a run makes about 12 sign-ins before
 `tests/test_zy_session_renewal.py`; `conftest.sign_in` waits out a 429), 422 with a `detail` for a
 malformed `repository` filter or an unknown `status`, filters returning only matching digests, 403 for
-a non-administrator's decision, 404 for an unknown repository, 422 for a body without `approve` or
+a non-administrator's decision, 404 for an unknown repository, 404 or 422 for a body without `approve` or
 `reject`, and that failed decisions change nothing. The shape and newest-first order of listed digests
 and the case-insensitive repository filter are checked on whatever digests the service holds; on a
 fresh service the list is empty and those checks verify nothing more.
@@ -424,8 +424,8 @@ generic command surface, Rust, JUnit reports and the web client.
 Contract readings: `GET /surfaces` is required to answer 200 (503 is documented only as an
 unavailable dependency, and the list needs only the database). The contract does not say whether 403
 or input validation comes first for a non-administrator, so the 403 test sends a valid body. A digest
-that is not 64 hex digits may be answered 404 or 422. An invalid body is assumed to be rejected (422)
-before the repository is looked up.
+that is not 64 hex digits may be answered 404 or 422. The contract does not say whether the unknown
+repository (404) or an invalid or missing body (422) is detected first, so those tests accept either.
 
 ## Requirements interview started from a chat (FR-311 to FR-320, TR-25)
 
