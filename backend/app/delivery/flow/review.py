@@ -4,7 +4,10 @@ from typing import Any, cast
 from temporalio import workflow
 from temporalio.exceptions import ChildWorkflowError
 
-from app.delivery.flow.stages import FINDING_CONFLICTS_PATCH, restore_finding
+from app.delivery.flow.stages import (
+    FINDING_CONFLICTS_PATCH, ONBOARDING_SURFACE_REVIEW_PATCH, SURFACE_TESTS_PATCH,
+    restore_finding,
+)
 
 from app.delivery.flow.base import FlowBase
 
@@ -62,6 +65,13 @@ class ReviewRounds(FlowBase):
                 return
             if not findings:
                 self.progress.verification_status = 'completed'
+                return
+            if (self.spec.onboarding and self.spec.http_surface is False
+                    and workflow.patched(ONBOARDING_SURFACE_REVIEW_PATCH)):
+                # The drafted surface files have no author to correct them: the findings
+                # stay open and the user decides (FR-30).
+                workflow.logger.info('Findings about the drafted surfaces stay open')
+                self.progress.verification_status = 'findings_open'
                 return
             if workflow.patched(FINDING_CONFLICTS_PATCH):
                 self._release_kept(findings)
@@ -224,6 +234,16 @@ class ReviewRounds(FlowBase):
         if self.spec.kind == 'maintenance':
             # No contract test author: the repository's contract tests are the suite, as
             # it holds them.
+            context['contract_tests'] = False
+        elif (self.spec.onboarding and self.spec.http_surface is False
+              and workflow.patched(ONBOARDING_SURFACE_REVIEW_PATCH)):
+            # No service and no contract suite: the drafted surface files are reviewed.
+            context['contract_tests'] = False
+        elif (self._surface_names() and not self.progress.tests
+              and 'component_routes' not in context
+              and workflow.patched(SURFACE_TESTS_PATCH)):
+            # Only the declared surfaces' authors wrote tests: their files are reviewed,
+            # and there is no contract suite.
             context['contract_tests'] = False
         if instructions:
             context['instructions'] = instructions

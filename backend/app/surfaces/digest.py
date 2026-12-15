@@ -18,7 +18,8 @@ from app.surfaces.descriptor import DESCRIPTOR_PATH, Descriptor, Surface
 
 MAX_FILES = 300
 # Files of referenced directories beyond MAX_FILES are covered by one hash of their paths and
-# contents, so a change to any of them changes the digest; past this many, by path and size.
+# contents, so a change to any of them changes the digest; past this many, by one running hash
+# of their paths, sizes and contents.
 MAX_HASHED_FILES = 20_000
 MAX_FILE_BYTES = 512 * 1024
 MAX_DEPTH = 6
@@ -111,18 +112,44 @@ def _references(root: Path, owner: str, text: str) -> list[Path]:
     return found
 
 
-def _members(root: Path, directory: Path) -> list[Path]:
+class _Tail:
+    """The files of the referenced directories past MAX_HASHED_FILES: none is dropped, each
+    is folded into one running hash by path and size (and content, up to MAX_FILE_BYTES), in
+    the walk's fixed order, so a change to any of them changes the digest."""
+
+    def __init__(self) -> None:
+        self.count = 0
+        self._hasher = hashlib.sha256()
+
+    def add(self, root: Path, path: Path) -> None:
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = -1
+        content = _file_hash(path) if 0 <= size <= MAX_FILE_BYTES else '-'
+        self._hasher.update(f'{_relative(root, path)}\0{size}\0{content}\n'.encode())
+        self.count += 1
+
+    def text(self) -> str:
+        return (f'{self.count} files past the first {MAX_HASHED_FILES} of the referenced '
+                f'directories, by path, size and content hash: sha256:{self._hasher.hexdigest()}\n')
+
+
+def _members(root: Path, directory: Path, tail: _Tail) -> list[Path]:
     """Every regular file under the directory, in a fixed order, links out of the
-    repository and the directories no runner is made of left out; bounded."""
+    repository and the directories no runner is made of left out. The first
+    MAX_HASHED_FILES are returned; the rest go into `tail`, never dropped."""
     members: list[Path] = []
     for current, names, files in os.walk(directory, followlinks=False):
         names[:] = sorted(name for name in names if name not in SKIPPED_DIRS)
         for name in sorted(files):
             member = _inside(root, Path(current) / name)
-            if member is not None:
+            if member is None:
+                continue
+            if len(members) < MAX_HASHED_FILES:
                 members.append(member)
-            if len(members) >= MAX_HASHED_FILES:
-                return members
+            else:
+                tail.add(root, member)
     return members
 
 
@@ -144,6 +171,7 @@ def collect(root: Path, surface: Surface) -> dict[str, str]:
     seen: set[str] = set()
     # What the file bound left out: still covered, by one hash of its files.
     overflow: list[Path] = []
+    tail = _Tail()
     while pending:
         path, depth = pending.pop(0)
         relative = _relative(root, path)
@@ -153,7 +181,7 @@ def collect(root: Path, surface: Surface) -> dict[str, str]:
         if path.is_dir():
             # Every file of a referenced directory is part of the runner; what the files
             # of the references of those do not name is not followed.
-            for member in _members(root, path):
+            for member in _members(root, path, tail):
                 if _relative(root, member) not in seen:
                     pending.append((member, MAX_DEPTH))
             continue
@@ -167,6 +195,8 @@ def collect(root: Path, surface: Surface) -> dict[str, str]:
         files[relative] = text
         if depth < MAX_DEPTH:
             pending.extend((item, depth + 1) for item in _references(root, relative, text))
+    if tail.count:
+        files[f'{DESCRIPTOR_PATH}#{surface.name}/tail-files'] = tail.text()
     if overflow:
         listing = '\n'.join(f'{_relative(root, path)} sha256:{_file_hash(path)}'
                             for path in sorted(overflow, key=lambda item: _relative(root, item)))

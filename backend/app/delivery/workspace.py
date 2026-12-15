@@ -5,6 +5,8 @@ Each session has one directory, `<GENERATED_CODE_DIR>/<session_id>/`:
     repository/              the Git working copy of the session's repository
     implementation/service/  the service its author wrote, without any test
     unit-tests/files/        the repository's own unit tests, as their author left them
+    surfaces/files/          the surface files an onboarding drafted
+    surface-tests/<name>/files/  the tests of a declared surface, as its author left them
     tests/suite/             the contract tests their author wrote
     component-tests/suite/   the component tests, per part of the repository
     documentation/files/     the documentation its author changed
@@ -51,3 +53,14 @@ class SessionWorkspace:
     @property
     def documentation(self) -> Path:
         return self.root / 'documentation' / 'files'
+
+    def surface_tests(self, name: str) -> Path:
+        """The published tests of the declared surface `name`: its tests_dir's files."""
+        return self.root / 'surface-tests' / name / 'files'
+
+    @property
+    def drafted_surfaces(self) -> Path:
+        """The surface files an onboarding drafted (`.sdlc/surfaces.yaml`, the runners,
+        AUTHORING.md and smoke tests), as the code review reads them before publication
+        writes them into the repository."""
+        return self.root / 'surfaces' / 'files'

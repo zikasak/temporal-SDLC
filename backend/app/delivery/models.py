@@ -259,6 +259,12 @@ class DeliveryProgress:
     baseline: VerificationResult | None = None
     baseline_error: str | None = None
     baseline_status: BaselineStatus = 'not_applicable'
+    # The run of the new tests of the declared surfaces a change's criteria were routed to,
+    # against the repository as it holds it (the delivery's code left out).
+    surface_baseline: dict[str, Any] | None = None
+    # The stage result of each such surface's test author, by the surface's name, with the
+    # files of its tests_dir it `changed`.
+    surface_tests: dict[str, Any] | None = None
     # The review rounds of a change's regression tests once the baseline was reproduced,
     # before the fix: each followed by the authors' correction of their findings and the
     # baseline again.
@@ -402,6 +408,43 @@ def judge_baseline(result: VerificationResult | None, added: list[str], changed:
                'already changed what the tests observe; retrying the tests adds the seam '
                'again.' if seam and passing else ''))
     return 'reproduced', None
+
+
+SURFACE_REPRODUCE_INSTRUCTIONS = (
+    'These tests of the surface were run against the code as the repository holds it, before '
+    'the fix, and every one of them passed or none of them failed. A regression test has to '
+    'fail without the fix: rewrite the tests so that they fail for exactly the behaviour the '
+    'acceptance criteria describe, and pass once it is fixed.')
+
+
+def surface_reproduce_request(attempt: int) -> dict[str, Any]:
+    """What the author of a surface's tests receives to correct tests the baseline run
+    showed written wrong: they passed without the fix."""
+    return {'attempt': attempt, 'reproduce': True,
+            'instructions': SURFACE_REPRODUCE_INSTRUCTIONS, 'test_failures': [],
+            'failing_tests': 0}
+
+
+def judge_surface_baseline(result: dict[str, Any] | None, names: list[str],
+                           ) -> tuple[BaselineStatus, str | None, list[str]]:
+    """What the run of the surfaces' new tests against the repository as it is proves: that
+    every surface's tests fail there (`reproduced`), or why not. The surfaces whose tests
+    passed are returned third: their authors rewrite them."""
+    records = {item['surface']: item for item in (result or {}).get('surfaces') or []}
+    errors = [f'{name}: {records.get(name, {}).get("error") or "no result"}' for name in names
+              if name not in records or records[name].get('status') == 'error'
+              or records[name].get('error')]
+    if result is None or errors or result.get('status') == 'error':
+        return 'error', ('The new tests of the surfaces could not be run against the code as '
+                         'the repository holds it'
+                         + (f' ({"; ".join(errors)[:600]}).' if errors else '.')), []
+    passing = [name for name in names if records[name].get('status') != 'failed']
+    if passing:
+        return 'not_reproduced', (
+            f'The tests of the surfaces {", ".join(passing)} do not fail against the code as '
+            'the repository holds it, so the problem was not reproduced and nothing was '
+            'changed.'), passing
+    return 'reproduced', None, []
 
 
 def _baseline_error(run: SuiteRun, prefix: bool, code: str = REPOSITORY_CODE) -> str | None:

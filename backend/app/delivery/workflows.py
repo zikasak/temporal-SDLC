@@ -13,7 +13,9 @@ from app.delivery.flow.mention_rounds import MentionRounds
 from app.delivery.flow.merge_conflicts import MergeConflicts, is_base_merge
 from app.delivery.flow.publication import Publication
 from app.delivery.flow.review import ReviewRounds
-from app.delivery.flow.stages import RESTORE_KEPT_PATCH, Stages, restore_finding
+from app.delivery.flow.stages import (
+    ONBOARDING_SURFACE_REVIEW_PATCH, RESTORE_KEPT_PATCH, Stages, restore_finding,
+)
 from app.delivery.flow.verification import Verification
 from app.delivery.flow.waiting import PullRequestWait
 from app.temporal.flags import FlowFlags, PendingStage
@@ -99,6 +101,7 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
         # started beside the repository's checks (ReviewRounds._checks_beside_review).
         self._review_next: tuple[str | None, list[Any]] | None = None
         self._review_ahead: dict[str, Any] | None = None
+        self._unreproduced_surfaces: list[str] = []
         # Whether this run's own push succeeded, whether or not its commit changed: a
         # round whose correction was already present pushes the same SHA again.
         self._pushed = False
@@ -421,6 +424,9 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
         """Onboard the existing code: its Dockerfile and the contract tests written apart,
         then verification against each other, as for a generated service."""
         self.progress.verification_status = 'waiting'
+        if (self.spec.surface_files and workflow.patched(ONBOARDING_SURFACE_REVIEW_PATCH)
+                and not await self._stage_surface_files()):
+            return
         if self.spec.http_surface is False and workflow.patched('onboarding-surfaces'):
             # No http surface: no service image, HTTP contract tests or root Dockerfile are
             # written; the drafted surfaces are what is verified.
@@ -432,6 +438,24 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
             return
         await asyncio.gather(self._implement_service(), self._generate_tests())
         await self._verify_built()
+
+    async def _stage_surface_files(self) -> bool:
+        """Write the drafted surface files into the session's workspace, so that the code
+        review reads them with the rest of the onboarding's changes (FR-336); publication
+        writes the same files into the repository. False when they could not be staged."""
+        try:
+            await workflow.execute_activity(
+                'stage_surface_files', args=[self.spec.session_id, self.spec.surface_files],
+                task_queue=VERIFICATION_TASK_QUEUE, result_type=int,
+                start_to_close_timeout=timedelta(minutes=5),
+                retry_policy=RetryPolicy(maximum_attempts=2))
+        except ActivityError as exc:
+            workflow.logger.warning('Surface files not staged: %s', exc.cause or exc)
+            self.progress.verification_error = with_cause(
+                'The drafted surface files could not be prepared for the review.', exc)
+            self.progress.verification_status = 'error'
+            return False
+        return True
 
     async def _onboard_surfaces(self) -> None:
         """Verify an onboarding of a project without an http surface through its drafted
@@ -469,6 +493,11 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
             return
         self.progress.verification = verification
         self.progress.verification_status = 'completed'
+        if (verification['status'] == 'passed' and not self.progress.verification_error
+                and workflow.patched(ONBOARDING_SURFACE_REVIEW_PATCH)):
+            # The onboarding's output is code-reviewed as any other code-producing
+            # delivery's (FR-100), the drafted surface files among it.
+            await self._review_rounds()
 
     async def _document(self, instructions: str | None = None) -> None:
         """Change the repository's documentation: its author, then the check of what it

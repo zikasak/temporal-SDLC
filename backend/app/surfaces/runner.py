@@ -127,11 +127,13 @@ async def run_surface(session_id: str, tree: Path, surface: Surface, work: Path,
              'network': f'surface-{token}'}
     created: set[str] = set()
     network_created = False
+    built: list[str] = []
     needs_service = get_kind(surface.kind).needs_service
     await run_sync(work.mkdir, parents=True, exist_ok=True)
     try:
         try:
             image = await _build(tree, surface, work)
+            built.append(image)
             await _check_user(image)
             options: list[str] = []
             if needs_service:
@@ -204,7 +206,7 @@ async def run_surface(session_id: str, tree: Path, surface: Surface, work: Path,
                 run.error = (f'The exit status of the runner of surface {surface.name} does '
                              'not match its JUnit reports.')
     finally:
-        task = asyncio.create_task(_cleanup(names, created, network_created))
+        task = asyncio.create_task(_cleanup(names, created, network_created, built))
         try:
             await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -214,7 +216,8 @@ async def run_surface(session_id: str, tree: Path, surface: Surface, work: Path,
     return run
 
 
-async def _cleanup(names: dict[str, str], created: set[str], network: bool) -> None:
+async def _cleanup(names: dict[str, str], created: set[str], network: bool,
+                   images: list[str] | None = None) -> None:
     for name in sorted(created, reverse=True):
         try:
             await docker_agents.docker('rm', '-f', name, timeout=30)
@@ -225,6 +228,12 @@ async def _cleanup(names: dict[str, str], created: set[str], network: bool) -> N
             await docker_agents.docker('network', 'rm', names['network'], timeout=30)
         except Exception:  # noqa: BLE001
             logger.warning('Could not remove surface network %s', names['network'])
+    # The runner image is built for this run alone: leaving it would fill the worker's disk.
+    for image in images or []:
+        try:
+            await docker_agents.docker('image', 'rm', '-f', image, timeout=60)
+        except Exception:  # noqa: BLE001
+            logger.warning('Could not remove surface runner image %s', image)
 
 
 def combine(runs: list[SurfaceRun]) -> dict[str, Any]:

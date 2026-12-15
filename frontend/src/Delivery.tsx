@@ -533,6 +533,7 @@ const agentLabels: Record<string, string> = {
   implementation: "The implementation agent",
   tests: "The test agent",
   unit_tests: "The unit test agent",
+  surface_tests: "The surface test agent",
   documentation: "The documentation agent",
   diagnosis: "The reviewer of the failed tests",
   routing: "The router of the acceptance criteria",
@@ -540,7 +541,7 @@ const agentLabels: Record<string, string> = {
 };
 
 /** The order the agent groups are shown in: by stage, whatever order the agents asked in. */
-const agentStageOrder = ["implementation", "diagnosis", "tests", "unit_tests", "documentation"];
+const agentStageOrder = ["implementation", "diagnosis", "tests", "surface_tests", "unit_tests", "documentation"];
 
 function agentStageRank(stage: string) {
   const rank = agentStageOrder.indexOf(stage);

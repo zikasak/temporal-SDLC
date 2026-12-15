@@ -42,6 +42,8 @@ from app.documents import (
     read_document_text,
 )
 from app.delivery.pull_request import PullRequestText
+from app.surfaces import authored as surface_authored
+from app.surfaces.activities import read_descriptor
 from app.delivery.workspace import SessionWorkspace
 from app.delivery.pull_request import describe as pull_request_description
 from app.github import checkout as repository_checkout
@@ -555,8 +557,9 @@ async def publish_repository_from(
     has_unit_tests = await run_sync(unit_tests.is_dir)
     if not has_service and not has_unit_tests:
         raise ApplicationError("The verified sources are unavailable.", non_retryable=True)
+    # A change whose criteria were all routed to declared surfaces has no contract suite.
     contract_tests = (bool(components.get('contract_tests')) if components is not None
-                      else kind != 'maintenance')
+                      else kind != 'maintenance' and await run_sync(suite.is_dir))
     sources = [target, *([suite] if contract_tests else [])]
     # Each part with routes: its component tests, where the suite has them and where the
     # repository keeps them, and its stubs, as the routing kept and the repository
@@ -591,6 +594,8 @@ async def publish_repository_from(
         if contract_tests:
             repository_checkout.replace_files(suite, target / repository_checkout.TESTS_DIR,
                                               lambda relative: True)
+        # The tests the authors of the declared surfaces wrote, inside each tests_dir alone.
+        surface_authored.overlay(workspace, read_descriptor(target), target)
         write_contract(target, contract)
         for own, destination, published, stubs, stubs_destination in pushed:
             # Only what the part's suite publishes: any other file the repository keeps

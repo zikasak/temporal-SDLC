@@ -87,6 +87,18 @@ async def offered_surfaces(checkout: Path, context: dict[str, Any]) -> OfferedSu
     approved: set[str] = set()
     if full_name:
         found = await run_sync(runner_digests, checkout, descriptor)
+        branch = str(repository.get('branch') or '')
+        for surface in descriptor.surfaces:
+            # Every declared surface's current digest is recorded as seen on the base
+            # branch, so the administrator can approve it on the Settings page (FR-338).
+            try:
+                await surface_approvals.record_seen(
+                    full_name=full_name, surface=surface.name, kind=surface.kind,
+                    description=surface.description, digest=found[surface.name].digest,
+                    source='base_branch', branch=branch, files=found[surface.name].files)
+            except Exception:  # noqa: BLE001 - recording must not stop the routing
+                logger.warning('The digest of surface %s could not be recorded', surface.name,
+                               exc_info=True)
         try:
             approved = await surface_approvals.approved_surfaces(
                 full_name, {name: item.digest for name, item in found.items()})

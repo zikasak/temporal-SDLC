@@ -13,7 +13,7 @@ from temporalio.exceptions import ApplicationError
 from app.asyncio_utils import run_sync
 from app.config import GENERATED_CODE_DIR
 from app.delivery.workspace import SessionWorkspace
-from app.surfaces import approvals
+from app.surfaces import approvals, authored
 from app.surfaces.descriptor import DESCRIPTOR_PATH, Descriptor, DescriptorError, parse
 from app.surfaces.digest import digests
 
@@ -35,11 +35,11 @@ def read_descriptor(root: Path) -> Descriptor:
         return Descriptor()
 
 
-def _overlay(checkout: Path, changes: Path, target: Path) -> None:
+def _overlay(checkout: Path, changes: Path | None, target: Path) -> None:
     """The repository as the delivery would push it: the checkout with the files the
     delivery's author wrote over it."""
     shutil.copytree(checkout, target, ignore=IGNORED, symlinks=True, dirs_exist_ok=True)
-    if changes.is_dir():
+    if changes is not None and changes.is_dir():
         shutil.copytree(changes, target, ignore=IGNORED, symlinks=True, dirs_exist_ok=True)
 
 
@@ -94,17 +94,28 @@ async def runner_changes(session_id: str, workflow_id: str, full_name: str,
     return entries
 
 
-def _runner_tree(session_dir: Path) -> tuple[Descriptor, Descriptor, dict[str, Any], dict[str, Any], Path]:
+def _runner_tree(session_dir: Path, baseline: bool = False,
+                 ) -> tuple[Descriptor, Descriptor, dict[str, Any], dict[str, Any], Path]:
     """The checkout and the delivery's candidate tree (the checkout with the files the
     delivery wrote over it), with the descriptor and runner digests of each. The candidate
-    tree is left for the caller to remove."""
+    tree is left for the caller to remove.
+
+    The digests are those of the runner files before the surfaces' new tests are laid
+    over the tree: tests are the test author's, written inside tests_dir alone, and are not
+    runner code the administrator approves. With `baseline` the tree is the repository as
+    it is, the delivery's code left out, with the new tests: what a bugfix's new tests are
+    shown to fail against before the fix."""
     workspace = SessionWorkspace(session_dir)
     base = read_descriptor(workspace.checkout)
     merged = Path(tempfile.mkdtemp(dir=session_dir, prefix='surfaces-'))
     try:
-        _overlay(workspace.checkout, workspace.service, merged)
+        if baseline:
+            _overlay(workspace.checkout, None, merged)
+        else:
+            _overlay(workspace.checkout, workspace.service, merged)
         proposed = read_descriptor(merged)
         branch_digests = digests(merged, proposed)
+        authored.overlay(workspace, proposed, merged)
     except BaseException:
         shutil.rmtree(merged, ignore_errors=True)
         raise
@@ -140,7 +151,8 @@ async def select_surfaces(full_name: str, names: list[str], base: Descriptor,
 
 @activity.defn
 async def verify_surfaces(session_id: str, full_name: str, names: list[str],
-                          service_image: str | None = None) -> dict[str, Any]:
+                          service_image: str | None = None,
+                          baseline: bool = False) -> dict[str, Any]:
     """Run the runner of each of the surfaces the criteria were routed to against the
     delivery's candidate tree, and read the JUnit reports each wrote to $REPORT_DIR. An
     http surface is run beside the service image `service_image`, and only an http
@@ -159,7 +171,7 @@ async def verify_surfaces(session_id: str, full_name: str, names: list[str],
     if not await run_sync(SessionWorkspace(session_dir).checkout.is_dir):
         raise ApplicationError('The repository checkout is unavailable', non_retryable=True)
     base, proposed, base_digests, branch_digests, tree = await run_sync(
-        _runner_tree, session_dir)
+        _runner_tree, session_dir, baseline)
     runs: list[runner.SurfaceRun] = []
     try:
         chosen, refused = await select_surfaces(
@@ -277,3 +289,30 @@ async def smoke_test_surfaces(session_id: str, surface_files: dict[str, str],
                 len(survivors), sorted(excluded))
     return {'surfaces': updated, 'surface_files': drafting.without(surface_files, excluded),
             'result': result}
+
+
+@activity.defn
+async def stage_surface_files(session_id: str, surface_files: dict[str, str]) -> int:
+    """Write the surface files an onboarding drafted into the session's workspace, where the
+    code review reads them as the delivery's changes; publication writes the same files into
+    the repository. Returns how many were written."""
+    from app.delivery.contract import ContractError, write_surface_files
+
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,200}', session_id):
+        raise ApplicationError('Invalid session ID', non_retryable=True)
+    if (len(surface_files) > MAX_SURFACE_FILES or not all(
+            isinstance(path, str) and isinstance(text, str) and len(text) <= MAX_SURFACE_FILE_CHARS
+            for path, text in surface_files.items())):
+        raise ApplicationError('Invalid surface files', non_retryable=True)
+    target = SessionWorkspace(GENERATED_CODE_DIR / session_id).drafted_surfaces
+
+    def write() -> None:
+        shutil.rmtree(target, ignore_errors=True)
+        target.mkdir(parents=True)
+        try:
+            write_surface_files(target, surface_files)
+        except ContractError as exc:
+            raise ApplicationError(str(exc), non_retryable=True) from exc
+
+    await run_sync(write)
+    return len(surface_files)

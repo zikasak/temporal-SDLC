@@ -10,7 +10,7 @@ from app.agent_workflows.workflows import PROVIDER_WAIT_TOTAL, provider_wait
 
 from app.delivery.flow.stages import (
     COMPONENT_REPAIRS_PATCH, FINDING_CONFLICTS_PATCH, MAX_TRACKED, RESTORE_KEPT_PATCH,
-    VERIFICATION_ATTEMPTS, restore_finding,
+    SURFACE_TESTS_PATCH, VERIFICATION_ATTEMPTS, restore_finding,
 )
 
 from app.delivery.flow.base import FlowBase
@@ -801,11 +801,20 @@ class Verification(RunnerApproval):
             self.progress.verification_status = 'completed'
             return False
         if (target == 'tests' and self.spec.kind == 'bugfix'
-                and not await self._reproduce(attempt)):
+                and not await self._reproduce_repaired(attempt)):
             # Repaired added tests that no longer fail without the fix prove nothing.
             self.progress.verification_status = 'completed'
             return False
         return True
+
+    async def _reproduce_repaired(self, attempt: int) -> bool:
+        """The baseline of the tests a repair corrected: the contract and component tests,
+        when an author wrote any, and the tests of the declared surfaces."""
+        if not (self._surface_names() and workflow.patched(SURFACE_TESTS_PATCH)):
+            return await self._reproduce(attempt)
+        if self._suites_written() and not await self._reproduce(attempt):
+            return False
+        return await self._reproduce_surfaces(attempt)
 
     async def _confirm_bug(self, diagnosis: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         """Ask the user whether the failure the diagnosis traced to the existing code is a

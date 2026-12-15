@@ -741,6 +741,8 @@ async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
         progress.tests_error = None
         progress.component_tests = None
         progress.component_tests_error = None
+        progress.surface_tests = None
+        progress.surface_baseline = None
         if change:
             # A seam the change added is added again when the criteria are routed again,
             # or when the baseline against the code with it proved nothing: it may itself

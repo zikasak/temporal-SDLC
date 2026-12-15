@@ -30,6 +30,9 @@ COMPONENT_TEST_GENERATION_TASK_QUEUE = os.getenv(
 # The author of the repository's own unit tests, on the test side.
 UNIT_TEST_GENERATION_TASK_QUEUE = os.getenv(
     "TEMPORAL_UNIT_TEST_GENERATION_TASK_QUEUE", "unit-test-generation")
+# The author of a declared surface's tests, inside the surface's tests_dir alone.
+SURFACE_TEST_GENERATION_TASK_QUEUE = os.getenv(
+    "TEMPORAL_SURFACE_TEST_GENERATION_TASK_QUEUE", "surface-test-generation")
 VERIFICATION_TASK_QUEUE = os.getenv("TEMPORAL_VERIFICATION_TASK_QUEUE", "verification")
 DIAGNOSIS_TASK_QUEUE = os.getenv("TEMPORAL_DIAGNOSIS_TASK_QUEUE", "diagnosis")
 DOCUMENTATION_TASK_QUEUE = os.getenv("TEMPORAL_DOCUMENTATION_TASK_QUEUE", "documentation")

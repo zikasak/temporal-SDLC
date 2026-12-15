@@ -19,6 +19,8 @@ class FlowBase:
     _correcting: list[dict[str, Any]]
     _review_next: tuple[str | None, list[Any]] | None
     _review_ahead: dict[str, Any] | None
+    # The routed surfaces whose tests passed in the last baseline run of the surfaces.
+    _unreproduced_surfaces: list[str]
 
     def _onboarding_code_changed(self) -> bool:
         """Whether this is an onboarding that changed the repository's existing code, for a
