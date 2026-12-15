@@ -33,6 +33,7 @@ from app.agent_workflows.host import build_image, copy_file, copy_regular_files
 from app.asyncio_utils import run_sync
 from app.images import PLAYWRIGHT_IMAGE
 from app.languages import BrowserContract
+from app.surfaces import registry
 from app.routing.models import (
     VIEWPORT, Element, PageContractError, element_key, read_element, read_entry,
 )
@@ -498,7 +499,7 @@ def check_page_routes(routes: dict[str, dict[str, Any]], contract: dict[str, Any
     named: set[str] = set()
     for requirement, route in routes.items():
         page = route.get('page')
-        if route.get('route') != 'browser' or page is None:
+        if registry.kind_name_of(route.get('route')) != registry.browser.name or page is None:
             continue
         declared = contract['pages'].get(page['entry'])
         if declared is None:
@@ -534,7 +535,8 @@ def absent_elements(routes: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     entry of its page (`{entry, element}`): only that page must lack it."""
     added: dict[tuple[str, str], dict[str, Any]] = {}
     for route in routes.values():
-        page = route.get('page') if route.get('route') == 'browser' else None
+        page = (route.get('page') if registry.kind_name_of(route.get('route')) == registry.browser.name
+                else None)
         if page is None:
             continue
         for item in page.get('added') or []:

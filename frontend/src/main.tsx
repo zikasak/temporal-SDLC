@@ -7,6 +7,7 @@ import Requirements from "./Requirements";
 import Flows from "./Flows";
 import GitHubSettings from "./GitHubSettings";
 import Login, { userRecord, type User } from "./Login";
+import { AdministratorContext } from "./Surfaces";
 import Users from "./Users";
 import Settings from "./Settings";
 import { PanelTools } from "./SessionDetails";
@@ -229,7 +230,7 @@ function Shell() {
   const shown = available.some(([item]) => item === page) ? page : "flows";
 
   return (
-    <>
+    <AdministratorContext.Provider value={user.admin === true}>
       <nav className="mode-switch" aria-label="Workflow">
         {available.map(([item, label]) => (
           <button
@@ -270,7 +271,7 @@ function Shell() {
       {shown === "github" && <GitHubSettings />}
       {shown === "users" && <Users />}
       {shown === "settings" && <Settings />}
-    </>
+    </AdministratorContext.Provider>
   );
 }
 

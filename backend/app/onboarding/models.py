@@ -86,6 +86,18 @@ class OnboardingState:
     # The task flow's requirements review of the drafted requirements, and its state.
     review_id: str | None = None
     review: RequirementsReview = field(default_factory=RequirementsReview)
+    # The surfaces the LLM detected in the repository and drafted (.sdlc/surfaces.yaml with
+    # each runner build script and AUTHORING.md), each with its smoke test's outcome, as
+    # OnboardingSurface entries. A surface that failed its smoke test is `excluded`.
+    surfaces: list[dict[str, Any]] = field(default_factory=list)
+    # Whether the project serves HTTP, which the surfaces say: an http surface decides
+    # whether the onboarding produces api.json, openapi.yaml, HTTP contract tests and a
+    # root Dockerfile. None until detected.
+    http_surface: bool | None = None
+    # The drafted surface files by repository path (.sdlc/surfaces.yaml, each runner's
+    # Dockerfile and run script, AUTHORING.md and a smoke test), as corrected in the
+    # interview; those of an excluded surface are removed. None until drafted.
+    surface_files: dict[str, str] | None = None
 
 
 def drafted_architecture_only(state: OnboardingState) -> bool:
@@ -110,7 +122,9 @@ def onboarding_problems(state: OnboardingState) -> list[str]:
     if state.architecture_only:
         return [*unknown, *architecture,
                 *(f"{CONFLICT_PREFIX}{item}" for item in state.conflicts)]
+    # A project without an http surface has no API, nor a language to generate one in.
+    api = [] if state.http_surface is False else design_problems(state.api, state.language)
     return [*unknown,
             *([] if state.requirements else [NO_REQUIREMENTS]),
-            *design_problems(state.api, state.language),
+            *api,
             *architecture]

@@ -10,10 +10,11 @@ from app.agent_workflows.workflows import PROVIDER_WAIT_TOTAL, provider_wait
 
 from app.delivery.flow.stages import (
     COMPONENT_REPAIRS_PATCH, FINDING_CONFLICTS_PATCH, MAX_TRACKED, RESTORE_KEPT_PATCH,
-    VERIFICATION_ATTEMPTS, restore_finding,
+    SURFACE_TESTS_PATCH, VERIFICATION_ATTEMPTS, restore_finding,
 )
 
 from app.delivery.flow.base import FlowBase
+from app.delivery.flow.runner_approval import RUNNER_APPROVAL_PATCH, RunnerApproval
 
 with workflow.unsafe.imports_passed_through():
     from app.delivery.causes import with_cause
@@ -21,6 +22,7 @@ with workflow.unsafe.imports_passed_through():
     from app.llm.limits import PROVIDER_LIMIT_ERROR
     from app.llm.questions import answer_problem
     from app.verification.checks import fallback_analysis
+    from app.surfaces.results import merge
     from app.config import DIAGNOSIS_TASK_QUEUE, VERIFICATION_TASK_QUEUE
     from app.delivery.models import (
         judge_kept, kept_tests, maintenance_concerns, restorable_tests, touched_tests,
@@ -61,12 +63,15 @@ TESTS_AT_FAULT = 'No: the code is right, repair the tests and the contract'
 BUG_SUMMARY_CHARS = 600
 
 
-class Verification(FlowBase):
+class Verification(RunnerApproval):
     """Verification of the implementation and the tests against each other, with
     its repair rounds: diagnosis, a repair of the side at fault, and a new run."""
 
     async def _verify_built(self) -> None:
         """Verification needs both images; a failed build leaves nothing to verify."""
+        # A delivery that changed a surface's runner code runs it only once approved.
+        if workflow.patched(RUNNER_APPROVAL_PATCH) and not await self._await_runner_approval():
+            return
         # The first review round, of a run told no findings, may start beside the checks.
         self._review_next = (None, [])
         if self.spec.kind == 'maintenance':
@@ -97,8 +102,11 @@ class Verification(FlowBase):
             else:
                 await self._drop_review_ahead()
             return
-        if (self.progress.implementation and self.progress.tests
-                and not self.progress.implementation_error and not self.progress.tests_error):
+        if ((self.progress.implementation and self.progress.tests
+                and not self.progress.implementation_error and not self.progress.tests_error)
+                or (self.progress.implementation and self._surface_names()
+                    and not self.progress.implementation_error
+                    and not self.progress.tests_error)):
             await self._verify_and_repair()
             if self.spec.kind == 'api_change':
                 await self._prove_kept()
@@ -244,6 +252,15 @@ class Verification(FlowBase):
             assert components is not None  # only a change with component tests runs them
             self.progress.component_verification = await self._run_components(
                 runner['image_id'], components['added_tests'][:MAX_TRACKED])
+            surfaces = self._surface_names()
+            if surfaces and workflow.patched(SURFACE_TESTS_PATCH):
+                # The criteria routed to declared surfaces are proved by their runners,
+                # beside the two suites; their result joins the contract tests' run.
+                ran = await self._run_surfaces(surfaces)
+                if ran is None:
+                    return
+                self.progress.verification = cast(Any, merge(
+                    cast(Any, self.progress.verification), cast(Any, ran)))
         except (ActivityError, ChildWorkflowError) as exc:
             workflow.logger.warning('Verification of the change failed: %s', exc.cause or exc)
             self.progress.verification_error = with_cause(
@@ -693,10 +710,14 @@ class Verification(FlowBase):
         self.progress.verification_status = 'running'
         change = self.spec.kind in CHANGE_KINDS
         implementation, tests = self.progress.implementation, self.progress.tests
-        assert implementation is not None and tests is not None  # both stages succeeded
+        # Both stages succeeded; the tests may be none when only surfaces were routed to.
+        assert implementation is not None and (tests is not None or self._surface_names())
         verification = None
+        surfaces = self._surface_names()
         # A run that could not complete says nothing about the code, so it runs once more.
-        for attempt in range(1, VERIFICATION_ATTEMPTS + 1):
+        # A change whose criteria are all routed to declared surfaces has no contract tests.
+        for attempt in range(1, VERIFICATION_ATTEMPTS + 1 if tests is not None else 1):
+            assert tests is not None  # the loop runs for the contract tests alone
             try:
                 verification = await self._child(
                     'VerificationWorkflow', VERIFICATION_TASK_QUEUE,
@@ -716,7 +737,16 @@ class Verification(FlowBase):
                 break
             workflow.logger.warning('Verification run %d could not complete: %s', attempt,
                                     verification['error'])
-        assert verification is not None  # VERIFICATION_ATTEMPTS runs at least once
+        if surfaces:
+            # Each routed surface runs through its own runner, which writes JUnit XML; the
+            # HTTP service and its runner were started above only for the http contract
+            # tests, when the criteria were routed to them.
+            ran = await self._run_surfaces(surfaces)
+            if ran is None:
+                return
+            verification = merge(verification, cast(Any, ran))
+            self.progress.verification = cast(Any, verification)
+        assert verification is not None  # a run of the contract tests or of the surfaces
         self.progress.verification_status = 'completed'
         if change and verification['status'] == 'passed':
             # Red without the fix is only half of it: every test must be seen green.
@@ -780,11 +810,20 @@ class Verification(FlowBase):
             self.progress.verification_status = 'completed'
             return False
         if (target == 'tests' and self.spec.kind == 'bugfix'
-                and not await self._reproduce(attempt)):
+                and not await self._reproduce_repaired(attempt)):
             # Repaired added tests that no longer fail without the fix prove nothing.
             self.progress.verification_status = 'completed'
             return False
         return True
+
+    async def _reproduce_repaired(self, attempt: int) -> bool:
+        """The baseline of the tests a repair corrected: the contract and component tests,
+        when an author wrote any, and the tests of the declared surfaces."""
+        if not (self._surface_names() and workflow.patched(SURFACE_TESTS_PATCH)):
+            return await self._reproduce(attempt)
+        if self._suites_written() and not await self._reproduce(attempt):
+            return False
+        return await self._reproduce_surfaces(attempt)
 
     async def _confirm_bug(self, diagnosis: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         """Ask the user whether the failure the diagnosis traced to the existing code is a

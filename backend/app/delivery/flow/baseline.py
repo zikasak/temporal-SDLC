@@ -6,7 +6,7 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 from temporalio.exceptions import ActivityError, ChildWorkflowError
 
-from app.delivery.flow.stages import MAX_TRACKED, VERIFICATION_ATTEMPTS
+from app.delivery.flow.stages import MAX_TRACKED, SURFACE_TESTS_PATCH, VERIFICATION_ATTEMPTS
 
 from app.delivery.flow.base import FlowBase
 
@@ -14,8 +14,8 @@ with workflow.unsafe.imports_passed_through():
     from app.delivery.causes import with_cause
     from app.config import VERIFICATION_TASK_QUEUE
     from app.delivery.models import (
-        bound_request, component_run, hung_tests, judge_baseline, reproduce_request,
-        unreproducing_tests,
+        bound_request, component_run, hung_tests, judge_baseline, judge_surface_baseline,
+        reproduce_request, surface_reproduce_request, unreproducing_tests,
     )
     from app.github.checkout import SNAPSHOT_DIR
     from app.verification.models import VerificationResult
@@ -110,6 +110,85 @@ class Baseline(FlowBase):
                 # The author found a criterion its suite cannot observe after all.
                 self.progress.baseline_status = 'skipped'
                 return False
+
+    def _suites_written(self) -> bool:
+        """Whether an author of the change wrote contract or component tests, beside the
+        tests of the declared surfaces the criteria were routed to."""
+        return bool(self.progress.tests or self.progress.component_tests)
+
+    async def _reproduce_all(self, repair: int = 0) -> bool:
+        """The baseline of everything the change's authors wrote: its contract and component
+        tests, and, under the workflow code that has them written, the tests of the declared
+        surfaces its criteria were routed to, each shown to fail without the fix."""
+        if not (self._surface_names() and workflow.patched(SURFACE_TESTS_PATCH)):
+            return await self._reproduce_bounded(repair)
+        if self._suites_written() and not await self._reproduce_bounded(repair):
+            return False
+        return await self._reproduce_surfaces_bounded(repair)
+
+    async def _reproduce_surfaces_bounded(self, repair: int = 0) -> bool:
+        """The baseline run of the surfaces' new tests, with, at most MAX_REPRODUCE_ROUNDS
+        times, a round in which the author of each surface whose tests passed without the
+        fix rewrites them, and the run again."""
+        reproductions = 0
+        while True:
+            if await self._reproduce_surfaces(repair):
+                return True
+            if (self.progress.baseline_status != 'not_reproduced'
+                    or reproductions == MAX_REPRODUCE_ROUNDS):
+                return False
+            reproductions += 1
+            passing = self._unreproduced_surfaces
+            workflow.logger.info('Reproduce round %d: surfaces %s', reproductions,
+                                 ', '.join(passing))
+            self.progress.baseline_status = 'running'
+            await self._generate_surface_tests(surface_reproduce_request(reproductions),
+                                               passing)
+            if self.progress.tests_error:
+                self.progress.baseline_status = 'skipped'
+                return False
+
+    async def _reproduce_surfaces(self, repair: int = 0) -> bool:
+        """Run the tests the surfaces' authors wrote against the repository as it holds it,
+        through each surface's own runner: they have to fail there. The status is recorded
+        as the contract tests' baseline is, so that publication stays blocked until it is
+        `reproduced`."""
+        if self.progress.tests_error or self.progress.component_tests_error:
+            self.progress.baseline_status = 'skipped'
+            return False
+        names = self._surface_names()
+        self.progress.baseline_status = 'running'
+        self.progress.baseline_error = None
+        self.progress.surface_baseline = None
+        if not self._suites_written():
+            self.progress.baseline = None
+        repository = self.spec.repository
+        try:
+            result = await workflow.execute_activity(
+                'verify_surfaces',
+                args=[self.spec.session_id, (repository or {}).get('full_name', ''), names,
+                      None, True],
+                task_queue=VERIFICATION_TASK_QUEUE, result_type=dict,
+                start_to_close_timeout=timedelta(minutes=45),
+                heartbeat_timeout=timedelta(minutes=2),
+                retry_policy=RetryPolicy(maximum_attempts=1))
+        except ActivityError as exc:
+            workflow.logger.warning('Surface baseline run failed: %s', exc.cause or exc)
+            self.progress.baseline_error = with_cause(
+                'The new tests of the surfaces could not be run against the code as the '
+                'repository holds it.', exc)
+            self.progress.baseline_status = 'error'
+            return False
+        self.progress.surface_baseline = result
+        if not self._suites_written():
+            self.progress.baseline = cast(VerificationResult, result)
+        changed = {name: list(tests.get('changed') or [])
+                   for name, tests in (self.progress.surface_tests or {}).items()}
+        status, error, passing = judge_surface_baseline(result, names, changed)
+        self._unreproduced_surfaces = passing
+        self.progress.baseline_status, self.progress.baseline_error = status, error
+        workflow.logger.info('Surface baseline run: %s', status)
+        return status == 'reproduced'
 
     async def _rewrite_tests(self, requests: dict[str, dict[str, Any]]) -> None:
         """Have the author of each suite correct the tests its request names."""

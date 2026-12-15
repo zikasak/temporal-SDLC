@@ -1626,6 +1626,39 @@ h2 {
 .skill-upload { margin-top: 20px; }
 .skill-upload h3 { margin: 0 0 8px; font-size: 1rem; }
 
+.surfaces-settings { margin-top: 28px; }
+.surface-repository { margin-top: 16px; }
+.surface-repository h3 { margin: 0 0 4px; font-size: 1rem; overflow-wrap: anywhere; }
+.surface-list { margin: 8px 0 0; padding: 0; list-style: none; }
+.surface-approval {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.surface-summary { min-width: 0; }
+.surface-summary p { margin: 6px 0 0; overflow-wrap: anywhere; font-size: 0.85rem; }
+.surface-kind { color: var(--muted); font-size: 0.8rem; }
+.surface-status { font-size: 0.8rem; font-weight: 650; }
+.surface-status-approved { color: var(--green); }
+.surface-status-rejected { color: var(--red); }
+.surface-meta { color: var(--muted); }
+.surface-diff summary { cursor: pointer; font-size: 0.85rem; }
+.surface-diff pre {
+  max-width: 100%;
+  max-height: 360px;
+  margin: 8px 0 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 0.8rem;
+  background: #f6f7f4;
+}
+.surface-actions { flex-wrap: wrap; }
+.runner-approvals { margin-top: 16px; }
+.runner-approvals h3 { margin: 0 0 8px; }
+
 .login-form input:disabled,
 .github-token-form input:disabled,
 .repository-picker select:disabled {

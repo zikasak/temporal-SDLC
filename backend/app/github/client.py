@@ -501,6 +501,18 @@ async def comment_on_pull_request(token: str, full_name: str, number: int, body:
     return _comment_url(data, full_name, number)
 
 
+async def create_issue(token: str, full_name: str, title: str, body: str) -> str:
+    """Open an issue in the repository; returns its link. A 403 means the GitHub App lacks
+    the permission to write issues."""
+    validate_selection(full_name, "main")
+    data, _ = await _request("POST", token, f"{_repo_path(full_name)}/issues",
+                             json={"title": title[:TITLE_CHARS], "body": body[:COMMENT_CHARS]})
+    number = data.get("number") if isinstance(data, dict) else None
+    if not _positive(number):
+        raise _invalid_response()
+    return f"https://github.com/{full_name}/issues/{number}"
+
+
 async def reply_to_review_comment(token: str, full_name: str, number: int, comment_id: int,
                                   body: str) -> str:
     """Reply in the thread of an inline review comment; returns the reply's link.

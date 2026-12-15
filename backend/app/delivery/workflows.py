@@ -13,7 +13,9 @@ from app.delivery.flow.mention_rounds import MentionRounds
 from app.delivery.flow.merge_conflicts import MergeConflicts, is_base_merge
 from app.delivery.flow.publication import Publication
 from app.delivery.flow.review import ReviewRounds
-from app.delivery.flow.stages import RESTORE_KEPT_PATCH, Stages, restore_finding
+from app.delivery.flow.stages import (
+    ONBOARDING_SURFACE_REVIEW_PATCH, RESTORE_KEPT_PATCH, Stages, restore_finding,
+)
 from app.delivery.flow.verification import Verification
 from app.delivery.flow.waiting import PullRequestWait
 from app.temporal.flags import FlowFlags, PendingStage
@@ -99,6 +101,7 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
         # started beside the repository's checks (ReviewRounds._checks_beside_review).
         self._review_next: tuple[str | None, list[Any]] | None = None
         self._review_ahead: dict[str, Any] | None = None
+        self._unreproduced_surfaces: list[str] = []
         # Whether this run's own push succeeded, whether or not its commit changed: a
         # round whose correction was already present pushes the same SHA again.
         self._pushed = False
@@ -143,8 +146,8 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
         """Waiting for the user while an agent asks questions or, once the run waits, open
         review findings wait for a decision; unresolved while those findings are open."""
         open_findings = bool(self.progress.open_findings)
-        return (bool(self.progress.agent_questions) or (self.state.waiting and open_findings),
-                open_findings)
+        return (bool(self.progress.agent_questions) or (self.state.waiting and open_findings)
+                or self._runner_pending(), open_findings)
 
     @workflow.run
     async def run(self, state: DeliveryState) -> DeliveryProgress:
@@ -421,12 +424,80 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
         """Onboard the existing code: its Dockerfile and the contract tests written apart,
         then verification against each other, as for a generated service."""
         self.progress.verification_status = 'waiting'
+        if (self.spec.surface_files and workflow.patched(ONBOARDING_SURFACE_REVIEW_PATCH)
+                and not await self._stage_surface_files()):
+            return
+        if self.spec.http_surface is False and workflow.patched('onboarding-surfaces'):
+            # No http surface: no service image, HTTP contract tests or root Dockerfile are
+            # written; the drafted surfaces are what is verified.
+            await self._onboard_surfaces()
+            return
         if not self.spec.language:
             self.progress.implementation_error = 'No implementation language was chosen.'
             self.progress.verification_status = 'skipped'
             return
         await asyncio.gather(self._implement_service(), self._generate_tests())
         await self._verify_built()
+
+    async def _stage_surface_files(self) -> bool:
+        """Write the drafted surface files into the session's workspace, so that the code
+        review reads them with the rest of the onboarding's changes (FR-336); publication
+        writes the same files into the repository. False when they could not be staged."""
+        try:
+            await workflow.execute_activity(
+                'stage_surface_files', args=[self.spec.session_id, self.spec.surface_files],
+                task_queue=VERIFICATION_TASK_QUEUE, result_type=int,
+                start_to_close_timeout=timedelta(minutes=5),
+                retry_policy=RetryPolicy(maximum_attempts=2))
+        except ActivityError as exc:
+            workflow.logger.warning('Surface files not staged: %s', exc.cause or exc)
+            self.progress.verification_error = with_cause(
+                'The drafted surface files could not be prepared for the review.', exc)
+            self.progress.verification_status = 'error'
+            return False
+        return True
+
+    async def _onboard_surfaces(self) -> None:
+        """Verify an onboarding of a project without an http surface through its drafted
+        surfaces: each one's runner is built and run in the sandbox, and the JUnit XML it
+        writes is the verification's result."""
+        files = self.spec.surface_files
+        if not files:
+            self.progress.verification_error = (
+                'No surface of the project passed its smoke test, so nothing could be '
+                'verified and nothing is published. Start a new onboarding after fixing '
+                'the surfaces it reported.')
+            self.progress.verification_status = 'error'
+            return
+        self.progress.verification_status = 'running'
+        try:
+            result = await workflow.execute_activity(
+                'smoke_test_surfaces', args=[self.spec.session_id, files, []],
+                task_queue=VERIFICATION_TASK_QUEUE, result_type=dict,
+                start_to_close_timeout=timedelta(minutes=45),
+                heartbeat_timeout=timedelta(minutes=2),
+                retry_policy=RetryPolicy(maximum_attempts=1))
+        except ActivityError as exc:
+            workflow.logger.warning('Surface verification failed: %s', exc.cause or exc)
+            self.progress.verification_error = with_cause(
+                'The drafted surfaces could not be run.', exc)
+            self.progress.verification_status = 'error'
+            return
+        verification = result.get('result')
+        if verification is None or set(result['surface_files']) != set(files):
+            # A surface that passed its smoke test failed now: what was published would
+            # not be what ran.
+            self.progress.verification_error = (
+                'A drafted surface failed when it was run again, so nothing was verified.')
+            self.progress.verification_status = 'error'
+            return
+        self.progress.verification = verification
+        self.progress.verification_status = 'completed'
+        if (verification['status'] == 'passed' and not self.progress.verification_error
+                and workflow.patched(ONBOARDING_SURFACE_REVIEW_PATCH)):
+            # The onboarding's output is code-reviewed as any other code-producing
+            # delivery's (FR-100), the drafted surface files among it.
+            await self._review_rounds()
 
     async def _document(self, instructions: str | None = None) -> None:
         """Change the repository's documentation: its author, then the check of what it

@@ -15,9 +15,12 @@
         "Asks for confirmation in a warning modal window before finalizing with force while the review reports contradictions or has failed",
         "Shows an open task flow as running and highlights it, and each of its children, as waiting for the user and with the unresolved findings marker as GET /workflows reports them, instead of deriving them from the children's sessions; opens the waiting child's questions from the highlight",
         "Old-shape requirements and onboarding flows from before this change and their stages are only listed and opened, with no waiting-for-user highlight and no unresolved findings marker",
-        "Opens the next stage from a session's returned IDs: the architecture session, the API design session, or the delivery of a bugfix or documentation change",
+        "Opens the next stage from a session's returned IDs: the architecture session, the API design session, or the delivery of a bugfix or documentation change, or of a project without an http surface whose api_design_session_id is null",
         "Repository and branch picker, GitHub connection settings and the Settings page, which includes the requirements reviewer's model and the AGENTS.md size limit",
         "Settings page: an OpenAI endpoint section (base URL, API key, optional display name, whether a key is set, and a Remove action showing a 409 detail) shown only to the administrator; model pickers offer the openai adapter only when GET /settings offers it and label it with the endpoint's display name, or 'OpenAI' when the display name is empty",
+        "Settings page Surfaces section: lists each repository's surfaces, pending and approved; for a pending surface shows its runner digest and the diff of its runner files, with Approve and Reject buttons for the administrator only and a read-only view for every other signed-in user (FR-346, FR-350); for a rejected surface shows whether the repository was notified or that the GitHub App lacks the permission to notify it",
+        "Delivery flow panel: while a delivery waits for approval of its changed runner code, shows it as waiting with the diff of the runner files, and Approve and Reject buttons for the administrator only (FR-347, FR-350)",
+        "Route handling of the delivery progress shows routes and surfaces by the kinds the API reports instead of a fixed browser/contract/component set",
         "Global skills management: lists global skills with their selected stages to every signed-in user; offers the administrator only the controls to upload a new .zip or SKILL.md with its stages, change a skill's stages, replace a chosen skill through its Replace action and delete it, showing the API's error detail (including the conflict when a new upload's name already exists)",
         "Shows delivery progress, agent questions, review findings and pull request links, and sends the user's answers and decisions",
         "Chat window: offers a 'Start requirements interview' button and a slash command in the message box, both unavailable while the chat has no repository or the shown branch holds a live requirements session (as the chat's response reports)",
@@ -29,14 +32,15 @@
     {
       "name": "HTTP API",
       "responsibilities": [
-        "FastAPI application (app.api.main) exposing the auth, chat, requirements, architecture, API design, onboarding, workflows, settings, skills and GitHub connector routes",
+        "FastAPI application (app.api.main) exposing the auth, chat, requirements, architecture, API design, onboarding, workflows, settings, skills, surfaces and GitHub connector routes",
         "Requires a valid access token of an active session on every router except sign-in, registration, its status, sign-out, POST /auth/refresh and the GitHub webhook endpoint; POST /auth/refresh authenticates by the refresh token alone, from the path-scoped refresh_token cookie or the JSON body",
         "Auth routes set and clear both the access_token cookie and the refresh_token cookie (HttpOnly, SameSite=Strict, path /api/auth/refresh) and also return the refresh token in the JSON body for API clients",
         "Validates input, bounds request sizes and maps Temporal and storage failures to 503 and session errors to 404/409/422",
         "Starts, queries, signals and updates Temporal workflows for each session through the session services",
-        "Creates the database schemas at startup (including the auth sessions table, the model settings table, the OpenAI endpoint storage, the global skills storage, the requirements store's baseline and task flow tables and the chat-to-requirements-session links), runs the one-time model settings migration of old openai defaults to pi, and runs background loops: expired-document cleanup, expired and revoked auth session cleanup, Pi OAuth credential refresh, recovery of interrupted webhook mentions, deletion of superseded OpenAI endpoint versions no open execution pins (looked up by the OpenAIEndpointVersion search attribute) and deletion of the requirement layers of task flows closed longer than the retention period",
+        "Creates the database schemas at startup (including the auth sessions table, the model settings table, the OpenAI endpoint storage, the global skills storage, the surface approvals table, the requirements store's baseline and task flow tables and the chat-to-requirements-session links), runs the one-time model settings migration of old openai defaults to pi, and runs background loops: expired-document cleanup, expired and revoked auth session cleanup, Pi OAuth credential refresh, recovery of interrupted webhook mentions, deletion of superseded OpenAI endpoint versions no open execution pins (looked up by the OpenAIEndpointVersion search attribute) and deletion of the requirement layers of task flows closed longer than the retention period",
         "At startup, cancels every still-running old-shape OnboardingWorkflow (top-level, without a parent task flow) started before this change; the step is idempotent, so later startups find none",
         "Settings routes: return the OpenAI endpoint section shaped by role (base URL, display name and whether a key is set for the administrator; only the display name for anyone else), answer 403 to a non-administrator whose PUT contains the openai_endpoint section, and map a failed endpoint check or a changed base URL without a new key to 422, a blocked removal to 409, a removal with no endpoint saved to success and a missing SETTINGS_ENCRYPTION_KEY to 503; return and save the AGENTS.md size limit with the other agent settings",
+        "Surfaces routes: list each repository's surfaces with their approval status, digest and runner-file diff to every signed-in user; accept approve and reject decisions on a digest only from the administrator, answering 403 to anyone else, and pass a decision on a waiting delivery's branch digest on to that delivery",
         "Skills routes: list global skills with their stages to every signed-in user; accept multipart uploads (bounded to 5 MB), replacements of a chosen skill, stage changes and deletions of global skills only from the administrator, answering 403 to anyone else, 422 with a detail for an invalid upload, 409 for a new upload whose name an existing global skill already has and 404 for an unknown skill",
         "Chat routes also start and read the requirements preparation of a chat branch and start a requirements session from a confirmed (edited) preview, answering 409 for a chat without a repository, a branch that holds a live claim, or a repository branch that no longer exists at confirm; they return with a chat the session its branch started and that session's forks, and with a requirements session the chat it came from"
       ]
@@ -84,6 +88,7 @@
         "Temporal worker on the main task queue (app.temporal.worker)",
         "Runs LLMRequestWorkflow, TaskWorkflow, RequirementsWorkflow, RequirementsReviewWorkflow, ArchitectureWorkflow, ApiDesignWorkflow, OnboardingWorkflow and DeliveryWorkflow",
         "TaskWorkflow (top-level per task, with an origin of requirements or onboarding): a task flow started by a requirements interview, or by the fork of a requirements session, creates only its requirements child at start. When the requirements interview is finalized, it creates the remaining children for the kind recorded at that moment: requirements review, architecture, API design and delivery for a new service or API change; requirements review and delivery for a bugfix; delivery for documentation. A task flow started by a fork of an architecture or API design session still creates the forked stage and pending children for the later stages at once, and an onboarding task flow still creates its onboarding interview, requirements review and delivery children up front. It holds each child pending until the stages it depends on have finished, then starts it, and closes skipped stages. It stays running (its Temporal status) for as long as any child is pending or running",
+        "When the architecture is finalized or skipped, TaskWorkflow asks the Surface registry whether the project declares an http surface: with one it starts the pending API design child; without one it closes the API design child as skipped, returns a null api_design_session_id and starts the delivery child (FR-345, FR-348)",
         "RequirementsWorkflow starts without a kind of task: the interviewer proposes one from what needs to be done and records it with set_task_kind only after the user confirms it or names another, may change it any number of times until finalize and follows that kind's guidance from then on; the per-kind starting questions of the intake are gone. The session's opening is built from the task alone. Finalizing with no kind recorded is refused, which the API answers with 409",
         "A requirements task flow started from a chat carries the source chat session ID, the user's confirmed kind (recorded at start as if set with set_task_kind, still changeable until finalize) and the confirmed requirements; the interview's opening is built from the task description and these requirements, which are written to the task flow's layer of the Requirements store as created requirements right after the baseline sync",
         "LLMRequestWorkflow also runs in a requirements preparation mode, as a special request in the chat branch's request chain: instead of answering, an activity reads the branch's conversation up to its latest message and the text of the documents attached in that branch from Document storage, summarises them in chunks first when they do not fit the model's context, and asks the LLM, with the requirements interviewer's model settings entry, for a task description, a list of requirements and a proposed kind of task; it returns that structured result or fails, and is never part of the conversation sent to the model by later chat messages",
@@ -91,7 +96,7 @@
         "Interviewer, architecture and onboarding activities write each requirement change to the task flow's layer of the Requirements store as soon as their tools make it, so the store is current while the turn runs; the architecture agent assigns requirements without a component once it defines components",
         "Delivery writes requirements to contracts/requirements.json as today, each with its component field, and commits contracts/architecture.md and contracts/architecture.json; an API change replaces both, a skipped stage keeps both",
         "While resolving merge conflicts, delivery maps changed or renumbered requirements to their counterparts (same ID with similar content, or same title and description under another ID), updates the Requirements store with the mapping and asks the user about the rest through the delivery's agent questions",
-        "TaskWorkflow starts the requirements review, created at finalize, when the requirements interview is finalized as a new service, API change or bugfix (onboarding: when the onboarding interview is finalized, except an architecture-only onboarding, whose review closes as skipped). It starts the next stage only once the review passes or the user continues despite contradictions: the delivery of a bugfix or onboarding, or the architecture of a new service or API change. It starts the API design when the architecture is finalized or skipped, and for documentation it starts the delivery as soon as the requirements are finalized",
+        "TaskWorkflow starts the requirements review, created at finalize, when the requirements interview is finalized as a new service, API change or bugfix (onboarding: when the onboarding interview is finalized, except an architecture-only onboarding, whose review closes as skipped). It starts the next stage only once the review passes or the user continues despite contradictions: the delivery of a bugfix or onboarding, or the architecture of a new service or API change. It starts the API design (or, without an http surface, the delivery) when the architecture is finalized or skipped, and for documentation it starts the delivery as soon as the requirements are finalized",
         "A requirements session written because it was idle for a day writes its document without a review, whatever kind is recorded (or none), and the task flow creates no further children; with no delivery child it then closes as cancelled. An onboarding interview idle for a day still closes its precreated review and delivery children as skipped, so its task flow closes as cancelled",
         "RequirementsReviewWorkflow (one child per task across all its rounds): in each round an LLM checks the session's requirements against each other and against the existing service's requirements the task has not retired; for an onboarding that replaces an existing contract, the drafted requirements are also checked against that contract's requirements. From the second round on, the reviewer is given both the diff of the requirement records since its previous round (added, changed and removed, with their texts) and the contradiction questions with the user's answers. It returns the contradictions to the requirements or onboarding interview, which asks the user one question per contradiction. Once all are answered, the interview hands the updated requirements back for the next round. Rounds are unlimited. It closes as passed when no contradictions remain, or as continued anyway with the remaining contradictions when the user finalizes with force",
         "When a review round's LLM activity still fails after its Temporal retries (provider unavailable or invalid output), the round is marked failed with the reviewer's error and treated like a round with contradictions found (none listed): the session shows the error and the user can either retry the round through a retry action, like retrying a failed turn, which runs the same round again with the same input, or continue with force; nothing later starts on its own",
@@ -99,15 +104,19 @@
         "Requirements and onboarding reviews use the same requirements_review model settings entry",
         "Requirements and onboarding interviews keep the review's status, round and contradictions for their session responses, write the requirements document only after the review passes or is forced, and list the remaining contradictions in it when it was forced. A forked requirements or onboarding interview copies the review state (status, round and contradictions) of the session it was forked from at the fork point, and its new task flow's review continues from that round",
         "OnboardingWorkflow is the onboarding interview stage of an onboarding TaskWorkflow: it no longer starts its own delivery but hands its finalized contract, including contracts/architecture.md and contracts/architecture.json, to the task flow, whose delivery child verifies, reviews and pushes it (code generation runs under that delivery). Fix rounds on a closed onboarding's pull request and forks of an onboarding interview start a new onboarding TaskWorkflow, as they do for tasks. Onboarding never uses set_task_kind and is unchanged by the kind moving into the interview",
+        "Onboarding detects the project's surfaces, records an http surface only when the project serves HTTP, and drafts .sdlc/surfaces.yaml, each surface's runner build script and AUTHORING.md; for a project with an http surface it also drafts api.json, openapi.yaml, HTTP contract tests and the root Dockerfile, without one it drafts none of them (FR-332, FR-333, FR-344)",
+        "Before publishing an onboarding, has the Sandbox worker build each surface's runner image and smoke-test it through the trusted runner path without waiting for approval; a surface whose smoke test fails or produces no JUnit output is removed from the descriptor and reported to the user (FR-334, FR-335); the onboarding's code review also reviews the surface files (FR-336)",
+        "DeliveryWorkflow takes the surface descriptor and runner files from the base branch and offers routing only surfaces whose runner digest is approved; when the delivery changes a surface's runner code, it records that surface's branch digest as pending and waits (reusing delivery/flow/waiting.py, shown as waiting for the user with the diff) for the administrator's decision on each changed surface: once all are approved it verifies with the branch's runner files; a rejection cancels the delivery, and its task flow then closes as cancelled (FR-340, FR-341, NFR-26)",
+        "Every behaviour change of delivery, onboarding and task flow workflows is gated by its own workflow.patched marker, so histories started before it replay deterministically (NFR-21)",
         "TaskWorkflow keeps the task's short name: written by an LLM from what needs to be done at start and rewritten from the finalized requirements; a task flow started by a fork or a fix round on a closed delivery copies the original task's name with a '(fork)' or '(fix)' suffix, and a fork's name is still rewritten when its requirements are finalized",
-        "TaskWorkflow closes with its delivery child's status once every child, including the earlier stages it links to from a fork or fix round, has closed; it closes as cancelled when the delivery was skipped or when no delivery child was ever created (idle-written requirements session)",
-        "Stage workflows keep their own waiting-for-user state (unanswered interviewer or contradiction questions, a failed review round, coding agent questions, open review findings, a skip proposal or a contract decision) and unresolved-findings state as search attributes, cleared when the flow closes so a closed flow is never waiting (FR-110)",
+        "TaskWorkflow closes with its delivery child's status once every child, including the earlier stages it links to from a fork or fix round, has closed; it closes as cancelled when the delivery was skipped or cancelled (including a delivery cancelled by a rejected runner digest) or when no delivery child was ever created (idle-written requirements session)",
+        "Stage workflows keep their own waiting-for-user state (unanswered interviewer or contradiction questions, a failed review round, coding agent questions, open review findings, a skip proposal, a contract decision or a runner-code approval) and unresolved-findings state as search attributes, cleared when the flow closes so a closed flow is never waiting (FR-110)",
         "Stages report every change of their waiting-for-user and unresolved-findings state to their TaskWorkflow, which aggregates its children's states into its own WaitingForUser and UnresolvedFindings search attributes",
         "Stage workflows report their hand-off (requirements interview finalized with its recorded kind or idle-written, onboarding interview finalized or idle-written, review passed or forced, architecture finalized or skip confirmed, API design finalized, pull request merged or closed) to their TaskWorkflow instead of starting the next stage themselves, and on closing signal every task flow they are linked into",
         "Activities for LLM interviewer turns and drafting, chat requirements preparation, requirements review rounds, writing the requirements, architecture and OpenAPI documents, and naming task flows",
-        "Activities for repository checkout and contract reading, pushing deliveries, documentation and onboardings, and opening or updating pull requests with LLM-written text",
+        "Activities for repository checkout and contract reading, reading the surface descriptor and computing runner digests, pushing deliveries, documentation and onboardings, and opening or updating pull requests with LLM-written text",
         "Classifies mentions of the GitHub App, replies to them and answers clarifications",
-        "DeliveryWorkflow runs code generation, implementation, test generation, verification with diagnosis and repair rounds, code review rounds and the push as child workflows on the other task queues",
+        "DeliveryWorkflow runs code generation (only when the language or the descriptor names a generator), implementation, test generation per routed surface, verification with diagnosis and repair rounds, code review rounds and the push as child workflows on the other task queues",
         "Requirements executions started before this change keep running in their old shape (stages under a RequirementsWorkflow) and are not migrated; old-shape top-level OnboardingWorkflows are cancelled on deploy, together with their delivery and code generation children, and have to be started again"
       ]
     },
@@ -115,7 +124,8 @@
       "name": "Codegen worker",
       "responsibilities": [
         "Temporal worker on the codegen task queue running CodegenWorkflow (app.codegen.worker)",
-        "Runs openapi-generator to turn the finalized OpenAPI document into server code for the chosen language",
+        "Runs openapi-generator to turn the finalized OpenAPI document into server code for the chosen language, with the language's generator arguments or, for a language without them such as Rust, the server generator and arguments named in the repository's .sdlc/surfaces.yaml (FR-327)",
+        "Is skipped when neither the language nor the descriptor names a generator; the implementation author then writes the service from the OpenAPI document",
         "Writes the generated code to GENERATED_CODE_DIR for the next stages"
       ]
     },
@@ -128,14 +138,17 @@
         "Writes a snapshot of the stage's task flow's requirements, read from the Requirements store at each agent run, into the workspace for the agents' read-requirements tool",
         "Writes, at each agent run, a snapshot of the skills available to the stage (resolved by the Skills module from the repository's local skills and the global skills of the stage's workflow type) and the size-limited root AGENTS.md into the workspace, outside the paths the agent's work is published from, for the agents' skill tools and system message",
         "Keeps the workspace of an agent that paused with questions and resumes it with the user's answers",
-        "Builds the service from its root Dockerfile and runs the contract test suites against it (Python and Java test-suite images) for verification and baseline checks"
+        "Routing: builds the routing agent's prompt and checks its routes from the Surface registry's route list instead of hard-coded route literals (FR-328, TR-30)",
+        "Test generation per routed surface: gives the test author the surface's tests_dir, test_glob and AUTHORING.md, and keeps it to the tests_dir and away from runner files through the TestSuite.runner guard (NFR-24)",
+        "Verification with a parameterized launch (TR-31): builds the service from its root Dockerfile and starts the service/runner pair (service alias, port and SERVICE_BASE_URL) only when an http surface is routed; runs each routed surface's runner (Python, Java and Rust HTTP suites, component, browser and command runners) and reads the JUnit XML it writes to $REPORT_DIR through the Surface registry, for verification, baseline checks, diagnosis and repair",
+        "Builds a command surface's runner image from the repository's runner build script, with network access only during that image build, and runs its run script through the trusted runner path as a non-root user with CPU, memory and time limits and never with network access (NFR-25); for deliveries only with an approved digest, for onboarding's smoke test and verification regardless of approval"
       ]
     },
     {
       "name": "Coding agent containers",
       "responsibilities": [
-        "Isolated Docker containers, one per agent run, built from app/agent_workflows/Dockerfile with the role's agent.py",
-        "Implementation, test generation, diagnosis, code review and documentation agents that read and write only their mounted workspace",
+        "Isolated Docker containers, one per agent run, built from app/agent_workflows/Dockerfile with the role's agent.py, on top of the language's agent_dockerfile toolchain (including the Rust toolchain for Rust)",
+        "Implementation, test generation, diagnosis, code review and documentation agents that read and write only their mounted workspace; a test author writes only inside its surface's tests_dir",
         "Call the LLM through the LangChain, Pi or Claude adapter with the stage's model settings",
         "Read requirements through the read-requirements tool over the task flow's requirements snapshot copied into the workspace, as they have no database access",
         "Read skills through the skill tools over the skills snapshot copied into the workspace, returning skill files as text only and never executing them, and include the AGENTS.md copied into the workspace in their system message",
@@ -161,9 +174,10 @@
       "name": "GitHub connector",
       "responsibilities": [
         "Stores the shared GitHub App connection with its private key and webhook secret encrypted with Fernet (app.github.storage)",
-        "Calls the GitHub REST API as the app: installation tokens, repositories, branches, manifest conversion, webhook configuration, pull requests and comments (app.github.client)",
+        "Calls the GitHub REST API as the app: installation tokens, repositories, branches, manifest conversion, webhook configuration, pull requests, comments and issues (app.github.client)",
         "Checks out and pushes branches with git using installation tokens (app.github.checkout)",
-        "Verifies webhook signatures, deduplicates deliveries and comments, and admits only authorised mentions on the app's pull requests (app.github.webhooks)"
+        "Verifies webhook signatures, deduplicates deliveries and comments, and admits only authorised mentions on the app's pull requests (app.github.webhooks)",
+        "Notifies the repository when the administrator rejects a surface's runner digest from the Settings page: comments on the app's open pull request that introduced those runner files when there is one, otherwise opens an issue naming the surface and its rejected digest; reports a missing permission instead of failing, so the rejection still stands"
       ]
     },
     {
@@ -193,7 +207,7 @@
     {
       "name": "PostgreSQL",
       "responsibilities": [
-        "Stores application data in the app schema: users, GitHub connection, pull requests, webhook deliveries and comments, mention admissions, delivery mentions, onboarding sessions, documents and passages, workflow settings, the workflow registry, the task flows' requirements and the links from chat branches (chat session IDs) to the requirements sessions and task flows they started, with at most one live claim per chat branch, and to the forks of those sessions",
+        "Stores application data in the app schema: users, GitHub connection, pull requests, webhook deliveries and comments, mention admissions, delivery mentions, onboarding sessions, documents and passages, workflow settings, the workflow registry, the task flows' requirements, the surface approval records (repository, surface, runner digest, decision, decider and time) and the links from chat branches (chat session IDs) to the requirements sessions and task flows they started, with at most one live claim per chat branch, and to the forks of those sessions",
         "Stores Temporal's persistence and visibility databases in deployment"
       ]
     },
@@ -257,6 +271,43 @@
         "Reads the root AGENTS.md of the session's checkout (never one in a subfolder) and returns it whole when the AGENTS.md size limit is 0 or not exceeded, otherwise truncated to the limit followed by a truncation notice",
         "Builds the system message section describing the skill tools and when to use them, for every agent that has skills available"
       ]
+    },
+    {
+      "name": "Surface registry",
+      "responsibilities": [
+        "New module (app.surfaces) holding the registry of surface kinds that criteria can be routed to and verified through; replaces ComponentPart's browser flag with a kind looked up in the registry (TR-29)",
+        "Built-in kinds: component and browser (browser moved onto the registry first, behaviour unchanged, as the regression check), http (the contract route, offered only when the project declares an http surface) and the generic command kind defined entirely by a repository descriptor, with no framework, toolkit or language knowledge (NFR-22, NFR-23)",
+        "Parses and validates a repository's .sdlc/surfaces.yaml: per surface its description, runner image or build script, run script, tests_dir, test_glob, authoring instructions (AUTHORING.md), optional contract directory, optional test list command and, for an http surface, an optional openapi-generator server generator with its arguments and an optional suite language for its HTTP contract tests (TR-28)",
+        "Supplies the route list for the routing agent's prompt and for judge_routes, stage code and routing checks, assembled from the registered kinds and the project's declared surfaces with their descriptions instead of hard-coded route literals; component and unobservable (also for pixel- or layout-only criteria) always stay available (TR-30, FR-328, FR-337, FR-342)",
+        "Offers a delivery only the surfaces whose current runner digest is approved (FR-341); onboarding sees every declared surface",
+        "Computes each surface's own runner digest over its descriptor entry, its runner Dockerfile or build script, its run script and every file they reference, from the base branch or, for a delivery that changes runner code, from the delivery's branch (FR-338, NFR-26)",
+        "Tells whether a project has an http surface, which decides API design, the contract route, onboarding output and the launch of the service/runner pair",
+        "Parses the JUnit XML a run script writes to $REPORT_DIR into test results, deriving test identity from the report plus a content hash of the test file, or from the descriptor's list command, instead of parsing test sources (FR-331, TR-33)"
+      ]
+    },
+    {
+      "name": "Surface approvals",
+      "responsibilities": [
+        "New module (app.surfaces.approvals) keeping per repository and surface the runner digests the administrator approved or rejected, with who decided and when, in PostgreSQL (TR-32); each surface's digest is approved on its own",
+        "Answers whether a surface's current runner digest is approved; any change of a surface's runner files gives it a new digest, so its earlier approval no longer applies, while the other surfaces keep theirs (FR-339)",
+        "Records pending digests seen on a base branch or on a waiting delivery's branch with the diff of their runner files against the last approved version, for the Settings page and the delivery's flow panel",
+        "Records the administrator's approve or reject decision for a digest; the API has already checked the role",
+        "Records for each rejection whether its repository notice was posted (as a pull request comment or an issue) or could not be posted because the GitHub App installation lacks the permission; the rejection stands either way"
+      ]
+    },
+    {
+      "name": "Language registry",
+      "responsibilities": [
+        "Existing registry of service and part languages (app.languages) with their implementation instructions, HTTP test suites, component suites and contracts, retrievable through get_language",
+        "Discovers language packages automatically: each package under app/languages that registers a Language or PartLanguage is imported at startup by package scan, replacing the hard-coded import list (TR-34)",
+        "Shared parameterized runner templates: one base runner Dockerfile and run-tests.sh, parameterized by the language's toolchain image, build and test commands and report location, used by test_suite, component_suite and component_contract instead of per-language copies (TR-35)",
+        "generator_args of a Language becomes optional, so a language can be registered without a generated server (TR-26)",
+        "New Rust package: an agent_dockerfile with the Rust toolchain (TR-27), implementation instructions requiring a lib.rs crate with a thin main.rs, test_dirs=('tests',) and unit-test detection of tests.rs and *_tests.rs (FR-321 to FR-325)",
+        "Rust HTTP test suite: a separate Cargo project with tests/*.rs testing the service over HTTP, run by a trusted runner (cargo nextest with JUnit output) that writes JUnit reports (FR-322)",
+        "Rust component contract and component suite (FR-326): stubs parsed by a trusted syn-based helper binary built into the component contract's image, erased_types None; until it is in place Rust registers with component_contract=None and the rest of the flow works without component stubs (FR-325)",
+        "Names no Rust server generator or web framework; a Rust HTTP service's generator, if any, comes from the repository's descriptor (FR-327)",
+        "Separates the HTTP contract suite's language from the service's language (TR-28): the HTTP test suite is looked up by the suite language named on the http surface in .sdlc/surfaces.yaml, and by the service's implementation language when the descriptor names none"
+      ]
     }
   ],
   "data_flows": [
@@ -293,7 +344,7 @@
     {
       "source": "HTTP API",
       "target": "GitHub connector",
-      "description": "In-process calls: connect, check and remove the app, list repositories and branches, and hand over raw webhook deliveries with their signature for verification and mention admission."
+      "description": "In-process calls: connect, check and remove the app, list repositories and branches, hand over raw webhook deliveries with their signature for verification and mention admission, and the repository, surface and digest of a runner digest rejected from the Settings page to notify by pull request comment or issue."
     },
     {
       "source": "GitHub connector",
@@ -323,7 +374,7 @@
     {
       "source": "Temporal server",
       "target": "Codegen worker",
-      "description": "CodegenWorkflow tasks with the OpenAPI document and language over gRPC; the result names the generated code directory."
+      "description": "CodegenWorkflow tasks with the OpenAPI document, the language and, when the repository's descriptor supplies them, the server generator and its arguments over gRPC; the result names the generated code directory."
     },
     {
       "source": "Temporal server",
@@ -368,7 +419,7 @@
     {
       "source": "Session services",
       "target": "Orchestration worker",
-      "description": "Admitted pull request mentions handed to the delivery workflow they belong to (of a task or an onboarding) as Temporal signals or updates, delivered through the Temporal server."
+      "description": "Admitted pull request mentions handed to the delivery workflow they belong to (of a task or an onboarding), and the administrator's approve or reject decision on a waiting delivery's runner digest, as Temporal signals or updates delivered through the Temporal server."
     },
     {
       "source": "Codegen worker",
@@ -479,6 +530,41 @@
       "source": "Session services",
       "target": "GitHub connector",
       "description": "In-process call at confirm of a chat's requirements preview: the chat's repository and branch, answered with whether the branch still exists for the app installation."
+    },
+    {
+      "source": "HTTP API",
+      "target": "Surface approvals",
+      "description": "In-process calls: list each repository's surfaces with approval status, digest and runner-file diff for the Surfaces section and the delivery panel; approve or reject decisions on a digest, with the signed-in user's administrator flag already checked."
+    },
+    {
+      "source": "Surface approvals",
+      "target": "PostgreSQL",
+      "description": "Approval records per repository, surface and runner digest (pending, approved or rejected, with decider, time and the runner-file diff), read and written with psycopg."
+    },
+    {
+      "source": "Orchestration worker",
+      "target": "Surface registry",
+      "description": "In-process calls from activities: the checked-out descriptor and runner files of the base branch or delivery branch, answered with the parsed surfaces, whether an http surface is declared, the runner digests and the descriptor's generator settings."
+    },
+    {
+      "source": "Orchestration worker",
+      "target": "Surface approvals",
+      "description": "In-process calls from activities: whether each surface's runner digest is approved, and a changed delivery branch digest with its runner-file diff recorded as pending."
+    },
+    {
+      "source": "Sandbox worker",
+      "target": "Surface registry",
+      "description": "In-process calls: the route list with descriptions for the routing prompt and route checks, each routed surface's runner, tests_dir, test_glob and authoring instructions, and the JUnit reports from $REPORT_DIR to parse into test results and identities."
+    },
+    {
+      "source": "Sandbox worker",
+      "target": "Language registry",
+      "description": "In-process get_language lookups: the language's agent toolchain Dockerfile, implementation instructions, test directories and its HTTP test suite and component suite templates with their trusted runner files."
+    },
+    {
+      "source": "Codegen worker",
+      "target": "Language registry",
+      "description": "In-process get_language lookup of the language's optional openapi-generator arguments."
     }
   ],
   "technology_choices": [
@@ -519,8 +605,8 @@
     },
     {
       "topic": "Repository integration",
-      "choice": "One shared GitHub App: REST API through httpx with RS256 app JWTs and installation tokens, git CLI for checkout and push, signed webhooks (HMAC-SHA256) for pull request comment mentions",
-      "rationale": "Lets the instance act on repositories without user tokens and receive mentions."
+      "choice": "One shared GitHub App: REST API through httpx with RS256 app JWTs and installation tokens, git CLI for checkout and push, signed webhooks (HMAC-SHA256) for pull request comment mentions. The app manifest also requests issues: write, so the app can open an issue when a surface's runner code is rejected and no pull request exists to comment on.",
+      "rationale": "Lets the instance act on repositories without user tokens and receive mentions. The user chose to notify the repository of a rejected surface by pull request comment or issue."
     },
     {
       "topic": "Authentication and secrets",
@@ -591,6 +677,26 @@
       "topic": "Requirements interview from a chat",
       "choice": "Preparation runs as a special request of the chat's own LLMRequestWorkflow chain (preparation mode, after the branch's latest request, under a dedicated workflow ID prefix that GET /workflows excludes), with one LLM activity using the requirements interviewer's model settings entry, reading the branch's messages and its attached documents' text and summarising them in chunks first when they exceed the model's context, and returning a task description, a proposed kind and requirements each with title, description, category (FR, NFR or TR) and priority; the editable preview (fields, kind, added and removed requirements) lives only in the web client; confirming checks the branch on GitHub and starts a normal requirements TaskWorkflow seeded with the kind, task description and requirements, which the Requirements store numbers per category after the branch baseline; a PostgreSQL table keyed by chat session ID holds one live claim per branch (unique constraint) plus link rows for forks of the started session; a claim whose task flow is cancelled is released lazily whenever the claim is checked",
       "rationale": "FR-311 to FR-320 and TR-25. User chose to run preparation inside the chat's request chain, reusing its polling and retry of failed requests (FR-320), hidden from the Flows page; chunked summarisation for oversized input; full requirement records proposed by the LLM and fully editable; forks linked both ways; a cancelled session frees the branch; a missing branch answers 409 at confirm. Keeping the preview in the browser means a cancel creates nothing (FR-319); a chat fork already gets its own chat session ID, so it identifies the branch, and a unique constraint makes the limit race-free (FR-318); numbering at confirm avoids ID clashes with the branch's existing requirements; releasing lazily on check needs no change to the task flow's closing."
+    },
+    {
+      "topic": "Surfaces and runner descriptor",
+      "choice": "A registry of surface kinds in app.surfaces (built-in component, browser, http and the generic command kind) replaces the browser flag and the hard-coded ROUTES literals. Repositories declare surfaces in a YAML descriptor, .sdlc/surfaces.yaml, parsed with PyYAML. Runners write JUnit XML to $REPORT_DIR, and test identity comes from that report plus a content hash of the test file. Command runners run in the existing Sysbox docker:dind sandbox as a non-root user with resource limits. Network access is allowed only while the runner image is built and never while tests run.",
+      "rationale": "TR-29 to TR-33, NFR-22 to NFR-25: the repository keeps all knowledge of its application, so one mechanism covers GUI, CLI, TUI, daemon and HTTP apps in any language. JUnit is the common output of test runners in every ecosystem. The browser route moves onto the registry first as a regression check (NFR-20). The user chose network access for image builds only, so dependencies can be fetched while tests stay offline."
+    },
+    {
+      "topic": "Runner code approval",
+      "choice": "A SHA-256 digest per surface over its descriptor entry, its runner build script or Dockerfile, its run script and every file they reference, in a fixed order. The digest is stored with the administrator's decision per repository and surface in a PostgreSQL table of the app schema. A delivery that changes a surface's runner code waits through the existing delivery/flow/waiting.py mechanism for an approve or reject signal sent by the API. A rejection cancels the delivery, and its task flow then closes as cancelled.",
+      "rationale": "FR-338 to FR-341, TR-32, NFR-26: a content digest revokes approval automatically on any change. Per-surface digests (the user's choice) keep a change to one surface from revoking the others. Reusing the waiting mechanism gives the waiting-for-user highlight and the flow panel for free. The user chose that a rejection cancels the delivery and its task flow."
+    },
+    {
+      "topic": "Rust support",
+      "choice": "A Rust language package in app.languages with a Rust toolchain agent image and a Cargo-based HTTP contract suite run with cargo nextest and its JUnit output. The registry names no server generator; an optional openapi-generator generator comes from the repository's descriptor. A Rust component contract parses stubs with a trusted syn-based helper binary. Language packages are discovered by package scan, the runner templates are shared and parameterized, and an HTTP suite language can differ from the service language.",
+      "rationale": "FR-321 to FR-327, TR-26 to TR-28, TR-34, TR-35: nextest produces JUnit natively, and syn is the standard Rust parser. Leaving the generator to the descriptor keeps the platform free of any Rust web framework choice. The user chose to design all optional phases now."
+    },
+    {
+      "topic": "Workflow versioning for surfaces",
+      "choice": "Each behaviour change of DeliveryWorkflow, OnboardingWorkflow and TaskWorkflow for surfaces, approvals and http-dependent stages is gated by its own workflow.patched marker.",
+      "rationale": "NFR-21: running deliveries must keep replaying deterministically, unlike the earlier task-flow change, where losing in-flight flows was accepted."
     }
   ]
 }

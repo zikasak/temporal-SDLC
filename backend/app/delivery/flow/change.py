@@ -4,6 +4,7 @@ from temporalio import workflow
 from temporalio.exceptions import ActivityError, ApplicationError, ChildWorkflowError
 
 from app.delivery.flow.base import FlowBase
+from app.delivery.flow.stages import SURFACE_TESTS_PATCH
 
 with workflow.unsafe.imports_passed_through():
     from app.config import IMPLEMENTATION_TASK_QUEUE, REVIEW_TASK_QUEUE, ROUTING_TASK_QUEUE
@@ -73,9 +74,20 @@ class Change(FlowBase):
             return
         if self.progress.component_tests:
             workflow.deprecate_patch(COMPONENT_RUNS_PATCH)
+        if (self._surface_names() and not self.progress.tests
+                and not self.progress.component_tests
+                and not workflow.patched(SURFACE_TESTS_PATCH)):
+            # Every criterion is routed to a declared surface, whose runner and tests the
+            # repository holds: the platform wrote no test to show red before the fix, and
+            # the surfaces' own tests are run, against the fix, by verification.
+            self.progress.baseline_status = 'reproduced'
+            if not self.progress.implementation:
+                await self._implement_service()
+            await self._verify_built()
+            return
         # Nothing is fixed before the added tests are shown to fail without the fix, and
         # reviewed as the regression tests they are.
-        if not await self._reproduce_bounded() or not await self._review_regression_tests():
+        if not await self._reproduce_all() or not await self._review_regression_tests():
             self.progress.verification_status = 'skipped'
             return
         # Retried tests are verified against the fix the delivery already has.
@@ -203,7 +215,7 @@ class Change(FlowBase):
                 self.progress.baseline_status = 'skipped'
                 return False
             # Corrected tests that no longer fail without the fix prove nothing.
-            return await self._reproduce_bounded()
+            return await self._reproduce_all()
 
         reviewed = await self._stage_review_rounds(
             'regression', self.progress.test_reviews, correct, lambda: {

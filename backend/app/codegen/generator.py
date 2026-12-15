@@ -54,9 +54,17 @@ async def generate_server(language: Language, spec_text: str, target: Path) -> i
         spec = Path(work) / "openapi.yaml"
         await run_sync(spec.write_text, spec_text, encoding="utf-8")
         output = Path(work) / "server"
-        await _run_generator([
-            "generate", "-i", str(spec), "-o", str(output), *language.generator_args(),
-        ])
+        if language.generator_args is None:
+            # No generator is registered for the language: its author writes the service.
+            await run_sync(output.mkdir)
+            await run_sync((output / "README.md").write_text, (
+                f"# {language.label} service\n\nNo server code is generated for this "
+                f"language; the service is written from the OpenAPI document.\n"),
+                encoding="utf-8")
+        else:
+            await _run_generator([
+                "generate", "-i", str(spec), "-o", str(output), *language.generator_args(),
+            ])
         for metadata in await run_sync(list, output.glob(".openapi-generator*")):
             if await run_sync(metadata.is_dir):
                 await run_sync(shutil.rmtree, metadata)

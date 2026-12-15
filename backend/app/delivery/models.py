@@ -198,6 +198,12 @@ class TaskSpec:
     # An onboarding that adds only the architecture to the repository's contract: nothing
     # is written, verified or reviewed, the two files are pushed with a pull request.
     architecture_only: bool = False
+    # An onboarding's surfaces: whether the project serves HTTP (False: no api.json,
+    # openapi.yaml, HTTP contract tests or root Dockerfile, and verification runs through
+    # the drafted surfaces; None for an onboarding that did not detect any), and the drafted
+    # surface files by repository path that passed their smoke test.
+    http_surface: bool | None = None
+    surface_files: dict[str, str] | None = None
 
 
 def maintenance_concerns(spec: TaskSpec) -> MaintenanceConcerns | None:
@@ -253,6 +259,12 @@ class DeliveryProgress:
     baseline: VerificationResult | None = None
     baseline_error: str | None = None
     baseline_status: BaselineStatus = 'not_applicable'
+    # The run of the new tests of the declared surfaces a change's criteria were routed to,
+    # against the repository as it holds it (the delivery's code left out).
+    surface_baseline: dict[str, Any] | None = None
+    # The stage result of each such surface's test author, by the surface's name, with the
+    # files of its tests_dir it `changed`.
+    surface_tests: dict[str, Any] | None = None
     # The review rounds of a change's regression tests once the baseline was reproduced,
     # before the fix: each followed by the authors' correction of their findings and the
     # baseline again.
@@ -291,6 +303,11 @@ class DeliveryProgress:
     reviews: list[ReviewRound] = field(default_factory=list)
     # Why the last code review failed to run; cleared when a review completes.
     review_error: str | None = None
+    # The branch digests of the surfaces whose runner code this delivery changed, as the
+    # SurfaceApproval entries of the API: pending while the delivery waits for the
+    # administrator's decision, approved once verification may run them, rejected when a
+    # rejection ended the delivery. Empty when it changed no runner code.
+    runner_approvals: list[dict[str, Any]] = field(default_factory=list)
     # Raised when the correction of a review round's findings did not pass verification;
     # retrying the review goes on from that correction.
     correction_failed: bool = False
@@ -391,6 +408,76 @@ def judge_baseline(result: VerificationResult | None, added: list[str], changed:
                'already changed what the tests observe; retrying the tests adds the seam '
                'again.' if seam and passing else ''))
     return 'reproduced', None
+
+
+SURFACE_REPRODUCE_INSTRUCTIONS = (
+    'These tests of the surface were run against the code as the repository holds it, before '
+    'the fix, and every one of them passed or none of them failed. A regression test has to '
+    'fail without the fix: rewrite the tests so that they fail for exactly the behaviour the '
+    'acceptance criteria describe, and pass once it is fixed.')
+
+
+def surface_reproduce_request(attempt: int) -> dict[str, Any]:
+    """What the author of a surface's tests receives to correct tests the baseline run
+    showed written wrong: they passed without the fix."""
+    return {'attempt': attempt, 'reproduce': True,
+            'instructions': SURFACE_REPRODUCE_INSTRUCTIONS, 'test_failures': [],
+            'failing_tests': 0}
+
+
+def _surface_passing_tests(record: dict[str, Any],
+                           files: list[str] | None) -> list[str] | None:
+    """The new tests of one surface that did not fail in its baseline run: the report's
+    cases whose file is one the surface's author added or changed (TR-33: identity comes
+    from the report). None when the report cannot tell the new tests apart: it names no
+    file, or no case's file is one of the author's."""
+    cases = record.get('cases')
+    if not files or not cases:
+        return None
+    wanted = {path.strip('/') for path in files}
+    new = [case for case in cases
+           if case.get('file') and case['file'].lstrip('./').strip('/') in wanted]
+    if not new:
+        return None
+    return [case['identity'] for case in new if case['outcome'] not in ('failed', 'error')]
+
+
+def judge_surface_baseline(result: dict[str, Any] | None, names: list[str],
+                           changed: dict[str, list[str]] | None = None,
+                           ) -> tuple[BaselineStatus, str | None, list[str]]:
+    """What the run of the surfaces' new tests against the repository as it is proves: that
+    every new test of every surface fails there (`reproduced`), or why not. The new tests
+    are the report's cases from the files the surface's author added or changed
+    (`changed`, by surface); when a report names no such file, the surface counts as
+    reproduced when its run failed at all. The surfaces with new tests that passed are
+    returned third, their tests named in the message: their authors rewrite them."""
+    records = {item['surface']: item for item in (result or {}).get('surfaces') or []}
+    errors = [f'{name}: {records.get(name, {}).get("error") or "no result"}' for name in names
+              if name not in records or records[name].get('status') == 'error'
+              or records[name].get('error')]
+    if result is None or errors or result.get('status') == 'error':
+        return 'error', ('The new tests of the surfaces could not be run against the code as '
+                         'the repository holds it'
+                         + (f' ({"; ".join(errors)[:600]}).' if errors else '.')), []
+    passing: list[str] = []
+    named: list[str] = []
+    for name in names:
+        new_passing = _surface_passing_tests(records[name], (changed or {}).get(name))
+        if new_passing is None:
+            # The report cannot say which tests are new: the run has to have failed.
+            if records[name].get('status') != 'failed':
+                passing.append(name)
+        elif new_passing:
+            passing.append(name)
+            named += [f'{name}: {test}' for test in new_passing]
+    if passing:
+        which = (f'The new tests that do not fail: {", ".join(named[:NAMED_TESTS])} '
+                 f'({len(named)}). ' if named else '')
+        return 'not_reproduced', (
+            f'The tests of the surfaces {", ".join(passing)} do not fail against the code as '
+            f'the repository holds it. {which}The problem was not reproduced, so nothing was '
+            'changed.'), passing
+    return 'reproduced', None, []
 
 
 def _baseline_error(run: SuiteRun, prefix: bool, code: str = REPOSITORY_CODE) -> str | None:

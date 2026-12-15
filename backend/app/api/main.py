@@ -13,7 +13,7 @@ from app.api.errors import (
 )
 from app.api.routes import (
     api_design, architecture, auth, github, llm_requests, mentions, onboarding, requirements,
-    settings, skills, workflows,
+    settings, skills, surfaces, workflows,
 )
 from app.auth.sessions import ensure_schema as ensure_session_schema
 from app.chat_requirements.storage import ensure_schema as ensure_chat_requirements_schema
@@ -32,6 +32,7 @@ from app.temporal.client import TemporalUnavailable
 from app.temporal.registry import ensure_schema as ensure_registry_schema
 from app.settings.storage import ensure_schema as ensure_settings_schema
 from app.skills.storage import ensure_schema as ensure_skills_schema
+from app.surfaces.approvals import ensure_schema as ensure_surfaces_schema
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -61,6 +62,7 @@ async def lifespan(_: FastAPI):
     await ensure_registry_schema()
     await ensure_settings_schema()
     await ensure_skills_schema()
+    await ensure_surfaces_schema()
     await ensure_mention_schema()
     await ensure_acceptance_schema()
     await ensure_onboarding_schema()
@@ -93,7 +95,7 @@ app.include_router(auth.router)
 app.include_router(github.events_router)
 # Everything else requires a signed-in user.
 for route_module in (llm_requests, requirements, architecture, api_design, onboarding, workflows,
-                     github, settings, skills, mentions):
+                     github, settings, skills, surfaces, mentions):
     app.include_router(route_module.router, dependencies=[Depends(auth.require_user)])
 
 

@@ -37,6 +37,10 @@ class RepositoryContract(TypedDict):
     # from before architectures were written may lack them.
     architecture: NotRequired[str | None]
     architecture_structure: NotRequired[dict[str, Any] | None]
+    # An onboarding's surfaces: False for a project without an http surface, which has no
+    # api.json or openapi.yaml; and the drafted surface files by repository path.
+    http_surface: NotRequired[bool | None]
+    surface_files: NotRequired[dict[str, str] | None]
 
 
 def _json(value: object) -> str:
@@ -94,6 +98,25 @@ def write_architecture(repository: Path, architecture: str,
             render_architecture_json(normalize_structure(structure)))
 
 
+def write_surface_files(repository: Path, files: dict[str, str] | None) -> None:
+    """The surface files an onboarding drafted (`.sdlc/surfaces.yaml`, the runners, their
+    run scripts, AUTHORING.md and smoke tests), written where their paths say. A path that
+    would leave the repository or write through a link is refused."""
+    root = repository.resolve()
+    for relative, text in (files or {}).items():
+        path = repository / relative
+        parts = relative.split('/')
+        if (not relative or relative.startswith('/') or '..' in parts or '\\' in relative
+                or relative.split('/')[0] not in ('.sdlc', 'tests', 'contracts')):
+            raise ContractError(f'Surface file {relative[:80]} is not inside the repository.')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_symlink() or not path.parent.resolve().is_relative_to(root):
+            raise ContractError(f'Surface file {relative[:80]} is not inside the repository.')
+        path.write_text(text)
+        if relative.endswith('.sh'):
+            path.chmod(0o755)
+
+
 def write_contract(repository: Path, contract: RepositoryContract) -> None:
     """Make the repository's contract directory exactly this contract. Its component
     contract (`components/`) and the contracts of its other parts (`parts/`, their stubs
@@ -116,15 +139,19 @@ def write_contract(repository: Path, contract: RepositoryContract) -> None:
     elif directory.exists() or directory.is_symlink():
         directory.unlink()
     directory.mkdir(exist_ok=True)
+    # A project without an http surface has no API to describe.
+    api_files = ({} if contract.get('http_surface') is False else {
+        API_FILENAME: _json(contract['api']),
+        OPENAPI_FILENAME: render_openapi(contract['api'])})
     for name, text in {
-        LANGUAGE_FILENAME: _json({'name': contract['language']}),
+        LANGUAGE_FILENAME: _json({'name': contract['language'] or ''}),
         REQUIREMENTS_FILENAME: _json(published_requirements(contract['requirements'])),
         NARRATIVE_FILENAME: contract['requirements_document'],
-        API_FILENAME: _json(contract['api']),
-        OPENAPI_FILENAME: render_openapi(contract['api']),
+        **api_files,
         **kept,
     }.items():
         (directory / name).write_text(text)
+    write_surface_files(repository, contract.get('surface_files'))
     architecture = contract.get('architecture')
     if architecture:
         write_architecture(repository, architecture,

@@ -8,7 +8,7 @@ import shutil
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import cast
+from typing import Any, cast
 
 from temporalio.client import Client, WorkflowExecutionDescription, WorkflowExecutionStatus
 from temporalio.common import (
@@ -621,6 +621,12 @@ async def instruct_findings(session_id: str, instructions: str) -> DeliveryProgr
     return progress
 
 
+def _surfaces_only(spec: Any) -> bool:
+    """Whether the delivery is the onboarding of a project without an http surface: it is
+    verified and reviewed through its drafted surfaces and needs no registered language."""
+    return bool(spec.onboarding and spec.http_surface is False)
+
+
 async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
     """Restart a failed stage, retaining the task and the successful build artifacts."""
     if stage not in RETRY_STAGES:
@@ -701,7 +707,8 @@ async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
     if state.spec.architecture_only and stage != 'repository':
         raise SessionBusy('An onboarding that adds only the architecture has only its push '
                           'to retry.')
-    if not state.spec.language and not state.spec.architecture_only:
+    if (not state.spec.language and not state.spec.architecture_only
+            and not _surfaces_only(state.spec)):
         # A completed session takes no messages, so only a fork can choose one.
         raise SessionBusy('No implementation language was chosen for this session. '
                           'Fork it from a message and choose a language there.')
@@ -741,6 +748,8 @@ async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
         progress.tests_error = None
         progress.component_tests = None
         progress.component_tests_error = None
+        progress.surface_tests = None
+        progress.surface_baseline = None
         if change:
             # A seam the change added is added again when the criteria are routed again,
             # or when the baseline against the code with it proved nothing: it may itself
