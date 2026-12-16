@@ -31,6 +31,9 @@
 !app/test_generation/agent.py
 !app/unit_tests/
 !app/unit_tests/agent.py
+!app/surfaces/
+!app/surfaces/__init__.py
+!app/surfaces/registry.py
 !app/surface_tests/
 !app/surface_tests/agent.py
 !app/documentation/

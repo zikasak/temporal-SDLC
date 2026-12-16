@@ -270,6 +270,10 @@ class Change(FlowBase):
         """One round of a stage review, recorded in `rounds`; None when it could not run."""
         number = len(rounds) + 1
         context = {**self._coding_context(), SCOPE_KEY: scope, **extra}
+        command = sorted(self._command_routes())
+        if command:
+            # Their tests are the declared surfaces', not the contract suite's.
+            context['surface_criteria'] = command
         if earlier:
             context['previous_findings'] = earlier_findings(earlier)
         try:

@@ -1,6 +1,6 @@
 """The digest of a surface's runner code and the diff of it against an approved version.
 
-The digest covers the surface's descriptor entry, its runner Dockerfile or build script,
+The digest covers the surface's descriptor entry, its runner Dockerfile,
 its run script, its authoring guide and the support files of the runner they reference
 inside the runner's directory, in a fixed order, so any change of any of them gives another
 digest and the administrator's approval of the earlier one no longer applies (FR-338,

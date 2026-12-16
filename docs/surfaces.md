@@ -15,7 +15,7 @@ surfaces:
   cli:
     kind: command                 # http or command (the default)
     description: The tool's command line.
-    runner: .sdlc/runners/cli/Dockerfile   # runner Dockerfile or build script
+    runner: .sdlc/runners/cli/Dockerfile   # runner Dockerfile (a build script is not accepted)
     run: .sdlc/runners/cli/run-tests.sh    # writes JUnit XML to $REPORT_DIR
     tests_dir: tests/cli
     test_glob: "tests/cli/**/*.sh"

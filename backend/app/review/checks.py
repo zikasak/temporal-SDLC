@@ -81,13 +81,17 @@ def _suite_tags(diffs: dict[str, str], prefix: str) -> dict[str, list[tuple[str,
 
 def requirement_coverage(diffs: dict[str, str], brief_ids: list[str],
                          component_ids: list[str], contract: bool, component: bool,
+                         surface_ids: list[str] | None = None,
                          ) -> tuple[list[ReviewFinding], dict[str, list[str]]]:
     """Findings for each criterion routed to a suite of the change that no test its authors
     added or changed tags, and for each tag naming no requirement of the brief; and the
     places that tag each criterion, as the reviewer is given them."""
     known = {canonical_id(item) or item for item in brief_ids}
     routed_to_component = {canonical_id(item) or item for item in component_ids}
-    suites = ([('contract', CONTRACT_SUITE, sorted(known - routed_to_component))]
+    # Criteria routed to a declared surface are proved by that surface's tests.
+    routed_to_surface = {canonical_id(item) or item for item in surface_ids or []}
+    suites = ([('contract', CONTRACT_SUITE,
+                sorted(known - routed_to_component - routed_to_surface))]
               if contract else [])
     if component:
         suites.append(('component', COMPONENT_SUITE, sorted(known & routed_to_component)))

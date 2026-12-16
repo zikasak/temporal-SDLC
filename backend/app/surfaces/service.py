@@ -104,8 +104,20 @@ async def decide(full_name: str, surface: str, digest: str, decision: str,
     for item in deliveries.values():
         await _signal_delivery(item, decision)
     if decision == 'reject':
+        done: dict[int, dict[str, Any]] = {}
+        outcome: dict[str, Any] | None = None
         for item in (deliveries.values() or [row]):
             notified = await _notify_rejection(item, login)
-            if item['id'] == row['id']:
-                row = notified
+            done[item['id']] = notified
+            if outcome is None and notified.get('rejection_notice'):
+                outcome = notified
+        # Every row of the decided digest, the one answered included, reports how the
+        # repository was told, whichever delivery's pull request the notice went to.
+        if outcome is not None:
+            for item in [row, *current]:
+                if item['id'] in done:
+                    continue
+                done[item['id']] = await approvals.set_rejection_notice(
+                    item['id'], outcome['rejection_notice'], outcome.get('rejection_notice_url'))
+        row = done.get(row['id'], row)
     return approvals.view(row)
