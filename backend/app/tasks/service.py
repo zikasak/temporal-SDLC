@@ -20,8 +20,9 @@ from app.tasks.models import (
     new_task_flow_id,
 )
 from app.temporal.client import connect_temporal
+from app.auth.current import current_user_id
 from app.temporal.execution_fields import (
-    TASK_NAME_ATTRIBUTE, execution_fields, task_fields,
+    STARTED_BY_MEMO, TASK_NAME_ATTRIBUTE, execution_fields, task_fields,
 )
 from app.temporal import registry
 from app.temporal.search_attributes import start_workflow
@@ -82,13 +83,17 @@ async def start_task_flow(task_flow_id: str, state: TaskFlowState,
     client = client or await connect_temporal()
     task_queue = task_queue or TASK_QUEUE
     register = registrar or registry.register
+    # The user whose request starts the task flow is its starter; a flow started outside a
+    # request (a pull request mention) has none.
+    starter = current_user_id.get()
     await start_workflow(
         client, TASK_FLOW_TYPE, state, id=task_flow_id, task_queue=task_queue,
         id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
         id_conflict_policy=WorkflowIDConflictPolicy.FAIL,
         **execution_fields(state.repository,
                            task_name=bounded_name(state.name) if state.name else None,
-                           task_origin=state.source),
+                           task_origin=state.source,
+                           memo={STARTED_BY_MEMO: starter} if starter is not None else None),
     )
     await register(task_flow_id)
     logger.info("Started task flow %s (%s)", task_flow_id, state.origin)

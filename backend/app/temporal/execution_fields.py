@@ -41,6 +41,9 @@ REPOSITORY_MEMO = "repository"
 # its delivery is named after.
 LINKED_STAGES_MEMO = "linked_stages"
 DELIVERY_SESSION_MEMO = "delivery_session_id"
+# The ID of the user who started a task flow; absent for one started before starters were
+# recorded or by a pull request mention. Only that user and the administrator delete it.
+STARTED_BY_MEMO = "started_by"
 PENDING = "pending"
 SKIPPED = "skipped"
 HANDED_OFF = "completed"
