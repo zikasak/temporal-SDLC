@@ -31,9 +31,15 @@ def test_deleting_a_task_flow_requires_sign_in(anonymous):
 ), ids=("task-like", "requirements-session", "onboarding", "delivery", "chat"))
 def test_deleting_an_id_that_is_no_task_flow_is_not_found(admin, prefix):
     # The contract: 404 when no task flow has this workflow_id, including any other workflow type.
+    # Whether an ID exists is only known through Temporal: 503 when it cannot be reached.
     response = admin.delete(f"/workflows/{unknown(prefix)}")
-    assert response.status_code == 404, response.text
+    assert response.status_code in (404, 503), response.text
     assert response.json()["detail"]
+    if admin.get("/workflows").status_code == 200:
+        # Temporal answers, so the lookup must report the missing task flow.
+        again = admin.delete(f"/workflows/{unknown(prefix)}")
+        assert again.status_code == 404, again.text
+        assert again.json()["detail"]
 
 
 def test_a_refused_deletion_leaves_the_listing_unchanged(admin):
@@ -45,7 +51,9 @@ def test_a_refused_deletion_leaves_the_listing_unchanged(admin):
         return sorted(item["workflow_id"] for item in response.json()["workflows"])
 
     before = workflow_ids()
-    assert admin.delete(f"/workflows/{unknown('task')}").status_code == 404
+    refused = admin.delete(f"/workflows/{unknown('task')}")
+    assert refused.status_code in (404, 503), refused.text
+    assert refused.json()["detail"]
     assert workflow_ids() == before
 
 
