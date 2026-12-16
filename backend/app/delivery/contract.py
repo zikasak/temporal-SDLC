@@ -52,10 +52,15 @@ def with_requirements(contract: RepositoryContract, added: list[Requirement],
     """The contract after a change to its service: what the change required is now
     required of the service too, so later tasks keep the tests written for it, and what
     the change ended (`retired`) is not, nor is any endpoint linked to it any longer.
-    `added` is numbered after the contract's own requirements already."""
+    `added` is numbered after the contract's own requirements already; one of them that
+    has the ID of a requirement the contract holds is the change's new version of it and
+    replaces it in place instead of appearing twice."""
     ended = {item['id'] for item in retired}
-    requirements = [*(item for item in contract['requirements'] if item['id'] not in ended),
-                    *added]
+    changed = {item['id']: item for item in added}
+    known = {item['id'] for item in contract['requirements']}
+    requirements = [changed.get(item['id'], item) for item in contract['requirements']
+                    if item['id'] not in ended]
+    requirements.extend(item for item in added if item['id'] not in known)
     api: ApiModel = {**contract['api'], 'endpoints': [
         {**endpoint, 'requirement_ids': [item for item in endpoint['requirement_ids']
                                          if item not in ended]}

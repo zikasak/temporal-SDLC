@@ -11,6 +11,7 @@ from typing import Any
 from temporalio.client import WorkflowExecutionStatus
 from temporalio.service import RPCError, RPCStatusCode
 
+from app.api_design.models import empty_api
 from app.config import TASK_QUEUE
 from app.delivery import service as delivery_service
 from app.delivery.models import DeliveryProgress, RetryStage
@@ -161,8 +162,13 @@ async def fork(session_id: str, message_index: int) -> dict[str, str]:
         repository=repository,
         messages=messages,
         requirements=drafts["requirements"],
-        api=drafts["api"],
+        # A project without an http surface has no API to design.
+        api=empty_api() if source.http_surface is False else drafts["api"],
         language=drafts["language"],
+        # The surfaces the onboarding drafted carry over: they are drafted only once.
+        surfaces=[dict(item) for item in source.surfaces],
+        http_surface=source.http_surface,
+        surface_files=dict(source.surface_files) if source.surface_files is not None else None,
         forked_from={"session_id": session_id, "message_index": message_index},
         existing_artifacts=list(source.existing_artifacts),
         replaced_contract=source.replaced_contract,

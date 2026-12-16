@@ -43,9 +43,17 @@ def surface_delivery(state: ArchitectureState, design: ApiDesignState,
     of it (FR-345, FR-348)."""
     contract = design.contract or {}
     own = list(contract.get("requirements") or [])
-    own_ids = {item["id"] for item in own}
+    own_by_id = {item["id"]: item for item in own}
     kept_ids = {item["id"] for item in design.requirements}
-    added = [item for item in design.requirements if item["id"] not in own_ids]
+
+    def _comparable(item: Any) -> dict[str, Any]:
+        return {**item, "component": item.get("component") or None}
+
+    # What the task created, and what it changed under an ID the contract already has: a
+    # changed requirement replaces the contract's version when the delivery publishes.
+    added = [item for item in design.requirements
+             if item["id"] not in own_by_id
+             or _comparable(item) != _comparable(own_by_id[item["id"]])]
     retired = [item for item in own if item["id"] not in kept_ids]
     return DeliveryState(spec=TaskSpec(
         session_id=session_id,
