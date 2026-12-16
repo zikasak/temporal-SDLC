@@ -70,7 +70,10 @@ class Verification(RunnerApproval):
     async def _verify_built(self) -> None:
         """Verification needs both images; a failed build leaves nothing to verify."""
         # A delivery that changed a surface's runner code runs it only once approved.
-        if workflow.patched(RUNNER_APPROVAL_PATCH) and not await self._await_runner_approval():
+        # An onboarding's verification runs the not-yet-approved runner code in the sandbox
+        # without waiting for approval (FR-334).
+        if (workflow.patched(RUNNER_APPROVAL_PATCH) and not self.spec.onboarding
+                and not await self._await_runner_approval()):
             return
         # The first review round, of a run told no findings, may start beside the checks.
         self._review_next = (None, [])

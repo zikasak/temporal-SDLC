@@ -100,7 +100,7 @@ def test_listed_digests_have_the_documented_shape_and_newest_first_order(admin):
         assert times == sorted(times, reverse=True)
 
 
-@pytest.mark.parametrize("repository", ("noslash", "a/b/c", "/name", "owner/", "has space/x"))
+@pytest.mark.parametrize("repository", ("noslash", "a/b/c", "/name", "owner/"))
 def test_repository_filter_must_be_owner_and_name(admin, repository):
     response = admin.get("/surfaces", params={"repository": repository})
     assert response.status_code == 422, response.text

@@ -352,6 +352,9 @@ class OnboardingWorkflow(Interview[OnboardingState], ReviewedInterview, _Deliver
         self.state.surfaces = list(drafted.get("surfaces") or [])
         self.state.http_surface = drafted.get("http_surface")
         self.state.surface_files = drafted.get("surface_files")
+        if self.state.http_surface is False:
+            # A project without an http surface has no API to design (FR-344).
+            self.state.api = empty_api()
         workflow.logger.info("Surfaces drafted: %s", [item["name"] for item in self.state.surfaces])
 
     async def _smoke_surfaces(self) -> None:
@@ -430,7 +433,8 @@ class OnboardingWorkflow(Interview[OnboardingState], ReviewedInterview, _Deliver
     def _apply(self, result: dict[str, Any]) -> None:
         self.state.messages.append(assistant_message(result))
         self.state.requirements = result["requirements"]
-        self.state.api = result["api"]
+        # A project without an http surface keeps no API in later interview turns.
+        self.state.api = empty_api() if self.state.http_surface is False else result["api"]
         self.state.language = result["language"]
         self.state.architecture_structure = result.get("architecture_structure")
         self.state.conflicts = list(result.get("conflicts") or [])

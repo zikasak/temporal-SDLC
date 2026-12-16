@@ -206,6 +206,14 @@ class TaskSpec:
     surface_files: dict[str, str] | None = None
 
 
+def surface_change(spec: TaskSpec) -> bool:
+    """Whether the delivery builds a new service or an API change of a project without an
+    http surface: there is no OpenAPI document to generate code from, so it is built as a
+    change to the repository, its criteria routed to the declared surfaces."""
+    return bool(spec.http_surface is False and not spec.onboarding and spec.brief
+                and spec.kind in ('new_service', 'api_change'))
+
+
 def maintenance_concerns(spec: TaskSpec) -> MaintenanceConcerns | None:
     """What a maintenance task concerns, as its interview recorded it; None for any other
     kind. The code's author runs for `code` and `both`, the unit tests' author for `tests`

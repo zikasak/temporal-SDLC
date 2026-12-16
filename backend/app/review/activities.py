@@ -346,8 +346,11 @@ def _criteria_coverage(context: dict[str, Any], diffs: dict[str, str], sides: li
            if isinstance(item, dict) and item.get('id')]
     if not ids:
         return None
+    # The criteria routed to a declared surface have their tests in surface-tests/<name>/,
+    # which neither suite checked here owns.
     return checks.requirement_coverage(
         diffs, ids, list(context.get('component_routes') or {}),
+        surface_ids=[str(item) for item in context.get('surface_criteria') or []],
         contract='tests' in sides, component=COMPONENT_TESTS_DIR in sides)
 
 
@@ -398,7 +401,7 @@ def plan_review(language: Language, session_dir: Path, context: dict[str, Any],
     contracts = without_repeated_tables(
         {key: value for key, value in context.items()
          if key not in ('instructions', 'repository', 'language', 'contract_tests',
-                        PREVIOUS_KEY, SCOPE_KEY, BASELINE_KEY)})
+                        'surface_criteria', PREVIOUS_KEY, SCOPE_KEY, BASELINE_KEY)})
     instructions = str(context.get('instructions') or '')[:REVIEW_INSTRUCTIONS_CHARS]
     key = settled.judgement_key(scope, instructions, contracts)
 

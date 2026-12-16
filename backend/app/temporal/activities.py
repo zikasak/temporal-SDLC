@@ -558,6 +558,10 @@ async def publish_repository_from(
     has_unit_tests = await run_sync(unit_tests.is_dir)
     if not has_service and not has_unit_tests:
         raise ApplicationError("The verified sources are unavailable.", non_retryable=True)
+    if contract.get('http_surface') is None and await run_sync(declares_no_http, target):
+        # The onboarding left out the API of a project without an http surface: no later
+        # delivery adds contracts/api.json or openapi.yaml again (FR-344, FR-345).
+        contract = cast(RepositoryContract, {**contract, 'http_surface': False})
     # A change whose criteria were all routed to declared surfaces has no contract suite.
     contract_tests = (bool(components.get('contract_tests')) if components is not None
                       else kind != 'maintenance' and await run_sync(suite.is_dir))
@@ -958,6 +962,25 @@ async def read_repository_contract(session_id: str) -> RepositoryContract:
         activity.logger.warning("Session %s has no usable contract: %s", session_id, exc)
         # Shown to the user as it is; another attempt reads the same checkout.
         raise ApplicationError(str(exc), type='ContractError', non_retryable=True) from exc
+
+
+def declares_no_http(root: Path) -> bool:
+    """Whether the checkout at `root` declares surfaces and none of them is http: such a
+    project has no API to design or publish (FR-345). A repository without a descriptor,
+    or whose descriptor declares no surface, is judged as it always was."""
+    descriptor = read_descriptor(root)
+    return bool(descriptor.surfaces) and not descriptor.has_http
+
+
+@activity.defn
+@trace_activity('read-http-surface', feature='repository', input_parameter='session_id')
+async def read_http_surface(session_id: str) -> bool:
+    """Whether the project of the session's checkout has an http surface, from the
+    descriptor of the branch the checkout holds."""
+    target = repository_checkout.checkout_path(GENERATED_CODE_DIR, session_id)
+    if not await run_sync(target.is_dir):
+        return True
+    return not await run_sync(declares_no_http, target)
 
 
 @activity.defn

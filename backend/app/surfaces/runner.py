@@ -22,7 +22,7 @@ from app import docker_agents
 from app.asyncio_utils import run_sync
 from app.surfaces import junit
 from app.surfaces.results import MAX_FAILURE_DETAILS
-from app.surfaces.descriptor import Surface
+from app.surfaces.descriptor import Surface, is_dockerfile
 from app.surfaces.registry import get_kind
 
 logger = logging.getLogger(__name__)
@@ -36,7 +36,6 @@ BUILD_SECONDS = 1500
 LOG_LIMIT = 8000
 CONSTRAINTS = ('--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=256',
                '--memory=4g', '--cpus=2')
-DOCKERFILE = re.compile(r'(?:.*/)?(?:Dockerfile(?:\..*)?|.*\.Dockerfile)')
 # Exit codes of a run that was stopped rather than one that finished.
 STOPPED_EXIT_CODES = {124, 125, 137, 143}
 
@@ -77,10 +76,6 @@ class SurfaceRun:
                            'outcome': case.outcome} for case in self.cases][:1000],
                 'log': self.log, 'error': self.error,
                 'duration_seconds': round(self.duration_seconds, 3)}
-
-
-def is_dockerfile(path: str) -> bool:
-    return bool(DOCKERFILE.fullmatch(path))
 
 
 async def _build(tree: Path, surface: Surface, work: Path) -> str:

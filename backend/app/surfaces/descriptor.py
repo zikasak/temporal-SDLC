@@ -5,7 +5,7 @@ surfaces:
   cli:                              # the surface's name
     kind: command                   # http, command; command when omitted
     description: The tool's command line.
-    runner: .sdlc/runners/cli/build.sh      # Dockerfile or build script of the runner image
+    runner: .sdlc/runners/cli/Dockerfile    # Dockerfile of the runner image
     run: .sdlc/runners/cli/run-tests.sh     # writes JUnit XML to $REPORT_DIR
     tests_dir: tests/cli            # where the test author writes
     test_glob: "tests/cli/**/*.sh"  # a test file a complete suite has
@@ -33,6 +33,12 @@ MAX_DESCRIPTOR_BYTES = 256 * 1024
 MAX_SURFACES = 20
 NAME = re.compile(r'[a-z0-9][a-z0-9_-]{0,39}')
 MAX_TEXT = 2000
+# A runner image is built from a Dockerfile; a build script is not accepted.
+DOCKERFILE = re.compile(r'(?:.*/)?(?:Dockerfile(?:\..*)?|.*\.Dockerfile)')
+
+
+def is_dockerfile(path: str) -> bool:
+    return bool(DOCKERFILE.fullmatch(path))
 
 _KEYS = {'kind', 'description', 'runner', 'run', 'tests_dir', 'test_glob', 'authoring',
          'contract_dir', 'list_command', 'generator', 'suite_language'}
@@ -154,6 +160,9 @@ def _surface(name: str, entry: Any) -> Surface:
     description = _text(entry.get('description'), 'description', required=True)
     assert description is not None
     runner = safe_path(entry.get('runner'), 'runner')
+    if not is_dockerfile(runner):
+        raise ValueError(f'The runner {runner} is not a Dockerfile: runner images are built '
+                         'from a Dockerfile (Dockerfile, Dockerfile.* or *.Dockerfile).')
     run = safe_path(entry.get('run'), 'run')
     tests_dir = safe_path(entry.get('tests_dir'), 'tests_dir')
     test_glob = _text(entry.get('test_glob'), 'test_glob', required=True)
