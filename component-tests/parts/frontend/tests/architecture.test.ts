@@ -85,6 +85,26 @@ function taskFlowLink(host: HTMLElement, href: string): HTMLAnchorElement | unde
   return Array.from(host.querySelectorAll('a')).find((a) => a.getAttribute('href') === href);
 }
 
+/**
+ * The panel's session details already hold a link to the task flow, so a link anywhere in the
+ * panel proves nothing: the link onward has to sit together with the "no HTTP surface" explanation
+ * (inside the deepest element stating it, or within two ancestors of it) and be an additional anchor.
+ */
+function expectLinkWithExplanation(host: HTMLElement, href: string): void {
+  const matching = Array.from(host.querySelectorAll('*')).filter((el) => /no http surface/i.test(el.textContent ?? ''));
+  const explanation = matching.find((el) => !Array.from(el.children).some((c) => matching.includes(c)));
+  expect(explanation).toBeDefined();
+  let container: Element | null = explanation ?? null;
+  let found = false;
+  for (let depth = 0; container && depth <= 2 && !found; depth += 1) {
+    found = Array.from(container.querySelectorAll('a')).some((a) => a.getAttribute('href') === href);
+    container = container.parentElement;
+  }
+  expect(found).toBe(true);
+  const all = Array.from(host.querySelectorAll('a')).filter((a) => a.getAttribute('href') === href);
+  expect(all.length).toBeGreaterThanOrEqual(2);
+}
+
 const SKIPPED_API_DESIGN = /api design[^.]*skipped|skipped[^.]*api design/i;
 
 beforeEach(() => {
@@ -160,6 +180,7 @@ describe('Architecture panel of a project without an HTTP surface', () => {
     expect(host.textContent).toMatch(SKIPPED_API_DESIGN);
     expect(host.textContent).not.toContain(WAIT_TEXT);
     expect(taskFlowLink(host, '?parent=task-flow-1')).toBeDefined();
+    expectLinkWithExplanation(host, '?parent=task-flow-1');
     expect(host.querySelector('a[href^="?mode=api-design"]')).toBeNull();
   });
 
@@ -174,5 +195,6 @@ describe('Architecture panel of a project without an HTTP surface', () => {
     expect(host.textContent).toMatch(/no http surface/i);
     expect(host.textContent).toMatch(SKIPPED_API_DESIGN);
     expect(taskFlowLink(host, `?parent=${encodeURIComponent('flow 1/a&b')}`)).toBeDefined();
+    expectLinkWithExplanation(host, `?parent=${encodeURIComponent('flow 1/a&b')}`);
   });
 });
