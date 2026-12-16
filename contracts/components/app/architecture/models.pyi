@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.api_design.models import ApiDesignState
+from app.delivery.models import DeliveryState
 
 
 @dataclass
@@ -27,6 +28,14 @@ class ArchitectureState:
     repository: Any | None = ...
     checkout: Any | None = ...
     api_design_session_id: str | None = ...
+    # Set once finalized or skipped in a project without an http surface: there is no
+    # API design (api_design_session_id stays None), and the task's delivery starts from
+    # the repository checked out for it under the ID reserved for the API design.
+    no_http: bool = ...
+    delivery_checkout: Any | None = ...
+    # Whether the project declares an http surface: None until its surfaces have been
+    # read (when the session is finalized or skipped).
+    http_surface: bool | None = ...
     design: ApiDesignState | None = ...
     # The task flow the session belongs to, the session it started next, and `pending`
     # while the flow has not started it.
@@ -38,6 +47,9 @@ class ArchitectureState:
 @dataclass
 class ArchitectureResult:
     """What a finalized or skipped architecture session hands on: the ID and the state of
-    the API design its requirements session starts next."""
-    api_design_session_id: str
+    the API design its requirements session starts next. A project without an http
+    surface has no API to design: its `api_design_session_id` is None and its task's
+    delivery is handed on directly as `delivery`."""
+    api_design_session_id: str | None
     design: ApiDesignState
+    delivery: DeliveryState | None = ...
