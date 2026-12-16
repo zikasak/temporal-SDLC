@@ -52,6 +52,8 @@ type Session = {
   checkout: RepositoryCheckout | null;
   problems: string[];
   api_design_session_id: string | null;
+  // Whether the project has an HTTP surface; null for sessions that do not say.
+  http_surface: boolean | null;
 };
 
 const sessionStatuses: SessionStatus[] = [
@@ -126,6 +128,7 @@ function sessionRecord(value: unknown): Session {
     problems: base.problems.filter((item): item is string => typeof item === "string"),
     api_design_session_id: typeof base.api_design_session_id === "string"
       ? base.api_design_session_id : null,
+    http_surface: typeof base.http_surface === "boolean" ? base.http_surface : null,
   };
 }
 
@@ -220,7 +223,7 @@ export default function Architecture() {
         setSession(record);
         setError("");
         const designStarting = (record.status === "completed" || record.status === "skipped") &&
-          !record.api_design_session_id && designPolls-- > 0;
+          !record.api_design_session_id && record.http_surface !== false && designPolls-- > 0;
         if (pendingStatuses.includes(record.status) || designStarting) {
           timer = window.setTimeout(poll, 2000);
         }
@@ -553,6 +556,19 @@ export default function Architecture() {
                     href={`?mode=api-design&session_id=${encodeURIComponent(session.api_design_session_id)}`}>
                     Continue with the API design →
                   </a>
+                ) : session.http_surface === false ? (
+                  <p className="next-step">
+                    This project has no HTTP surface, so the API design was skipped and the task
+                    goes straight to its delivery.
+                    {session.task_flow_id && (
+                      <>
+                        {" "}
+                        <a href={flowStepsLink(session.task_flow_id)}>
+                          Follow the delivery in the task flow's steps →
+                        </a>
+                      </>
+                    )}
+                  </p>
                 ) : <p>Starting the API design…</p>}
               </section>
             )}
