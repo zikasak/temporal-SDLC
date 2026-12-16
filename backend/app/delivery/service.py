@@ -21,7 +21,7 @@ from app.config import GENERATED_CODE_DIR
 from app.delivery.models import (
     DELIVERY_CLOSING, FOLLOW_UP_PREFIX, MENTION_HANDLED, OUTCOME_OWED, RETRY_STAGES, DeliveryProgress, DeliveryState, RetryStage, delivery_id, interrupted,
     maintenance_concerns,
-    restorable_tests, with_ci_defaults,
+    restorable_tests, surface_change, with_ci_defaults,
 )
 from app.delivery import acceptances
 from app.delivery import mentions as mention_history
@@ -660,9 +660,11 @@ async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
         await _restart(finished, session_id)
         logger.info('Restarted the code review for session %s', session_id)
         return progress
-    change = state.spec.kind == 'bugfix'
+    # A delivery to a project without an http surface is built as a change too: no code is
+    # generated, and its tests are retried with the routing and baseline that judge them.
+    change = state.spec.kind == 'bugfix' or surface_change(state.spec)
     # A change is published only with a verification that proved all of it.
-    proved = state.spec.kind in CHANGE_KINDS
+    proved = state.spec.kind in CHANGE_KINDS or surface_change(state.spec)
     # A run that could not complete is returned as a result, not recorded as an error.
     unverified = progress.verification_error or (
         progress.verification and progress.verification['status'] == 'error')

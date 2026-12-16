@@ -127,7 +127,8 @@ async def list_rows(repository: str | None = None,
 async def _latest_decision(conn: psycopg.AsyncConnection[DictRow], full_name: str,
                            surface: str, digest: str) -> dict[str, Any] | None:
     cursor = await conn.execute(
-        "SELECT status, decided_by, decided_at FROM app.surface_approvals "
+        "SELECT status, decided_by, decided_at, rejection_notice, rejection_notice_url "
+        "FROM app.surface_approvals "
         "WHERE lower(full_name) = lower(%s) AND surface = %s AND digest = %s "
         "AND status <> 'pending' ORDER BY decided_at DESC, id DESC LIMIT 1",
         (full_name, surface, digest))
@@ -173,18 +174,24 @@ async def record_seen(*, full_name: str, surface: str, kind: str, description: s
                     "ORDER BY decided_at DESC, id DESC LIMIT 1", (full_name, surface))
                 approved = await cursor.fetchone()
                 decided = await _latest_decision(conn, full_name, surface, digest)
+                # A rejection carries how the repository was told of it.
+                rejected = decided if decided and decided['status'] == 'rejected' else None
                 text = diff if diff is not None else diff_of(
                     approved['files'] if approved else None, files)
                 cursor = await conn.execute(
                     "INSERT INTO app.surface_approvals (full_name, surface, kind, description,"
                     " digest, status, source, branch, delivery_workflow_id, pull_request,"
-                    " diff, files, decided_by, decided_at) VALUES "
-                    "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                    " diff, files, decided_by, decided_at, rejection_notice,"
+                    " rejection_notice_url) VALUES "
+                    "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                    "RETURNING id",
                     (full_name, surface, kind, description, digest,
                      decided['status'] if decided else 'pending', source, branch, delivery,
                      pull_request, text, Jsonb(files),
                      decided['decided_by'] if decided else None,
-                     decided['decided_at'] if decided else None))
+                     decided['decided_at'] if decided else None,
+                     rejected['rejection_notice'] if rejected else None,
+                     rejected['rejection_notice_url'] if rejected else None))
                 row_id = (await cursor.fetchone())['id']  # type: ignore[index]
         cursor = await conn.execute(f"SELECT * FROM ({_VIEW}) v WHERE id = %s", (row_id,))
         return await cursor.fetchone()  # type: ignore[return-value]
