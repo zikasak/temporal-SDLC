@@ -1,3 +1,6 @@
+import base64
+import binascii
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.errors import http_error
@@ -26,6 +29,11 @@ async def list_workflows(request: Request, type: str | None = None,
         check_filters(repository, branch, origin, parent, top_level)
     except InvalidFilter as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if page_token:
+        try:
+            base64.b64decode(page_token, altchars=b"-_", validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="Invalid page token.") from exc
     user = await require_user(request)
     try:
         return await list_executions(type or None, page_token or None, repository=repository,
