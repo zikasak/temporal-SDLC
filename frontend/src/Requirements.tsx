@@ -777,7 +777,7 @@ export default function Requirements() {
                 <span className="loading-line" aria-hidden="true" />
                 <p>
                   {session.status === "finalizing" && reviewing
-                    ? "Reviewing the requirements for contradictions…"
+                    ? "Reviewing the requirements…"
                     : session.status === "finalizing"
                     ? "Writing the requirements document…"
                     : session.status === "preparing"

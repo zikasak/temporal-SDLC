@@ -8,7 +8,7 @@ contradictions it found, each asked of the user as a question, or why the round 
 The interview keeps the review's state for its session responses (RequirementsReview)."""
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from app.github.models import RepositorySelection
 from app.llm.questions import MAX_QUESTIONS, Question
@@ -44,11 +44,21 @@ INTERVIEW_SINCE_PATCH = "review-interview-since"
 SINCE_MESSAGE_CHARS = 2000
 
 
+# What a review finding is: requirements that cannot all hold, or, for a change to an
+# existing service, a requirement no test of its delivery can decide (OBSERVED_KINDS).
+FindingKind = Literal["contradiction", "unobservable"]
+# The kinds of task whose delivery routes each criterion to a suite that can observe it
+# before anything changes (app.routing), so that the review reports the criteria none can.
+OBSERVED_KINDS = ("api_change", "bugfix")
+
+
 class Contradiction(TypedDict):
     id: str
     summary: str
     requirement_ids: list[str]
     question: Question
+    # "contradiction" when absent, as in rounds before unobservable ones were reported.
+    kind: NotRequired[FindingKind]
 
 
 def review_id(session_id: str) -> str:

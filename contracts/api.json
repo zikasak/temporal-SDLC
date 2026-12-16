@@ -1926,7 +1926,8 @@
         "FR-254",
         "FR-255",
         "FR-265",
-        "FR-317"
+        "FR-317",
+        "FR-359"
       ],
       "response_array": false,
       "response_schema": "RequirementsSession",
@@ -4995,7 +4996,7 @@
       ]
     },
     {
-      "description": "A contradiction the requirements review found between requirements.",
+      "description": "A finding of the requirements review: a contradiction between requirements, or, for a change to an existing service (api_change or bugfix), a requirement no test of its delivery can decide.",
       "name": "Contradiction",
       "properties": [
         {
@@ -5025,6 +5026,17 @@
           "name": "question",
           "required": true,
           "type": "Question"
+        },
+        {
+          "array": false,
+          "description": "What the finding is: 'contradiction', requirements that cannot all hold at once; 'unobservable', a requirement (its only entry of requirement_ids) that states behaviour only a file no test runs would show, such as a script, a Dockerfile or CI configuration, or says where or how to change the code instead of what must hold, which the delivery's routing could route to no suite. Absent on findings of rounds before it was reported, which are contradictions.",
+          "enum": [
+            "contradiction",
+            "unobservable"
+          ],
+          "name": "kind",
+          "required": false,
+          "type": "string"
         }
       ]
     },

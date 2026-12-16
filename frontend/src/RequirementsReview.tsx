@@ -4,7 +4,8 @@ import { questionList, type Question } from "./Questions";
 import { RequirementText } from "./RequirementLookup";
 
 /** The requirements review of a task's or an onboarding's requirements, as the session
- * reports it: an LLM checks them for contradictions before the document is written. */
+ * reports it: an LLM checks them for contradictions before the document is written, and a
+ * change's also for criteria no test of its delivery can decide. */
 export type ReviewStatus =
   | "not_started"
   | "running"
@@ -19,6 +20,9 @@ export type Contradiction = {
   summary: string;
   requirement_ids: string[];
   question: Question;
+  // "unobservable": a change's criterion no test of its delivery can decide, which stops
+  // the delivery before anything changes; "contradiction" otherwise.
+  kind: "contradiction" | "unobservable";
 };
 
 export type RequirementsReview = {
@@ -37,10 +41,10 @@ const reviewStatuses: ReviewStatus[] = [
 export const reviewStatusLabels: Record<ReviewStatus, string> = {
   not_started: "Not started",
   running: "Reviewing",
-  passed: "No contradictions",
-  contradictions_found: "Contradictions found",
+  passed: "No issues",
+  contradictions_found: "Issues found",
   failed: "Review failed",
-  continued_anyway: "Continued despite contradictions",
+  continued_anyway: "Continued despite the review",
   skipped: "Skipped",
 };
 
@@ -59,6 +63,7 @@ function contradictionList(value: unknown): Contradiction[] {
       requirement_ids: Array.isArray(item.requirement_ids)
         ? item.requirement_ids.filter((id): id is string => typeof id === "string") : [],
       question: question ?? { question: "", options: [] },
+      kind: item.kind === "unobservable" ? "unobservable" : "contradiction",
     }];
   });
 }
@@ -85,7 +90,7 @@ export function reviewBlocks(review: RequirementsReview) {
  * failed round, so the user is warned first. */
 export function messageWarning(review: RequirementsReview): string | null {
   if (review.questions_open) {
-    return "Sending a message instead of answering drops the contradiction questions of the " +
+    return "Sending a message instead of answering drops the questions of the " +
       "requirements review: they can no longer be answered, and generating the document again " +
       "starts the next review round. Send the message anyway?";
   }
@@ -104,6 +109,7 @@ function Contradictions({ items }: { items: Contradiction[] }) {
           <div className="requirement-heading">
             <code>{item.id}</code>
             <span>{item.requirement_ids.join(", ")}</span>
+            {item.kind === "unobservable" && <span className="review-kind">No test can decide it</span>}
           </div>
           <p><RequirementText text={item.summary} /></p>
           {item.question.question && <small><RequirementText text={item.question.question} /></small>}
@@ -133,17 +139,17 @@ export function ReviewPanel({ review, disabled, onRetry, onForce }: {
         {review.round > 0 && <span className="review-round">Round {review.round}</span>}
       </div>
       {review.status === "running" && (
-        <p role="status">The reviewer is checking the requirements for contradictions…</p>
+        <p role="status">The reviewer is checking the requirements…</p>
       )}
       {review.status === "contradictions_found" && (
         <p>
           {review.questions_open
-            ? "Answer the questions below on how to resolve each contradiction; the review then runs again."
+            ? "Answer the questions below on how to resolve each issue; the review then runs again."
             : "The questions were dropped by a message. Generate the document again to start the next review round."}
         </p>
       )}
       {review.status === "continued_anyway" && review.contradictions.length > 0 && (
-        <p>These contradictions remained and are listed in the requirements document:</p>
+        <p>These issues remained and are listed in the requirements document:</p>
       )}
       {review.contradictions.length > 0 && <Contradictions items={review.contradictions} />}
       {review.status === "failed" && (
@@ -196,17 +202,17 @@ export function ForceDialog({ open, review, busy, what, onConfirm, onCancel }: {
         {review.status === "running"
           ? "A review round is still running; it will be cancelled."
           : review.status === "failed"
-            ? "The last review round failed, so the requirements were not confirmed free of contradictions."
+            ? "The last review round failed, so the requirements were not confirmed free of issues."
             : review.contradictions.length > 0
               ? `The review still reports ${review.contradictions.length === 1
-                ? "a contradiction" : `${review.contradictions.length} contradictions`} between the requirements.`
+                ? "an issue" : `${review.contradictions.length} issues`} in the requirements.`
               : "The review has not confirmed the requirements yet."}
       </p>
       {review.contradictions.length > 0 && <Contradictions items={review.contradictions} />}
       <p>
-        Continuing will {what} at once. The contradictions that remain are listed in the
-        requirements document, and the next stages work from requirements that contradict
-        each other.
+        Continuing will {what} at once. The issues that remain are listed in the
+        requirements document, and the next stages work from those requirements as they are:
+        a delivery stops at a criterion no test can decide.
       </p>
       <div className="force-dialog-actions">
         <button type="button" onClick={onCancel} disabled={busy}>Go back</button>

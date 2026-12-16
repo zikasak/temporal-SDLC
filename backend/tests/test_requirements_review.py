@@ -3,7 +3,11 @@ round's prompt is the reviewer's only view of how the user resolved earlier cont
 
 import pytest
 
-from app.requirements_review.activities import ONBOARDING_NOTE, review_prompt
+import json
+
+from app.requirements_review.activities import (
+    OBSERVABILITY_NOTE, ONBOARDING_NOTE, parse_contradictions, review_prompt,
+)
 from app.requirements_review.models import (
     RequirementsReview, ReviewRoundInput, contradiction_message, interview_since,
     previous_round, requirements_diff,
@@ -78,3 +82,38 @@ def test_only_an_onboarding_is_reviewed_as_recording_the_existing_code(session_i
     prompt = review_prompt(ReviewRoundInput(session_id=session_id, round=1,
                                             requirements=[FR_52]), [])
     assert (ONBOARDING_NOTE in prompt) is told
+
+
+@pytest.mark.parametrize(("session_id", "kind", "told"), [
+    ("requirements-session-1", "bugfix", True),
+    ("requirements-session-1", "api_change", True),
+    ("requirements-session-1", "new_service", False),
+    ("requirements-session-1", "maintenance", False),
+    ("onboarding-session-1", None, False),
+])
+def test_only_a_change_is_reviewed_for_criteria_no_test_can_decide(session_id, kind, told):
+    prompt = review_prompt(ReviewRoundInput(session_id=session_id, round=1,
+                                            requirements=[FR_52], kind=kind), [])
+    assert (OBSERVABILITY_NOTE in prompt) is told
+
+
+RUNNER = {"id": "FR-351", "category": "functional", "priority": "must",
+          "title": "Rust runner maps exit code 100 to 1",
+          "description": "run-tests.sh exits with 1 when cargo-nextest exits with 100."}
+UNOBSERVABLE = {"kind": "unobservable", "requirement_ids": ["FR-351", "FR-52"],
+                "summary": "Only the runner script shows it, and no test runs the script.",
+                "question": {"question": "How should FR-351 be stated?",
+                             "options": ["As the status verification gives a Rust run",
+                                         "Drop it"]}}
+
+
+@pytest.mark.parametrize(("kind", "kept"), [("bugfix", True), ("new_service", False)])
+def test_a_criterion_no_test_can_decide_is_asked_about_on_its_own(kind, kept):
+    answer = json.dumps({"contradictions": [UNOBSERVABLE, CONTRADICTION]})
+    result = parse_contradictions(
+        answer, ReviewRoundInput(session_id="requirements-session-1", round=1,
+                                 requirements=[RUNNER, FR_52], kind=kind),
+        {"FR-1", "FR-52", "FR-351"})
+    found = [(item["kind"], item["requirement_ids"]) for item in result.contradictions]
+    assert found == ([("unobservable", ["FR-351"])] if kept else []) + [
+        ("contradiction", ["FR-1", "FR-52"])]

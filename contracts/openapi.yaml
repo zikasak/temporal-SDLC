@@ -3668,6 +3668,7 @@ paths:
       - FR-255
       - FR-265
       - FR-317
+      - FR-359
   /requirements/sessions/{session_id}/answers:
     post:
       operationId: postRequirementsSessionsBySessionIdAnswers
@@ -6940,7 +6941,9 @@ components:
       - retired
     Contradiction:
       type: object
-      description: A contradiction the requirements review found between requirements.
+      description: 'A finding of the requirements review: a contradiction between
+        requirements, or, for a change to an existing service (api_change or bugfix),
+        a requirement no test of its delivery can decide.'
       properties:
         id:
           type: string
@@ -6965,6 +6968,18 @@ components:
           description: The question asked of the user on how to resolve it; all of
             a round's questions are asked in one assistant message, in the order of
             the contradictions, and answered through POST .../answers.
+        kind:
+          type: string
+          enum:
+          - contradiction
+          - unobservable
+          description: 'What the finding is: ''contradiction'', requirements that
+            cannot all hold at once; ''unobservable'', a requirement (its only entry
+            of requirement_ids) that states behaviour only a file no test runs would
+            show, such as a script, a Dockerfile or CI configuration, or says where
+            or how to change the code instead of what must hold, which the delivery''s
+            routing could route to no suite. Absent on findings of rounds before it
+            was reported, which are contradictions.'
       required:
       - id
       - summary
