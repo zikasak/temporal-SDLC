@@ -10,7 +10,8 @@ with workflow.unsafe.imports_passed_through():
     from app.delivery.causes import with_cause
     from app.config import (
         COMPONENT_TEST_GENERATION_TASK_QUEUE, IMPLEMENTATION_TASK_QUEUE,
-        TEST_GENERATION_TASK_QUEUE, UNIT_TEST_GENERATION_TASK_QUEUE,
+        SURFACE_TEST_GENERATION_TASK_QUEUE, TEST_GENERATION_TASK_QUEUE,
+        UNIT_TEST_GENERATION_TASK_QUEUE,
     )
     from app.review.models import ReviewFinding, for_suite
     from app.routing.models import RequirementRoute, RoutingStatus, judge_routes
@@ -41,6 +42,14 @@ ONBOARDING_CODE_CHANGED_PATCH = 'onboarding-code-changed'
 # were left to the user and those about a part's were sent to authors that could not
 # change them.
 STUB_DOCSTRINGS_PATCH = 'stub-docstring-findings'
+# Marks the workflow code that has the criteria routed to a declared surface proved by tests
+# its own author writes inside the surface's tests_dir, shown to fail without the fix for a
+# bugfix, and corrected from the failures of the surface's runner and from review findings.
+# Before, no test was written for such a criterion.
+SURFACE_TESTS_PATCH = 'surface-tests'
+# Marks the workflow code that stages an onboarding's drafted surface files for the code
+# review and reviews an onboarding without an http surface after its surfaces were verified.
+ONBOARDING_SURFACE_REVIEW_PATCH = 'onboarding-surface-review'
 # Runs of one verification whose result is an infrastructure error, not a verdict.
 VERIFICATION_ATTEMPTS = 2
 # An API change may add more tests than one run reports on singly; the run still
@@ -211,14 +220,94 @@ class Stages(FlowBase):
             workflow.deprecate_patch(COMPONENT_REPAIRS_PATCH)
             await self._repair_suites(repair, suite)
             return
+        if repair and self._surface_names() and workflow.patched(SURFACE_TESTS_PATCH):
+            await self._repair_surface_side(repair)
+            return
         component = {} if repair else self._component_routes()
+        # Criteria routed to a declared surface are proved by its runner, not by the
+        # contract tests: those are given the criteria routed to them alone.
+        surfaces = bool(self._surface_names())
         routes = {requirement: {'route': route['route'], 'reason': route['reason']}
                   for requirement, route in (self.progress.routing or {}).items()
-                  if route['route'] == 'contract'} if component else None
+                  if route['route'] == 'contract'} if component or surfaces else None
         authors = [self._generate_component_tests(component)] if component else []
-        if routes or not component:
+        if routes or not (component or surfaces):
             authors.append(self._generate_contract_tests(repair, routes))
+        if surfaces and not repair and workflow.patched(SURFACE_TESTS_PATCH):
+            authors.append(self._generate_surface_tests(None))
         await asyncio.gather(*authors)
+
+    def _failed_surfaces(self) -> list[str]:
+        """The routed surfaces the last verification ran and did not pass."""
+        records = (self.progress.verification or {}).get('surfaces') or []
+        return [item['surface'] for item in records
+                if item.get('status') != 'passed' and item['surface'] in self._surface_names()]
+
+    def _contract_failed(self) -> bool:
+        """Whether tests that are not a surface's failed in the last verification: the
+        failures it counts beyond those its surfaces' runs account for."""
+        run = self.progress.verification
+        if not run:
+            return False
+        surfaces = run.get('surfaces') or []
+        counted = sum(item.get('failures', 0) + item.get('errors', 0) for item in surfaces)
+        return run['failures'] + run['errors'] > counted
+
+    async def _repair_surface_side(self, repair: dict[str, Any]) -> None:
+        """Have the authors of the tests correct them, for a change whose criteria are routed
+        to declared surfaces: the author of each surface that failed (all of them for review
+        findings), and the contract tests' author when its tests are the ones that failed."""
+        review = 'review' in repair
+        failed = self._failed_surfaces()
+        names = self._surface_names() if review else failed
+        authors = []
+        if names:
+            authors.append(self._generate_surface_tests(repair, names))
+        if self.progress.tests and (review or not failed or self._contract_failed()):
+            routes = {requirement: {'route': route['route'], 'reason': route['reason']}
+                      for requirement, route in (self.progress.routing or {}).items()
+                      if route['route'] == 'contract'}
+            authors.append(self._generate_contract_tests(repair, routes))
+        if not authors and not self.progress.tests:
+            self.progress.tests_error = ('The tests of the surfaces are not repaired: none of '
+                                         'them failed.')
+        await asyncio.gather(*authors)
+
+    async def _generate_surface_tests(self, repair: dict[str, Any] | None,
+                                      names: list[str] | None = None) -> None:
+        """Write the tests of the declared surfaces the criteria were routed to, one
+        separate author for each, writing only inside the surface's tests_dir; with
+        `repair` correct them. A failed author keeps the tests it was to correct, and the
+        failure is recorded as the tests' error."""
+        routes = self._command_routes()
+        if not repair:
+            self.progress.surface_tests = None
+
+        async def write(name: str) -> None:
+            context = {**self._stage_context(repair), 'surface': name, 'routes': {
+                requirement: {'route': route['route'], 'reason': route['reason']}
+                for requirement, route in routes.items() if route.get('surface') == name}}
+            try:
+                tests = await self._child(
+                    'SurfaceTestsWorkflow', SURFACE_TEST_GENERATION_TASK_QUEUE,
+                    self._author_id(f'surface-tests-{name}', repair), context)
+            except ChildWorkflowError as exc:
+                workflow.logger.warning('Surface %s test generation failed: %s', name,
+                                        exc.cause or exc)
+                self.progress.tests_error = with_cause(
+                    f'The tests of surface {name} could not be '
+                    f'{"repaired" if repair else "written"}.', exc)
+                return
+            previous = (self.progress.surface_tests or {}).get(name)
+            if repair and repair.get('reproduce') and previous:
+                # A rewrite changes only what the baseline showed wrong; the files of the
+                # earlier round are still new tests of the change.
+                tests = {**tests, 'changed': sorted({*(previous.get('changed') or []),
+                                                     *(tests.get('changed') or [])})}
+            self.progress.surface_tests = {**(self.progress.surface_tests or {}), name: tests}
+
+        await asyncio.gather(*(write(name) for name in (
+            self._surface_names() if names is None else names)))
 
     async def _repair_suites(self, repair: dict[str, Any], suite: str | None) -> None:
         """Have the authors of a change with component tests correct their suites: the
@@ -229,13 +318,18 @@ class Stages(FlowBase):
             # A diagnosis names the suite; one recorded without it condemns the failed one.
             component = self.progress.component_verification
             suite = 'component' if component and component['status'] == 'failed' else 'contract'
-        if suite == 'contract' and not self.progress.tests:
+        surfaces_failed = bool(self._failed_surfaces() and self._surface_names()
+                               and workflow.patched(SURFACE_TESTS_PATCH))
+        if suite == 'contract' and not self.progress.tests and not surfaces_failed:
             self.progress.tests_error = ("The repository's own contract tests are not "
                                          'repaired: no author of this change wrote any.')
             return
         suites = [suite] if suite else ['component', *(['contract'] if self.progress.tests else [])]
         authors = []
         for name in suites:
+            if name == 'contract' and not self.progress.tests:
+                # The repository's own contract tests: only the surfaces' authors remain.
+                continue
             own = repair
             if review and not suite:
                 findings = for_suite(review['findings'], name, self._stub_findings())
@@ -249,6 +343,10 @@ class Stages(FlowBase):
                           for requirement, route in (self.progress.routing or {}).items()
                           if route['route'] == 'contract'}
                 authors.append(self._generate_contract_tests(own, routes))
+        if self._surface_names() and workflow.patched(SURFACE_TESTS_PATCH):
+            names = self._surface_names() if review else self._failed_surfaces()
+            if names:
+                authors.append(self._generate_surface_tests(repair, names))
         await asyncio.gather(*authors)
 
     async def _generate_component_tests(self, routes: dict[str, Any],

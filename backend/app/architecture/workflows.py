@@ -12,8 +12,8 @@ with workflow.unsafe.imports_passed_through():
         FINISHED_STATUSES, SKIP_PROPOSAL_KEY, ArchitectureResult, ArchitectureState,
         architecture_problems, can_skip,
     )
-    from app.architecture.source import handed_design
-    from app.temporal.activities import register_session
+    from app.architecture.source import handed_design, surface_delivery
+    from app.temporal.activities import checkout_repository, read_http_surface, register_session
     from app.temporal.closing import end_cancelled
     from app.temporal.execution_fields import execution_fields
     from app.temporal.flags import FlowFlags, OpenStage, PendingStage, mark_skipped
@@ -23,6 +23,10 @@ with workflow.unsafe.imports_passed_through():
 DISCUSSION_TOO_LONG = "This discussion is too long to continue. Finalize the architecture."
 DRAFT_FAILED = "The LLM could not draft the architecture. Retry."
 TURN_FAILED = "The LLM could not answer. Retry this message."
+HAND_OVER_FAILED = "The repository could not be checked out for the delivery. Try again."
+# Marks the workflow code that hands a project without an http surface straight to its
+# delivery; sessions recorded before it always started an API design.
+NO_HTTP_PATCH = "no-http-delivery"
 NO_SKIP = ("A new service always goes through the architecture stage; only the stage of an "
            "API change can be skipped.")
 
@@ -99,7 +103,8 @@ class ArchitectureWorkflow(Interview[ArchitectureState], FlowFlags, PendingStage
         if self.state.task_flow_id and self.state.status == "skipped":
             # The confirmed skip: the stage never ran, and is listed as skipped.
             mark_skipped()
-        if self.state.status == "failed" or not self.state.api_design_session_id:
+        if self.state.status == "failed" or not (
+                self.state.api_design_session_id or self.state.no_http):
             if workflow.patched(FLOW_ABANDONED_PATCH):
                 # The session ended without handing the task on, so nothing of it will be
                 # delivered: it was abandoned, and shows as cancelled.
@@ -108,6 +113,15 @@ class ArchitectureWorkflow(Interview[ArchitectureState], FlowFlags, PendingStage
         design = handed_design(self.state, workflow.info().workflow_id)
         if self.state.task_flow_id:
             design.task_flow_id = self.state.task_flow_id
+        if self.state.no_http:
+            # A project without an http surface has no API to design: the task flow closes
+            # the API design as skipped and starts the delivery directly (FR-345, FR-348).
+            delivery_session = self.state.next_session_id
+            assert delivery_session is not None  # set only for a stage of a task flow
+            delivery = surface_delivery(self.state, design, delivery_session)
+            delivery.spec.checkout = self.state.delivery_checkout
+            return await self._stay_open(ArchitectureResult(
+                api_design_session_id=None, design=design, delivery=delivery))
         if workflow.info().parent is None:
             # Without a requirements session to follow it, the session starts the design
             # itself, which outlives it.
@@ -138,10 +152,48 @@ class ArchitectureWorkflow(Interview[ArchitectureState], FlowFlags, PendingStage
     def get_state(self) -> ArchitectureState:
         return self.state
 
-    def _hand_over(self) -> None:
-        # In a task flow, the API design the task flow reserved for the task.
+    async def _hand_over(self) -> bool:
+        """Name what the session hands the task on to: in a task flow, the API design the
+        task flow reserved for the task, or, for a project without an http surface, its
+        delivery directly. False when the delivery's repository could not be checked
+        out; the session then stays open."""
+        if (self.state.task_flow_id and self.state.next_session_id
+                and workflow.patched(NO_HTTP_PATCH) and await self._without_http()):
+            try:
+                # The delivery is named after the ID reserved for the API design, which
+                # never runs: it works in a checkout of its own under that ID.
+                self.state.delivery_checkout = await workflow.execute_activity(
+                    checkout_repository,
+                    args=[self.state.next_session_id, self.state.repository],
+                    start_to_close_timeout=timedelta(minutes=10),
+                    retry_policy=RetryPolicy(maximum_attempts=3),
+                )
+            except ActivityError as exc:
+                workflow.logger.warning("Delivery checkout failed: %s", exc.cause or exc)
+                return False
+            self.state.no_http = True
+            self.state.api_design_session_id = None
+            return True
         self.state.api_design_session_id = (self.state.next_session_id
                                             or f"api-design-session-{workflow.uuid4().hex}")
+        return True
+
+    async def _without_http(self) -> bool:
+        """Whether the project's descriptor declares surfaces and no http one."""
+        if not self.state.repository or not self.state.checkout:
+            return False
+        try:
+            declared = bool(await workflow.execute_activity(
+                read_http_surface, workflow.info().workflow_id,
+                start_to_close_timeout=timedelta(minutes=1),
+                retry_policy=RetryPolicy(maximum_attempts=3),
+            ))
+            self.state.http_surface = declared
+            return not declared
+        except ActivityError as exc:
+            # Without the descriptor the project is judged as it always was.
+            workflow.logger.warning("Surfaces not read: %s", exc.cause or exc)
+            return False
 
     async def _turn(self) -> bool:
         drafting = self.state.structure is None
@@ -236,8 +288,11 @@ class ArchitectureWorkflow(Interview[ArchitectureState], FlowFlags, PendingStage
                 self.state.error = "The architecture document could not be written. Try again."
                 return
             workflow.logger.info("Architecture finalized")
+            if not await self._hand_over():
+                self.state.status = "interviewing"
+                self.state.error = HAND_OVER_FAILED
+                return
             self.state.skip_proposal = None
-            self._hand_over()
             self.state.status = "completed"
 
     @finalize.validator
@@ -260,11 +315,13 @@ class ArchitectureWorkflow(Interview[ArchitectureState], FlowFlags, PendingStage
             if self.state.status != "interviewing" or not can_skip(self.state):
                 raise ApplicationError("The architecture stage cannot be skipped now.")
             workflow.logger.info("Architecture stage skipped")
+            self.state.error = None
+            if not await self._hand_over():
+                self.state.error = HAND_OVER_FAILED
+                return
             self.state.skip_proposal = None
             # A draft made so far is discarded.
             self.state.structure = None
-            self.state.error = None
-            self._hand_over()
             self.state.status = "skipped"
 
     @skip.validator

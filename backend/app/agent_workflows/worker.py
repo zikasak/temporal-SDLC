@@ -16,8 +16,9 @@ from app import docker_agents
 
 from app.config import (
     COMPONENT_TEST_GENERATION_TASK_QUEUE, DIAGNOSIS_TASK_QUEUE, DOCUMENTATION_TASK_QUEUE, IMPLEMENTATION_TASK_QUEUE,
-    REVIEW_CONCURRENCY, REVIEW_TASK_QUEUE, ROUTING_TASK_QUEUE, TEMPORAL_ADDRESS, TEST_GENERATION_TASK_QUEUE,
-    UNIT_TEST_GENERATION_TASK_QUEUE, VERIFICATION_TASK_QUEUE,
+    REVIEW_CONCURRENCY, REVIEW_TASK_QUEUE, ROUTING_TASK_QUEUE, SURFACE_TEST_GENERATION_TASK_QUEUE,
+    TEMPORAL_ADDRESS, TEST_GENERATION_TASK_QUEUE, UNIT_TEST_GENERATION_TASK_QUEUE,
+    VERIFICATION_TASK_QUEUE,
 )
 from app.agent_workflows.interruption import InterruptionInterceptor
 from app.diagnosis.activities import diagnose_failure
@@ -33,6 +34,11 @@ from app.routing.activities import route_requirements
 from app.routing.workflows import ObservabilityWorkflow
 from app.settings.storage import ensure_schema as ensure_settings_schema
 from app.temporal.lifecycle import run_worker
+from app.surface_tests.activities import write_surface_tests
+from app.surface_tests.workflows import SurfaceTestsWorkflow
+from app.surfaces.activities import (
+    runner_changes, smoke_test_surfaces, stage_surface_files, verify_surfaces,
+)
 from app.test_generation.activities import generate_service_tests
 from app.test_generation.components import generate_component_tests
 from app.test_generation.workflows import ComponentTestGenerationWorkflow, TestGenerationWorkflow
@@ -59,10 +65,14 @@ STAGES = (
     # The repository's own unit tests, on the test side beside the contract tests.
     ('Unit test generation', UNIT_TEST_GENERATION_TASK_QUEUE, UnitTestsWorkflow,
      [write_unit_tests]),
+    # A declared surface's tests, written inside its tests_dir alone (NFR-24).
+    ('Surface test generation', SURFACE_TEST_GENERATION_TASK_QUEUE, SurfaceTestsWorkflow,
+     [write_surface_tests]),
     ('Verification', VERIFICATION_TASK_QUEUE, VerificationWorkflow,
      [verify_service, build_baseline, snapshot_repository_tests, build_repository_tests,
       verify_documentation, build_component_runner, run_component_suite,
-      run_repository_checks, analyze_checks_failure]),
+      run_repository_checks, analyze_checks_failure, runner_changes, verify_surfaces, smoke_test_surfaces,
+      stage_surface_files]),
     ('Diagnosis', DIAGNOSIS_TASK_QUEUE, DiagnosisWorkflow, [diagnose_failure]),
     ('Code review', REVIEW_TASK_QUEUE, ReviewWorkflow, [plan_review_parts, review_changes]),
     ('Documentation', DOCUMENTATION_TASK_QUEUE, DocumentationWorkflow, [write_documentation]),

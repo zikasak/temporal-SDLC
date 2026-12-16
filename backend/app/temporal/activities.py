@@ -16,6 +16,7 @@ from temporalio.exceptions import ApplicationError
 
 from app.asyncio_utils import run_sync
 from app.agent_workflows.host import session_language
+from app.languages import neutral_language
 from app.api_design.models import ApiDesignState, ApiModel
 from app.api_design.openapi import DOCUMENT_FILENAME as OPENAPI_FILENAME
 from app.api_design.openapi import api_problems, render_openapi
@@ -42,6 +43,8 @@ from app.documents import (
     read_document_text,
 )
 from app.delivery.pull_request import PullRequestText
+from app.surfaces import authored as surface_authored
+from app.surfaces.activities import read_descriptor
 from app.delivery.workspace import SessionWorkspace
 from app.delivery.pull_request import describe as pull_request_description
 from app.github import checkout as repository_checkout
@@ -555,8 +558,13 @@ async def publish_repository_from(
     has_unit_tests = await run_sync(unit_tests.is_dir)
     if not has_service and not has_unit_tests:
         raise ApplicationError("The verified sources are unavailable.", non_retryable=True)
+    if contract.get('http_surface') is None and await run_sync(declares_no_http, target):
+        # The onboarding left out the API of a project without an http surface: no later
+        # delivery adds contracts/api.json or openapi.yaml again (FR-344, FR-345).
+        contract = cast(RepositoryContract, {**contract, 'http_surface': False})
+    # A change whose criteria were all routed to declared surfaces has no contract suite.
     contract_tests = (bool(components.get('contract_tests')) if components is not None
-                      else kind != 'maintenance')
+                      else kind != 'maintenance' and await run_sync(suite.is_dir))
     sources = [target, *([suite] if contract_tests else [])]
     # Each part with routes: its component tests, where the suite has them and where the
     # repository keeps them, and its stubs, as the routing kept and the repository
@@ -591,6 +599,8 @@ async def publish_repository_from(
         if contract_tests:
             repository_checkout.replace_files(suite, target / repository_checkout.TESTS_DIR,
                                               lambda relative: True)
+        # The tests the authors of the declared surfaces wrote, inside each tests_dir alone.
+        surface_authored.overlay(workspace, read_descriptor(target), target)
         write_contract(target, contract)
         for own, destination, published, stubs, stubs_destination in pushed:
             # Only what the part's suite publishes: any other file the repository keeps
@@ -643,23 +653,31 @@ async def publish_onboarding_from(
 
     Reads the workspace's checkout, service, unit tests and contract tests; the contract
     written is `contract`."""
-    registered = session_language(contract['language'])
+    # A project without an http surface has no service image, HTTP contract tests or root
+    # Dockerfile to publish: its contract and its surface files are, and it needs no
+    # registered language (NFR-23).
+    http = contract.get('http_surface') is not False
+    registered = (session_language(contract['language']) if http or contract['language']
+                  else neutral_language())
     service_files = partial(is_service_file, registered)
     target, service, suite = workspace.checkout, workspace.service, workspace.suite
-    if not await run_sync(all, (item.is_dir() for item in (target, service, suite))):
+    needed = (target, service, suite) if http else (target,)
+    if not await run_sync(all, (item.is_dir() for item in needed)):
         raise ApplicationError("The verified sources or the repository checkout are unavailable.",
                                non_retryable=True)
     unit_tests = workspace.unit_tests
     has_unit_tests = await run_sync(unit_tests.is_dir)
 
     def update() -> None:
-        repository_checkout.replace_files(service, target, service_files)
+        if http:
+            repository_checkout.replace_files(service, target, service_files)
         if has_unit_tests:
             # The tests the changes to the existing code broke, as their author updated them.
             repository_checkout.replace_files(unit_tests, target,
                                               partial(is_unit_test_file, registered))
-        repository_checkout.replace_files(suite, target / repository_checkout.TESTS_DIR,
-                                          lambda relative: True)
+        if http:
+            repository_checkout.replace_files(suite, target / repository_checkout.TESTS_DIR,
+                                              lambda relative: True)
         write_contract(target, contract)
 
     branch = onboarding_branch(repository['branch'], session_id)
@@ -944,6 +962,25 @@ async def read_repository_contract(session_id: str) -> RepositoryContract:
         activity.logger.warning("Session %s has no usable contract: %s", session_id, exc)
         # Shown to the user as it is; another attempt reads the same checkout.
         raise ApplicationError(str(exc), type='ContractError', non_retryable=True) from exc
+
+
+def declares_no_http(root: Path) -> bool:
+    """Whether the checkout at `root` declares surfaces and none of them is http: such a
+    project has no API to design or publish (FR-345). A repository without a descriptor,
+    or whose descriptor declares no surface, is judged as it always was."""
+    descriptor = read_descriptor(root)
+    return bool(descriptor.surfaces) and not descriptor.has_http
+
+
+@activity.defn
+@trace_activity('read-http-surface', feature='repository', input_parameter='session_id')
+async def read_http_surface(session_id: str) -> bool:
+    """Whether the project of the session's checkout has an http surface, from the
+    descriptor of the branch the checkout holds."""
+    target = repository_checkout.checkout_path(GENERATED_CODE_DIR, session_id)
+    if not await run_sync(target.is_dir):
+        return True
+    return not await run_sync(declares_no_http, target)
 
 
 @activity.defn

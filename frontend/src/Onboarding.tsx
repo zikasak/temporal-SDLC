@@ -54,6 +54,38 @@ type Requirement = {
   component?: string | null;
 };
 
+// A surface the onboarding detected and drafted, with its smoke test (the API's OnboardingSurface).
+type SurfaceDraft = {
+  name: string;
+  kind: string;
+  description: string;
+  smoke_test: "not_started" | "running" | "passed" | "failed";
+  excluded: boolean;
+  error: string | null;
+};
+
+const smokeTests = ["not_started", "running", "passed", "failed"];
+const smokeLabels: Record<SurfaceDraft["smoke_test"], string> = {
+  not_started: "smoke test not run yet", running: "smoke test running", passed: "smoke test passed",
+  failed: "smoke test failed",
+};
+
+function surfaceDrafts(value: unknown): SurfaceDraft[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): SurfaceDraft[] => {
+    if (!isObject(item) || typeof item.name !== "string" || typeof item.kind !== "string") return [];
+    return [{
+      name: item.name,
+      kind: item.kind,
+      description: typeof item.description === "string" ? item.description : "",
+      smoke_test: smokeTests.includes(item.smoke_test as string)
+        ? item.smoke_test as SurfaceDraft["smoke_test"] : "not_started",
+      excluded: item.excluded === true,
+      error: typeof item.error === "string" ? item.error : null,
+    }];
+  });
+}
+
 type Session = {
   session_id: string;
   status: OnboardingStatus;
@@ -80,6 +112,10 @@ type Session = {
   lookup_requirements: LookupRequirement[];
   api: ApiModel;
   language: string | null;
+  // The surfaces detected in the repository with their smoke tests, and whether the
+  // project serves HTTP (null until detected).
+  surfaces: SurfaceDraft[];
+  http_surface: boolean | null;
   problems: string[];
   error: string | null;
   // The delivery of the contract, contract tests and Dockerfile, once finalized.
@@ -180,6 +216,8 @@ function sessionRecord(value: unknown): Session {
     lookup_requirements: lookupRequirements(base),
     api: base.api,
     language: typeof base.language === "string" ? base.language : null,
+    surfaces: surfaceDrafts(base.surfaces),
+    http_surface: typeof base.http_surface === "boolean" ? base.http_surface : null,
     problems: base.problems.filter((item): item is string => typeof item === "string"),
     error: typeof base.error === "string" ? base.error : null,
     delivery: isObject(base.delivery) ? deliveryProgress(base.delivery, repository) : null,
@@ -635,6 +673,30 @@ export default function Onboarding() {
               {session.replaced_contract ? "; the onboarding replaces it."
                 : session.architecture_only ? "; the onboarding adds only its architecture." : "."}
             </p>
+          )}
+
+          {session && session.surfaces.length > 0 && (
+            <section className="surface-drafts" aria-labelledby="surface-drafts-title">
+              <h3 id="surface-drafts-title">Surfaces</h3>
+              <p className="field-hint">
+                {session.http_surface === false
+                  ? "No HTTP surface: no API, HTTP contract tests or root Dockerfile are produced, and the drafted surfaces are what is verified."
+                  : "Each surface's runner is built and smoke-tested before publishing; one that fails is left out."}
+              </p>
+              <ul className="surface-list">
+                {session.surfaces.map((item) => (
+                  <li key={item.name} className={`surface-approval${item.excluded ? " surface-rejected" : ""}`}>
+                    <strong>{item.name}</strong> <span className="surface-kind">{item.kind}</span>{" "}
+                    <span className="field-hint">
+                      {item.excluded ? "excluded: " : ""}{item.kind === "http" && item.smoke_test === "not_started"
+                        ? "verified by the delivery's contract tests" : smokeLabels[item.smoke_test]}
+                    </span>
+                    {item.description && <p>{item.description}</p>}
+                    {item.error && <p className="connector-error" role="alert">{item.error}</p>}
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
 
           {session?.task_flow_id && (

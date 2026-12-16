@@ -8,7 +8,7 @@ import shutil
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import cast
+from typing import Any, cast
 
 from temporalio.client import Client, WorkflowExecutionDescription, WorkflowExecutionStatus
 from temporalio.common import (
@@ -21,7 +21,7 @@ from app.config import GENERATED_CODE_DIR
 from app.delivery.models import (
     DELIVERY_CLOSING, FOLLOW_UP_PREFIX, MENTION_HANDLED, OUTCOME_OWED, RETRY_STAGES, DeliveryProgress, DeliveryState, RetryStage, delivery_id, interrupted,
     maintenance_concerns,
-    restorable_tests, with_ci_defaults,
+    restorable_tests, surface_change, with_ci_defaults,
 )
 from app.delivery import acceptances
 from app.delivery import mentions as mention_history
@@ -621,6 +621,12 @@ async def instruct_findings(session_id: str, instructions: str) -> DeliveryProgr
     return progress
 
 
+def _surfaces_only(spec: Any) -> bool:
+    """Whether the delivery is the onboarding of a project without an http surface: it is
+    verified and reviewed through its drafted surfaces and needs no registered language."""
+    return bool(spec.onboarding and spec.http_surface is False)
+
+
 async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
     """Restart a failed stage, retaining the task and the successful build artifacts."""
     if stage not in RETRY_STAGES:
@@ -654,9 +660,11 @@ async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
         await _restart(finished, session_id)
         logger.info('Restarted the code review for session %s', session_id)
         return progress
-    change = state.spec.kind == 'bugfix'
+    # A delivery to a project without an http surface is built as a change too: no code is
+    # generated, and its tests are retried with the routing and baseline that judge them.
+    change = state.spec.kind == 'bugfix' or surface_change(state.spec)
     # A change is published only with a verification that proved all of it.
-    proved = state.spec.kind in CHANGE_KINDS
+    proved = state.spec.kind in CHANGE_KINDS or surface_change(state.spec)
     # A run that could not complete is returned as a result, not recorded as an error.
     unverified = progress.verification_error or (
         progress.verification and progress.verification['status'] == 'error')
@@ -686,6 +694,10 @@ async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
               # is one that fell back to the generic title and description.
               'repository': (progress.publication_error or progress.pull_request_error
                              or progress.pull_request_text_error)}[stage]
+    if _surfaces_only(state.spec) and stage in ('server', 'tests'):
+        # The onboarding of a project without an http surface has one verification stage,
+        # through its drafted surfaces; a run that could not complete is retried whole.
+        failed = bool(unverified)
     if maintenance and stage == 'tests':
         raise SessionBusy('A maintenance task has no contract tests of its own to write; '
                           'retry its change.')
@@ -701,7 +713,8 @@ async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
     if state.spec.architecture_only and stage != 'repository':
         raise SessionBusy('An onboarding that adds only the architecture has only its push '
                           'to retry.')
-    if not state.spec.language and not state.spec.architecture_only:
+    if (not state.spec.language and not state.spec.architecture_only
+            and not _surfaces_only(state.spec)):
         # A completed session takes no messages, so only a fork can choose one.
         raise SessionBusy('No implementation language was chosen for this session. '
                           'Fork it from a message and choose a language there.')
@@ -741,6 +754,8 @@ async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
         progress.tests_error = None
         progress.component_tests = None
         progress.component_tests_error = None
+        progress.surface_tests = None
+        progress.surface_baseline = None
         if change:
             # A seam the change added is added again when the criteria are routed again,
             # or when the baseline against the code with it proved nothing: it may itself

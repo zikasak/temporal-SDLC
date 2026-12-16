@@ -3,6 +3,7 @@ import { repositoryPublication, type BaseMerge, type RepositoryPublication, type
 import { QuestionField, QuestionTabs, choiceAnswer, noChoice, questionList, type Choice, type Question } from "./Questions";
 import { isObject } from "./api";
 import { flowStepsLink } from "./url";
+import { RunnerApprovals, surfaceApprovals, type SurfaceApproval } from "./Surfaces";
 
 type GeneratedCode = {
   server: { path: string; files: number };
@@ -55,8 +56,10 @@ type SeamStatus = "not_applicable" | "waiting" | "running" | "prepared" | "error
 // the other criteria that already prove all of it any suite could. For a criterion the code
 // already meets, `evidence` names the places of the code that do it, as `path:line`.
 type RequirementRoute = {
-  route: "contract" | "component" | "browser" | "unobservable" | "already_met"; reason: string;
-  source: "routing" | "tests";
+  // `command`: the criterion is proved by the tests of the declared surface named by `surface`;
+  // any other kind the API reports is shown by its name.
+  route: "contract" | "component" | "browser" | "unobservable" | "already_met" | "command" | (string & {});
+  reason: string; source: "routing" | "tests"; surface?: string;
   seam?: Seam; page?: Page; suggestion?: string; covered_by?: string[]; evidence?: string[];
 };
 // `tests` are the failing tests the diagnosis found broken: the only ones a repair may change.
@@ -175,6 +178,9 @@ export type DeliveryProgress = {
   ci: CiChecks | null;
   // The new top-level flows that fix rounds started after the flow closed, oldest first.
   fix_flow_ids: string[];
+  // The branch digests of the surfaces whose runner code the delivery changed, which the
+  // administrator approves or rejects before verification runs them.
+  runner_approvals: SurfaceApproval[];
 };
 
 const ciStatuses = ["pending", "passed", "failed", "inconclusive", "none", "timed_out", "unavailable"] as const;
@@ -325,9 +331,11 @@ export function elementLabel(element: PageElement): string {
 function routes(value: unknown): Record<string, RequirementRoute> | null {
   if (!isObject(value)) return null;
   return Object.fromEntries(Object.entries(value).filter(([, item]) => isObject(item) &&
-    (item.route === "contract" || item.route === "unobservable" || item.route === "already_met" ||
-      item.route === "component" && seam(item.seam) !== undefined ||
-      item.route === "browser" && page(item.page) !== undefined) && typeof item.reason === "string" &&
+    typeof item.route === "string" && item.route !== "" &&
+    (item.route === "component" ? seam(item.seam) !== undefined
+      : item.route === "browser" ? page(item.page) !== undefined
+      : item.route === "command" ? typeof item.surface === "string" && item.surface !== "" : true) &&
+    typeof item.reason === "string" &&
     (item.source === "routing" || item.source === "tests"))
     .map(([requirement, item]) => [requirement, {
       ...item as RequirementRoute, seam: seam((item as RequirementRoute).seam),
@@ -516,6 +524,7 @@ export function deliveryProgress(value: Record<string, unknown>, repository: Rep
     fix_flow_ids: Array.isArray(value.fix_flow_ids)
       ? value.fix_flow_ids.filter((item): item is string => typeof item === "string" && item !== "")
       : [],
+    runner_approvals: surfaceApprovals(value.runner_approvals),
   };
 }
 
@@ -528,6 +537,7 @@ const agentLabels: Record<string, string> = {
   implementation: "The implementation agent",
   tests: "The test agent",
   unit_tests: "The unit test agent",
+  surface_tests: "The surface test agent",
   documentation: "The documentation agent",
   diagnosis: "The reviewer of the failed tests",
   routing: "The router of the acceptance criteria",
@@ -535,7 +545,7 @@ const agentLabels: Record<string, string> = {
 };
 
 /** The order the agent groups are shown in: by stage, whatever order the agents asked in. */
-const agentStageOrder = ["implementation", "diagnosis", "tests", "unit_tests", "documentation"];
+const agentStageOrder = ["implementation", "diagnosis", "tests", "surface_tests", "unit_tests", "documentation"];
 
 function agentStageRank(stage: string) {
   const rank = agentStageOrder.indexOf(stage);
@@ -918,7 +928,9 @@ function Routing({ progress, retrying, disabled, onRetry, onRephrase }: {
             : item.route === "component" ? (item.seam?.part ? `component tests of part ${item.seam.part}` : "component tests")
             : item.route === "browser" ? `browser tests of part ${item.page?.part ?? ""}`
             : item.route === "already_met" ? "already met by the code"
-            : "cannot be observed"}</strong>
+            : item.route === "command" ? `tests of surface ${item.surface ?? ""}`
+            : item.route === "unobservable" ? "cannot be observed"
+            : `tests of route ${item.route}`}</strong>
           <span>{item.reason}{item.source === "tests" ? " (found by the test author)" : ""}</span>
           {item.covered_by && <span>
             Already proved by {item.covered_by.join(", ")} as far as any test can: it can be removed</span>}
@@ -1346,6 +1358,7 @@ export function DeliveryResults({ progress, kind = null, documentation = false, 
   </ol>;
   return <>
     {questions}
+    <RunnerApprovals approvals={progress.runner_approvals} />
     {change && progress.routing_status !== "not_applicable" &&
       <Routing progress={progress} retrying={retrying} disabled={disabled} onRetry={onRetry}
         onRephrase={onRephrase} />}

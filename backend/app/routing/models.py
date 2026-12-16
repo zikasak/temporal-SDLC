@@ -5,6 +5,9 @@ import re
 from pathlib import PurePosixPath
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
+from app.surfaces import registry
+from app.surfaces.registry import ALREADY_MET, UNOBSERVABLE
+
 # `contract`: observable over HTTP against the service as verification builds and runs
 # it. `component`: observable only at a seam of the code, an interface it already has or
 # one the change adds first without changing behaviour (the seam's `added` symbols),
@@ -12,9 +15,11 @@ from typing import Any, Literal, NotRequired, TypedDict, cast
 # of a part's built web client in a real browser, where layout, painting, stacking, focus
 # or input events decide it, described by the part's page contract. `unobservable`: no
 # suite of the delivery can observe it. `already_met`: the code as the repository holds it
-# already does all of it, so no test of it can fail before the change.
-Route = Literal['contract', 'component', 'browser', 'unobservable', 'already_met']
-ROUTES = ('contract', 'component', 'browser', 'unobservable', 'already_met')
+# already does all of it, so no test of it can fail before the change. `command`: observable
+# through a surface the repository's descriptor declares, which an approved runner of its own
+# drives (the route's `surface` names it). The routes are those of the surface registry.
+Route = Literal['contract', 'component', 'browser', 'command', 'unobservable', 'already_met']
+ROUTES = registry.all_routes()
 # Who decided the route: the routing stage, or the test author, who may find a criterion
 # routed to the contract tests unobservable after all.
 RouteSource = Literal['routing', 'tests']
@@ -102,6 +107,8 @@ class RequirementRoute(TypedDict):
     seam: NotRequired[Seam]
     # For the `browser` route: the page it was routed to.
     page: NotRequired[Page]
+    # For the `command` route: the declared surface whose runner observes the criterion.
+    surface: NotRequired[str]
     # For an `unobservable` route of the routing: the criterion rephrased as behaviour a
     # suite observes, and the other criteria that already prove all of it that any suite
     # could, so it can be removed. Either is absent when the routing found none.
@@ -312,13 +319,14 @@ def added_seams(routes: dict[str, Any]) -> dict[str, list[str]]:
     `role=…[name=…]` or `testid=…`."""
     added: dict[str, list[str]] = {}
     for route in routes.values():
-        page = route.get('page') if route.get('route') == 'browser' else None
+        page = route.get('page') if registry.kind_name_of(route.get('route')) == registry.browser.name else None
         if page is not None and page.get('added'):
             elements = added.setdefault(page_key(page), [])
             for element in page['added']:
                 if element_key(element) not in elements:
                     elements.append(element_key(element))
-        seam = route.get('seam') if route.get('route') == 'component' else None
+        seam = (route.get('seam') if registry.kind_name_of(route.get('route')) == registry.component.name
+                else None)
         if seam is None:
             continue
         for module, additions in seam_additions(seam).items():
@@ -331,12 +339,13 @@ def added_seams(routes: dict[str, Any]) -> dict[str, list[str]]:
 
 
 def read_routes(data: Any, requirement_ids: list[str], routes: tuple[str, ...] = ROUTES,
-                parts: tuple[str, ...] = (), browser_parts: tuple[str, ...] = ()
-                ) -> dict[str, dict[str, Any]]:
+                parts: tuple[str, ...] = (), browser_parts: tuple[str, ...] = (),
+                surfaces: tuple[str, ...] = ()) -> dict[str, dict[str, Any]]:
     """An agent's untrusted routing as {requirement ID: {route, reason, seam?, page?}}:
     one entry with a reason for each of `requirement_ids`, no other, each with one of
     `routes`, a `component` route with the seam it names, in the service or one of
-    `parts`, and a `browser` route with the page it names, of one of `browser_parts`."""
+    `parts`, a `browser` route with the page it names, of one of `browser_parts`, and a
+    `command` route with the declared surface it names, one of `surfaces`."""
     items = data.get('routes') if isinstance(data, dict) else None
     if not isinstance(items, list):
         raise RuntimeError('The routing is not a list of routes')
@@ -357,25 +366,42 @@ def read_routes(data: Any, requirement_ids: list[str], routes: tuple[str, ...] =
         if not reason:
             raise RuntimeError(f'The route of requirement {requirement} gives no reason')
         result[requirement] = {'route': item['route'], 'reason': reason[:REASON_CHARS]}
-        if item['route'] == 'unobservable':
+        route = item['route']
+        kind = registry.kind_name_of(route)
+        if route == UNOBSERVABLE:
             result[requirement].update(_rephrasing(requirement, item, requirement_ids))
-        elif item['route'] == 'already_met':
+        elif route == ALREADY_MET:
             result[requirement]['evidence'] = _evidence(requirement, item.get('evidence'))
-        elif item['route'] == 'component':
+        elif kind == registry.component.name:
             result[requirement]['seam'] = read_seam(requirement, item.get('seam'), parts)
-        elif item['route'] == 'browser':
+        elif kind == registry.browser.name:
             result[requirement]['page'] = read_page(requirement, item.get('page'),
                                                     browser_parts)
+        elif kind == registry.command.name:
+            result[requirement]['surface'] = read_surface(requirement, item.get('surface'),
+                                                          surfaces)
     missing = [requirement for requirement in requirement_ids if requirement not in result]
     if missing:
         raise RuntimeError(f'Requirements without a route: {", ".join(missing)}')
     for requirement, item in result.items():
         unproved = [other for other in item.get('covered_by', [])
-                    if result[other]['route'] in ('unobservable', 'already_met')]
+                    if result[other]['route'] in (UNOBSERVABLE, ALREADY_MET)]
         if unproved:
             raise RuntimeError(f'Requirement {requirement} is covered by requirements no suite '
                                f'observes either: {", ".join(unproved)}')
     return result
+
+
+def read_surface(requirement: str, surface: Any, surfaces: tuple[str, ...]) -> str:
+    """A `command` route's untrusted surface: the name of one of the project's declared
+    surfaces whose runner code is approved, which are the only ones the routing was
+    offered."""
+    if not isinstance(surface, str) or surface.strip() not in surfaces:
+        named = ', '.join(surfaces) or 'none'
+        raise RuntimeError(f'The command route of requirement {requirement} names no surface '
+                           f'the repository offers: {str(surface)[:80]}; the surfaces are '
+                           f'{named}')
+    return surface.strip()
 
 
 def _evidence(requirement: str, evidence: Any) -> list[str]:
@@ -441,9 +467,9 @@ def judge_routes(routes: dict[str, RequirementRoute], parts: bool = False
     when one has none. `parts`: the repository has parts beside the service, such as a
     web client, whose seams or pages could show a criterion."""
     unobservable = [(requirement, item) for requirement, item in routes.items()
-                    if item['route'] == 'unobservable']
+                    if item['route'] == UNOBSERVABLE]
     met = [(requirement, item) for requirement, item in routes.items()
-           if item['route'] == 'already_met']
+           if item['route'] == ALREADY_MET]
     if not unobservable:
         if met:
             return 'already_met', _met_message(met, len(routes))

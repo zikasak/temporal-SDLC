@@ -27,8 +27,8 @@ with workflow.unsafe.imports_passed_through():
     from app.delivery.workflows import DeliveryWorkflow
     from app.documents import ensure_document_schema
     from app.onboarding.activities import (
-        find_onboarding_artifacts, inspect_onboarding_contract, onboarding_turn,
-        revise_onboarding_architecture,
+        draft_onboarding_surfaces, find_onboarding_artifacts, inspect_onboarding_contract,
+        onboarding_turn, revise_onboarding_architecture,
     )
     from app.onboarding.workflows import OnboardingWorkflow
     from app.settings.storage import ensure_schema as ensure_settings_schema
@@ -49,6 +49,7 @@ with workflow.unsafe.imports_passed_through():
         publish_repository,
         pull_request_conflicts,
         pull_request_state,
+        read_http_surface,
         read_repository_contract,
         read_requirements_document,
         register_session,
@@ -92,9 +93,10 @@ async def main():
             apply_requirement_mapping,
             publish_documentation, publish_onboarding, publish_onboarding_architecture,
             open_pull_request, write_pull_request_text,
-            read_repository_contract, read_requirements_document, register_session,
+            read_http_surface, read_repository_contract, read_requirements_document,
+            register_session,
             find_onboarding_artifacts, inspect_onboarding_contract, onboarding_turn,
-            revise_onboarding_architecture,
+            revise_onboarding_architecture, draft_onboarding_surfaces,
             classify_mention, answer_mention, reply_to_mention,
             record_new_mention, save_mention, mention_body,
             pull_request_state, pull_request_conflicts, publish_base_merge, commit_checks, pull_request_checks, ci_failure_report, comment_pull_request,

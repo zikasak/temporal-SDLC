@@ -1,7 +1,7 @@
 {
   "endpoints": [
     {
-      "description": "The session's conversation, state and delivery progress, with lookup_requirements for explaining requirement IDs, resolved from the requirements stored for the session's task flow, each with its component. The delivery progress's ci reports the CI of the pull request's current head commit.",
+      "description": "The session's conversation, state and delivery progress, with lookup_requirements for explaining requirement IDs, resolved from the requirements stored for the session's task flow, each with its component. The delivery progress's ci reports the CI of the pull request's current head commit. API design sessions exist only for projects with an http surface. While the delivery waits for approval of changed runner code, verification_status is waiting and runner_approvals lists the pending branch digests with their diffs; after a rejection it is error with the rejected digest listed.",
       "error_statuses": [
         401,
         404,
@@ -29,7 +29,6 @@
         "FR-52",
         "FR-54",
         "FR-55",
-        "FR-83",
         "FR-119",
         "FR-185",
         "FR-188",
@@ -42,7 +41,11 @@
         "FR-213",
         "FR-254",
         "FR-262",
-        "FR-265"
+        "FR-265",
+        "FR-345",
+        "FR-347",
+        "FR-349",
+        "FR-350"
       ],
       "response_array": false,
       "response_schema": "ApiDesignSession",
@@ -100,10 +103,10 @@
       "path": "/api-design/sessions/{session_id}/delivery/answers",
       "request_schema": "AgentAnswersInput",
       "requirement_ids": [
-        "FR-14",
         "FR-185",
         "FR-190",
-        "TR-8"
+        "TR-8",
+        "FR-349"
       ],
       "response_array": false,
       "response_schema": "SessionCreated",
@@ -283,13 +286,13 @@
       "path": "/api-design/sessions/{session_id}/generation/retry",
       "request_schema": "RetryStageInput",
       "requirement_ids": [
-        "FR-14",
         "FR-20",
         "FR-34",
         "FR-36",
         "FR-37",
         "FR-52",
-        "FR-54"
+        "FR-54",
+        "FR-349"
       ],
       "response_array": false,
       "response_schema": "SessionStatusChange",
@@ -459,7 +462,7 @@
       "tag": "architecture"
     },
     {
-      "description": "Writes the architecture document; once it is ready the session is completed and the task flow starts its pending API design child (api_design_session_id), which drafts the API at once using the finalized architecture. 409 while problems remain, a turn is running or the session is finalized or skipped.",
+      "description": "Writes the architecture document; once it is ready the session is completed and the next stage starts. For a project with an http surface, the task flow starts its pending API design child (api_design_session_id), which drafts the API at once using the finalized architecture. For a project without an http surface, the API design child closes as skipped (no OpenAPI document is rendered), api_design_session_id stays null and the task flow starts its delivery child, whose progress is shown in the requirements session's delivery. 409 while problems remain, a turn is running or the session is finalized or skipped.",
       "error_statuses": [
         401,
         404,
@@ -479,14 +482,14 @@
       "path": "/architecture/sessions/{session_id}/finalize",
       "request_schema": null,
       "requirement_ids": [
-        "FR-83",
         "FR-84",
         "FR-86",
         "FR-126",
-        "FR-134",
         "FR-261",
         "FR-262",
-        "FR-264"
+        "FR-264",
+        "FR-345",
+        "FR-348"
       ],
       "response_array": false,
       "response_schema": "SessionStatusChange",
@@ -591,7 +594,7 @@
       "tag": "architecture"
     },
     {
-      "description": "Skips the stage of an API change, confirming the open skip proposal or, without one, at the user's own request (also after a declined proposal or once a draft exists, which is then discarded). The session ends as skipped and is listed by GET /workflows with status skipped, the repository's existing contracts/architecture.md (and contracts/architecture.json) are kept unchanged and are the architecture given to the API design and coding agents, and the task flow starts its pending API design child (api_design_session_id). 409 for a new service, while drafting or a turn is running, or once the session is finalized, skipped or failed.",
+      "description": "Skips the stage of an API change, confirming the open skip proposal or, without one, at the user's own request (also after a declined proposal or once a draft exists, which is then discarded). The session ends as skipped and is listed by GET /workflows with status skipped, and the repository's existing contracts/architecture.md (and contracts/architecture.json) are kept unchanged and are the architecture given to the API design and coding agents. For a project with an http surface the task flow starts its pending API design child (api_design_session_id); without one the API design child closes as skipped, api_design_session_id stays null and the task flow starts its delivery child, whose progress is shown in the requirements session's delivery. 409 for a new service, while drafting or a turn is running, or once the session is finalized, skipped or failed.",
       "error_statuses": [
         401,
         404,
@@ -613,9 +616,10 @@
       "requirement_ids": [
         "FR-80",
         "FR-86",
-        "FR-134",
         "FR-232",
-        "FR-262"
+        "FR-262",
+        "FR-345",
+        "FR-348"
       ],
       "response_array": false,
       "response_schema": "SessionStatusChange",
@@ -1381,7 +1385,7 @@
       "tag": "mentions"
     },
     {
-      "description": "Starts a new top-level task flow (TaskWorkflow with origin onboarding, its ID returned as task_flow_id) on the repository and branch, outside requirements sessions and the intake, which starts the onboarding interview as its child and creates its requirements review and delivery children up front as pending. Any signed-in user can start one, and every signed-in user can list (GET /workflows?origin=onboarding) and reopen all onboardings. When the branch already has a contract in contracts/, contract tests in contract-tests/ or a root Dockerfile, the onboarding waits as awaiting_confirmation, with existing_artifacts saying which were found and architecture_missing whether the contract lacks contracts/architecture.md or contracts/architecture.json, until the user decides through POST /onboarding/sessions/{session_id}/contract-decision; otherwise the LLM drafts the requirements, the architecture, the API and the language from the existing code, all reviewed in the same interview. 409 while another onboarding of the same repository and branch is unfinished.",
+      "description": "Starts a new top-level task flow (TaskWorkflow with origin onboarding, its ID returned as task_flow_id) on the repository and branch, outside requirements sessions and the intake, which starts the onboarding interview as its child and creates its requirements review and delivery children up front as pending. Any signed-in user can start one, and every signed-in user can list (GET /workflows?origin=onboarding) and reopen all onboardings. When the branch already has a contract in contracts/, contract tests in contract-tests/ or a root Dockerfile, the onboarding waits as awaiting_confirmation, with existing_artifacts saying which were found and architecture_missing whether the contract lacks contracts/architecture.md or contracts/architecture.json, until the user decides through POST /onboarding/sessions/{session_id}/contract-decision. Otherwise the LLM detects the project's surfaces (recording an http surface only when the project serves HTTP) and drafts the requirements, the architecture, .sdlc/surfaces.yaml with each runner build script and AUTHORING.md, and, for a project with an http surface, the API and the language from the existing code, all reviewed in the same interview. 409 while another onboarding of the same repository and branch is unfinished.",
       "error_statuses": [
         401,
         404,
@@ -1401,7 +1405,9 @@
         "FR-96",
         "FR-159",
         "FR-166",
-        "FR-263"
+        "FR-332",
+        "FR-333",
+        "FR-344"
       ],
       "response_array": false,
       "response_schema": "SessionCreated",
@@ -1410,7 +1416,7 @@
       "tag": "onboarding"
     },
     {
-      "description": "The onboarding's drafts, conversation, state and delivery progress, with lookup_requirements for explaining requirement IDs, resolved from the requirements stored for the onboarding's task flow, each with its component. The delivery progress's ci reports the CI of the pull request's current head commit.",
+      "description": "The onboarding's drafts (including the detected surfaces with their smoke test results and the drafted surface files), conversation, state and delivery progress, with lookup_requirements for explaining requirement IDs, resolved from the requirements stored for the onboarding's task flow, each with its component. The delivery progress's ci reports the CI of the pull request's current head commit.",
       "error_statuses": [
         401,
         404,
@@ -1443,8 +1449,12 @@
         "FR-212",
         "FR-213",
         "FR-254",
-        "FR-263",
-        "FR-265"
+        "FR-265",
+        "FR-332",
+        "FR-333",
+        "FR-334",
+        "FR-335",
+        "FR-344"
       ],
       "response_array": false,
       "response_schema": "OnboardingSession",
@@ -1639,7 +1649,7 @@
       "tag": "onboarding"
     },
     {
-      "description": "For an onboarding that produces the full contract, first starts the task flow's pending requirements review child (review.status running), which checks the drafted requirements against each other and, when the onboarding replaces an existing contract, against that contract's requirements; each contradiction found is asked in the interview as a question, and after the answers the review runs again knowing what changed, without a limit on rounds. After a free message dropped the open contradiction questions (review.status contradictions_found with questions_open false), calling it again starts the next round, given the diff of the drafted requirements since the previous round and the dropped questions marked unanswered. After a failed round (review.status failed), calling it starts a new round on the current drafts, including any changes made by messages since the failure, given the diff since the last finished round; POST .../review/retry instead reruns the failed round with its original input. Only once a round finds no contradictions, or with force=true, are the reviewed drafts fixed as the contract, including contracts/architecture.md and contracts/architecture.json, and handed to the task flow, which starts its pending delivery child: contract tests and a root Dockerfile are written and verified against the existing code, then code review, push to a new branch named onboarding/<source branch>-<short id> (the short id taken from the onboarding's session ID) and a pull request to the default branch, as for a delivery. Without force=true, calling it while a round is running or while the contradiction questions are open (questions_open true) answers 409. For an architecture-only onboarding no review runs (its review child closes as skipped), and only contracts/architecture.md (and contracts/architecture.json) is pushed to that branch with a pull request to the default branch, without contract tests, verification or code review; the rest of the existing contract is left unchanged, and disagreements between the drafted architecture and the existing api.json or requirements.json are among the problems that block finalizing. 409 while problems remain or a turn is running.",
+      "description": "For an onboarding that produces the full contract, first starts the task flow's pending requirements review child (review.status running), which checks the drafted requirements against each other and, when the onboarding replaces an existing contract, against that contract's requirements; each contradiction found is asked in the interview as a question, and after the answers the review runs again knowing what changed, without a limit on rounds. After a free message dropped the open contradiction questions (review.status contradictions_found with questions_open false), calling it again starts the next round, given the diff of the drafted requirements since the previous round and the dropped questions marked unanswered. After a failed round (review.status failed), calling it starts a new round on the current drafts, including any changes made by messages since the failure, given the diff since the last finished round; POST .../review/retry instead reruns the failed round with its original input. Only once a round finds no contradictions, or with force=true, are the reviewed drafts fixed as the contract, including contracts/architecture.md and contracts/architecture.json, and handed to the task flow, which starts its pending delivery child. Before publishing, each surface's runner image is built and smoke-tested through the trusted runner path in the sandbox without waiting for administrator approval; a surface whose smoke test fails or produces no JUnit output is left out of .sdlc/surfaces.yaml and reported in surfaces. For a project with an http surface, HTTP contract tests and a root Dockerfile are written and verified against the existing code; without one, no api.json, openapi.yaml, HTTP contract tests or root Dockerfile are produced and verification runs through the drafted surfaces. Then code review (which also reviews the surface files), push to a new branch named onboarding/<source branch>-<short id> (the short id taken from the onboarding's session ID) and a pull request to the default branch, as for a delivery. Without force=true, calling it while a round is running or while the contradiction questions are open (questions_open true) answers 409. For an architecture-only onboarding no review runs (its review child closes as skipped), and only contracts/architecture.md (and contracts/architecture.json) is pushed to that branch with a pull request to the default branch, without contract tests, verification or code review; the rest of the existing contract is left unchanged, and disagreements between the drafted architecture and the existing api.json or requirements.json are among the problems that block finalizing. 409 while problems remain or a turn is running.",
       "error_statuses": [
         401,
         404,
@@ -1675,7 +1685,11 @@
         "FR-159",
         "FR-165",
         "FR-168",
-        "FR-263"
+        "FR-334",
+        "FR-335",
+        "FR-336",
+        "FR-341",
+        "FR-344"
       ],
       "response_array": false,
       "response_schema": "SessionStatusChange",
@@ -1912,7 +1926,8 @@
         "FR-254",
         "FR-255",
         "FR-265",
-        "FR-317"
+        "FR-317",
+        "FR-359"
       ],
       "response_array": false,
       "response_schema": "RequirementsSession",
@@ -2003,10 +2018,10 @@
       "path": "/requirements/sessions/{session_id}/delivery/answers",
       "request_schema": "AgentAnswersInput",
       "requirement_ids": [
-        "FR-14",
         "FR-185",
         "FR-190",
-        "TR-8"
+        "TR-8",
+        "FR-349"
       ],
       "response_array": false,
       "response_schema": "SessionCreated",
@@ -2211,13 +2226,13 @@
       "path": "/requirements/sessions/{session_id}/generation/retry",
       "request_schema": "RetryStageInput",
       "requirement_ids": [
-        "FR-14",
         "FR-20",
         "FR-34",
         "FR-36",
         "FR-37",
         "FR-52",
-        "FR-54"
+        "FR-54",
+        "FR-349"
       ],
       "response_array": false,
       "response_schema": "SessionStatusChange",
@@ -2500,6 +2515,105 @@
       "response_status": 204,
       "summary": "Delete a global skill",
       "tag": "skills"
+    },
+    {
+      "description": "Every recorded runner digest of each repository's surfaces, pending, approved and rejected, newest first within each repository, for every signed-in user (read-only for anyone but the administrator). A pending digest carries the diff of its runner files against the surface's last approved version. Optional filters combine; the repository filter is compared case-insensitively.",
+      "error_statuses": [
+        401,
+        422,
+        503
+      ],
+      "method": "GET",
+      "parameters": [
+        {
+          "description": "Only this repository, as owner/name; 422 when not of that form.",
+          "location": "query",
+          "name": "repository",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "description": "pending, approved or rejected; 422 otherwise.",
+          "location": "query",
+          "name": "status",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "path": "/surfaces",
+      "request_schema": null,
+      "requirement_ids": [
+        "FR-338",
+        "FR-339",
+        "FR-346",
+        "FR-350",
+        "TR-32"
+      ],
+      "response_array": true,
+      "response_schema": "SurfaceApproval",
+      "response_status": 200,
+      "summary": "List surfaces and their runner approvals",
+      "tag": "surfaces"
+    },
+    {
+      "description": "Administrator only (403 for any other signed-in user). Records the decision on a digest, whether it is pending or already decided: while the digest is still the surface's current digest, an approval can be revoked by rejecting it and a rejection reversed by approving it; the latest decision replaces the earlier one (decided_by and decided_at are updated). Sending the decision the digest already has changes nothing and answers 200. For a delivery_branch digest whose delivery is waiting, the decision is passed on to it: once every changed surface of it is approved, verification runs with the branch's runner files; a rejection cancels the delivery, and its task flow then closes as cancelled. Reversing a rejection later does not restart a delivery already cancelled, and revoking an approval keeps later deliveries from being offered the surface. Every rejection, from the Settings page or from a delivery's flow panel, notifies the repository by a comment on the app's open pull request that introduced the runner files (for a delivery_branch digest, the delivery's pull request when it has one), or else by an issue naming the surface and digest; a missing permission is reported in rejection_notice and the rejection still stands. 404 for an unknown repository, surface or digest; 409 when the digest is no longer the surface's current digest (its runner files changed since).",
+      "error_statuses": [
+        401,
+        403,
+        404,
+        409,
+        422,
+        503
+      ],
+      "method": "PUT",
+      "parameters": [
+        {
+          "description": "Repository owner.",
+          "location": "path",
+          "name": "owner",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "description": "Repository name.",
+          "location": "path",
+          "name": "repo",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "description": "The surface's name in .sdlc/surfaces.yaml.",
+          "location": "path",
+          "name": "surface",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "description": "64 hex digits.",
+          "location": "path",
+          "name": "digest",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "path": "/surfaces/{owner}/{repo}/{surface}/digests/{digest}/decision",
+      "request_schema": "SurfaceDecisionInput",
+      "requirement_ids": [
+        "FR-338",
+        "FR-339",
+        "FR-340",
+        "FR-341",
+        "FR-346",
+        "FR-347",
+        "FR-350",
+        "NFR-26",
+        "TR-32"
+      ],
+      "response_array": false,
+      "response_schema": "SurfaceApproval",
+      "response_status": 200,
+      "summary": "Approve or reject a surface's runner digest",
+      "tag": "surfaces"
     },
     {
       "description": "Newest first, 50 per page. type TaskWorkflow lists only task flows (the top-level flow of each task or onboarding), not RequirementsWorkflow or OnboardingWorkflow executions, which are reached by opening their task flow; type RequirementsWorkflow lists requirements sessions, OnboardingWorkflow onboarding interviews (workflow_id is the onboarding's session_id), RequirementsReviewWorkflow requirements reviews and ArchitectureWorkflow architecture sessions. Every execution also carries repository, branch, name, origin, linked, waiting_for_user and unresolved_findings, each null when it does not apply; the onboarding_id field and filter are removed. The existing fields keep their names and meaning, and status additionally takes the values pending and skipped for stages of a task flow. The optional repository, branch and origin filters combine with type and with each other (all must match); executions whose field is null never match a filter on it, so origin lists only task flows. The repository filter is compared case-insensitively, as on GitHub; the branch filter must match exactly. A malformed filter value (a repository that is not owner/name, an empty branch, or an origin other than requirements or onboarding) answers 422 with a detail, like an invalid type or page_token. Pass the same filters with page_token when continuing. top_level=true lists only executions without a parent: task flows, chats, and the requirements and onboarding flows started before onboardings ran under task flows; no stage of a task (requirements or onboarding interview, requirements review, architecture, API design or delivery, including a delivery started again on its own) is ever top-level. parent=<workflow_id> lists only the direct children of that execution: for a task flow, its requirements (or, for an onboarding's task flow, its onboarding interview), requirements review, architecture, API design and delivery children (including a delivery started again on its own) and, for a forked or fix-round task flow, the original task's earlier stages it links to, with linked true; a requirements task flow (new or forked from a requirements session) lists only its requirements child until the session is finalized, when its other children are created for the kind recorded then, and none after a session whose document was written because it was idle for a day. parent=<a stage's workflow_id> never lists another stage of the task (a requirements, onboarding interview, review or API design session lists none, a delivery its code generation and stage workflows). For a requirements or onboarding flow started before this change, parent lists its children as before. parent and top_level cannot be combined; an empty or malformed parent, or parent with top_level, answers 422.",
@@ -3395,7 +3509,7 @@
         },
         {
           "array": false,
-          "description": "Progress of the delivery of a bugfix or documentation task, which runs as the delivery child of the task flow, started for a bugfix once its requirements review passed or the user continued despite it. A bugfix's progress also holds reviews (ReviewRound list), review_error, the open_findings flag, findings_acceptance (FindingsAcceptance), the reviewing and findings_open verification_status values and the publication (RepositoryPublication) with its verified flag, the first 20 open findings its commit message lists and findings_count, as in ApiDesignSession. Every delivery's progress also holds pull_request_status and, once a pushed delivery's pull request is open, pull_request (PullRequest), pull_request_error, pull_request_text_error, mentions (PullRequestMention list) of the app on that pull request, fix_flow_ids (the new task flows started by fix rounds after the flow closed) and ci (CiChecks: the CI of the pull request's current head commit, with pushed_outside), as in ApiDesignSession.",
+          "description": "Progress of the delivery child of the task flow when no API design session holds it: the delivery of a bugfix or documentation task (started for a bugfix once its requirements review passed or the user continued despite it), and the delivery of a new service or API change of a project without an http surface, started when its architecture was finalized or skipped (the architecture session's api_design_session_id is then null). Such a delivery's progress holds the same fields as ApiDesignSession's delivery progress, including verification_status (waiting also while it waits for the administrator's approval of changed runner code, error also after a rejection), verification by routed surface, runner_approvals (SurfaceApproval list), reviews (ReviewRound list), review_error, the open_findings flag, findings_acceptance (FindingsAcceptance), the reviewing and findings_open verification_status values and the publication (RepositoryPublication) with its verified flag, the first 20 open findings its commit message lists and findings_count. Every delivery's progress also holds pull_request_status and, once a pushed delivery's pull request is open, pull_request (PullRequest), pull_request_error, pull_request_text_error, mentions (PullRequestMention list) of the app on that pull request, fix_flow_ids (the new task flows started by fix rounds after the flow closed) and ci (CiChecks: the CI of the pull request's current head commit, with pushed_outside), as in ApiDesignSession. Its agent questions, findings decisions and stage retries go through this session's /delivery and /generation endpoints.",
           "name": "delivery",
           "required": false,
           "type": "object"
@@ -3554,7 +3668,7 @@
         },
         {
           "array": false,
-          "description": "reviewing while the code review runs; findings_open when the tests pass but review findings remained after the last review round; error also when verification fails for good in a round started by the user's instructions, or when the code review failed (see review_error).",
+          "description": "waiting also while the delivery changed a surface's runner code and waits for the administrator's decision on its branch digests (runner_approvals then holds a pending entry); error also once one of them was rejected, which cancels the delivery and its task flow (runner_approvals then holds the rejected entry). reviewing while the code review runs; findings_open when the tests pass but review findings remained after the last review round; error also when verification fails for good in a round started by the user's instructions, or when the code review failed (see review_error).",
           "enum": [
             "not_applicable",
             "waiting",
@@ -3579,6 +3693,7 @@
         },
         {
           "array": false,
+          "description": "Verification results. Each routed surface is run through its runner and reported by its kind as the surface registry names it (http, command, browser, component and so on), with its test results parsed from the JUnit reports its runner wrote; the HTTP service/runner pair is started only when an http surface is routed. Routes are reported by the kinds the API names, not a fixed browser/contract/component set.",
           "name": "verification",
           "required": false,
           "type": "object"
@@ -3596,6 +3711,13 @@
           "name": "agent_questions",
           "required": false,
           "type": "object"
+        },
+        {
+          "array": true,
+          "description": "The branch digests of the surfaces whose runner code this delivery changed, each with its status and the diff of its runner files: pending while the delivery waits for the administrator's decision (verification_status waiting), approved once verification may run them, rejected when a rejection ended the delivery (verification_status error). Approved or rejected through PUT /surfaces/{owner}/{repo}/{surface}/digests/{digest}/decision; the flow panel offers Approve and Reject only to the administrator. Empty or absent when the delivery changed no runner code.",
+          "name": "runner_approvals",
+          "required": false,
+          "type": "SurfaceApproval"
         },
         {
           "array": true,
@@ -3846,7 +3968,7 @@
         },
         {
           "array": false,
-          "description": "The Temporal status in lower case (running, completed, cancelled, ...), except that a stage child of a task flow that was created but still waits for the stages it depends on is listed as pending, and one that will never run (such as a confirmed architecture skip, the review of an architecture-only onboarding, or the review and delivery of an onboarding interview idle for a day) as skipped. An open task flow is running; it closes with its delivery child's status once every child, linked earlier stages included, has closed, and as cancelled when the delivery was skipped or no delivery child was ever created because the requirements document was written after the session was idle for a day.",
+          "description": "The Temporal status in lower case (running, completed, cancelled, ...), except that a stage child of a task flow that was created but still waits for the stages it depends on is listed as pending, and one that will never run (such as a confirmed architecture skip, the API design of a project without an http surface, the review of an architecture-only onboarding, or the review and delivery of an onboarding interview idle for a day) as skipped. An open task flow is running; it closes with its delivery child's status once every child, linked earlier stages included, has closed, and as cancelled when the delivery was skipped or cancelled (including a delivery cancelled because the administrator rejected its changed runner code) or no delivery child was ever created because the requirements document was written after the session was idle for a day.",
           "name": "status",
           "required": true,
           "type": "string"
@@ -3919,7 +4041,7 @@
         },
         {
           "array": false,
-          "description": "Always present. Whether the flow waits for the user (unanswered interviewer or contradiction questions, a failed requirements review round, a coding agent's questions, open review findings, a skip proposal or a contract decision); for a task flow, whether any of its children does. Always false for a closed flow. Null for executions started before this change and for executions that cannot wait for the user.",
+          "description": "Always present. Whether the flow waits for the user (unanswered interviewer or contradiction questions, a failed requirements review round, a coding agent's questions, open review findings, a skip proposal, a contract decision or the administrator's approval of a delivery's changed runner code); for a task flow, whether any of its children does. Always false for a closed flow. Null for executions started before this change and for executions that cannot wait for the user.",
           "name": "waiting_for_user",
           "required": false,
           "type": "boolean"
@@ -4333,7 +4455,7 @@
       ]
     },
     {
-      "description": "An onboarding of an existing repository: the drafted contract, the review interview and the delivery of the contract, contract tests and Dockerfile, or of contracts/architecture.md alone. Every signed-in user can reopen any onboarding.",
+      "description": "An onboarding of an existing repository: the drafted contract, surface files, the review interview and the delivery of the contract, its tests and, for a project with an http surface, the Dockerfile, or of contracts/architecture.md alone. Every signed-in user can reopen any onboarding.",
       "name": "OnboardingSession",
       "properties": [
         {
@@ -4344,7 +4466,7 @@
         },
         {
           "array": false,
-          "description": "awaiting_confirmation while the branch has a contract in contracts/, contract tests or a root Dockerfile and the user has not yet decided, at the start or again after a checkout update found ones not there before; declined once the user chose decline, which ends the onboarding without changing anything; drafting while the LLM drafts the requirements, the architecture, the API and the language from the existing code (only the architecture for an architecture-only onboarding); preparing also while the checkout is updated; finalizing also while the requirements review runs, interviewing again while the user answers its contradiction questions or after a failed review round; superseded once the onboarding was forked, which ends it so that only the fork stays unfinished.",
+          "description": "awaiting_confirmation while the branch has a contract in contracts/, contract tests or a root Dockerfile and the user has not yet decided, at the start or again after a checkout update found ones not there before; declined once the user chose decline, which ends the onboarding without changing anything; drafting while the LLM detects the surfaces and drafts the requirements, the architecture, the surface files and, for a project with an http surface, the API and the language from the existing code (only the architecture for an architecture-only onboarding); preparing also while the checkout is updated; finalizing also while the requirements review runs, interviewing again while the user answers its contradiction questions or after a failed review round; superseded once the onboarding was forked, which ends it so that only the fork stays unfinished.",
           "enum": [
             "preparing",
             "awaiting_confirmation",
@@ -4429,6 +4551,27 @@
           "type": "boolean"
         },
         {
+          "array": false,
+          "description": "Whether the onboarding detected that the project serves HTTP and recorded an http surface. With one, the onboarding produces the full contract (including api.json, openapi.yaml and language.json), HTTP contract tests and a root Dockerfile; without one it produces no api.json, openapi.yaml, HTTP contract tests or root Dockerfile, and verification runs through the drafted surfaces. Null until detected and for an architecture-only onboarding.",
+          "name": "http_surface",
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "array": true,
+          "description": "The surfaces detected and drafted into .sdlc/surfaces.yaml (with each runner build script and AUTHORING.md), with their smoke test results; a surface that failed its smoke test is listed with excluded true and its error, and is left out of the descriptor. Empty until drafted and for an architecture-only onboarding.",
+          "name": "surfaces",
+          "required": true,
+          "type": "OnboardingSurface"
+        },
+        {
+          "array": false,
+          "description": "The drafted surface files by repository path (.sdlc/surfaces.yaml, the runner build scripts, run scripts and AUTHORING.md) with their contents, as corrected in the interview and reviewed by the code review; null until drafted.",
+          "name": "surface_files",
+          "required": false,
+          "type": "object"
+        },
+        {
           "array": true,
           "name": "messages",
           "required": true,
@@ -4471,7 +4614,7 @@
         },
         {
           "array": false,
-          "description": "The drafted endpoints and schemas, as corrected in the interview; empty for an architecture-only onboarding.",
+          "description": "The drafted endpoints and schemas, as corrected in the interview; empty for an architecture-only onboarding and for a project without an http surface.",
           "name": "api",
           "required": true,
           "type": "object"
@@ -4498,7 +4641,7 @@
         },
         {
           "array": false,
-          "description": "Progress of the delivery child of the onboarding's task flow, which verifies and publishes the contract, contract tests and Dockerfile, with the same fields as an ApiDesignSession's delivery progress: verification_status, publication_status, verification, publication (its branch named onboarding/<source branch>-<short id>), agent_questions (including a coding agent's question whether a failing test reveals a bug in the existing code, which waits for an answer without a timeout), reviews, review_error, open_findings, findings_acceptance, pull_request_status, pull_request, pull_request_error, pull_request_text_error, mentions, fix_flow_ids (the new onboarding task flows started by fix rounds after the onboarding closed) and ci (CiChecks: the CI of the pull request's current head commit, with pushed_outside). When the existing code was changed after the user confirmed a bug, the result is still verified as usual once the tests pass, and the pushed commit's message and the pull request's description say that the existing code was changed. For an architecture-only onboarding, verification_status is not_applicable, reviews stay empty and open_findings is never raised; only the publication of contracts/architecture.md and contracts/architecture.json and its pull request are reported.",
+          "description": "Progress of the delivery child of the onboarding's task flow, which verifies and publishes the contract, its tests, the surface files and, for a project with an http surface, the Dockerfile, with the same fields as an ApiDesignSession's delivery progress: verification_status, publication_status, verification (by surface; the onboarding's smoke test and verification run the not-yet-approved runner code in the sandbox without waiting for approval, so runner_approvals stays empty), publication (its branch named onboarding/<source branch>-<short id>), agent_questions (including a coding agent's question whether a failing test reveals a bug in the existing code, which waits for an answer without a timeout), reviews, review_error, open_findings, findings_acceptance, pull_request_status, pull_request, pull_request_error, pull_request_text_error, mentions, fix_flow_ids (the new onboarding task flows started by fix rounds after the onboarding closed) and ci (CiChecks: the CI of the pull request's current head commit, with pushed_outside). When the existing code was changed after the user confirmed a bug, the result is still verified as usual once the tests pass, and the pushed commit's message and the pull request's description say that the existing code was changed. For an architecture-only onboarding, verification_status is not_applicable, reviews stay empty and open_findings is never raised; only the publication of contracts/architecture.md and contracts/architecture.json and its pull request are reported.",
           "name": "delivery",
           "required": false,
           "type": "object"
@@ -4682,10 +4825,17 @@
         },
         {
           "array": false,
-          "description": "The API design the task flow started from its pending API design child when this session was finalized or its skip confirmed, a child of the task flow (task_flow_id); null until then.",
+          "description": "The API design the task flow started from its pending API design child when this session was finalized or its skip confirmed, a child of the task flow (task_flow_id); null until then, and stays null for a project without an http surface, whose API design child closes as skipped and whose delivery starts instead (shown in the requirements session's delivery).",
           "name": "api_design_session_id",
           "required": false,
           "type": "string"
+        },
+        {
+          "array": false,
+          "description": "Whether the project declares an http surface in .sdlc/surfaces.yaml of the base branch (for a new service, whether the task's requirements call for one), which decides whether an API design follows. Null until known.",
+          "name": "http_surface",
+          "required": false,
+          "type": "boolean"
         }
       ]
     },
@@ -4846,7 +4996,7 @@
       ]
     },
     {
-      "description": "A contradiction the requirements review found between requirements.",
+      "description": "A finding of the requirements review: a contradiction between requirements, or, for a change to an existing service (api_change or bugfix), a requirement no test of its delivery can decide.",
       "name": "Contradiction",
       "properties": [
         {
@@ -4876,6 +5026,17 @@
           "name": "question",
           "required": true,
           "type": "Question"
+        },
+        {
+          "array": false,
+          "description": "What the finding is: 'contradiction', requirements that cannot all hold at once; 'unobservable', a requirement (its only entry of requirement_ids) that states behaviour only a file no test runs would show, such as a script, a Dockerfile or CI configuration, or says where or how to change the code instead of what must hold, which the delivery's routing could route to no suite. Absent on findings of rounds before it was reported, which are contradictions.",
+          "enum": [
+            "contradiction",
+            "unobservable"
+          ],
+          "name": "kind",
+          "required": false,
+          "type": "string"
         }
       ]
     },
@@ -5718,6 +5879,209 @@
           "name": "via_fork",
           "required": true,
           "type": "boolean"
+        }
+      ]
+    },
+    {
+      "description": "One runner digest of a repository's surface and the administrator's latest decision on it. Each surface's digest is approved on its own; any change of its runner files gives a new digest, so an earlier approval no longer applies to it.",
+      "name": "SurfaceApproval",
+      "properties": [
+        {
+          "array": false,
+          "description": "owner/name of the repository.",
+          "name": "repository",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The surface's name in .sdlc/surfaces.yaml.",
+          "name": "surface",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The surface kind from the surface registry, such as http, command, browser or component.",
+          "name": "kind",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The surface's description from the descriptor.",
+          "name": "description",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "SHA-256 hex digest over the surface's descriptor entry, runner Dockerfile or build script, run script and every file they reference.",
+          "name": "digest",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The latest decision; it can be changed while current is true.",
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ],
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "Whether this is still the surface's current digest on its branch, so the decision can still be changed; false once the runner files changed.",
+          "name": "current",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "array": false,
+          "description": "base_branch for a digest seen on the repository's base branch; delivery_branch for a digest of a delivery that changes runner code.",
+          "enum": [
+            "base_branch",
+            "delivery_branch"
+          ],
+          "name": "source",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The branch the digest was computed from.",
+          "name": "branch",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "For a delivery_branch digest, the delivery that changed the runner code; null otherwise.",
+          "name": "delivery_workflow_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "Unified diff of the runner files against the surface's last approved version (all files added when none was approved); present while pending, kept after a decision.",
+          "name": "diff",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "Login of the administrator who made the latest decision; null while pending.",
+          "name": "decided_by",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "When the latest decision was made.",
+          "format": "date-time",
+          "name": "decided_at",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "For the latest rejection, made from the Settings page or a delivery's flow panel: whether the repository was notified by a comment on the app's pull request that introduced the runner files, by a new issue, or could not be notified because the GitHub App lacks the permission; the rejection stands either way. Null while not rejected.",
+          "enum": [
+            "pull_request_comment",
+            "issue",
+            "permission_missing"
+          ],
+          "name": "rejection_notice",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "Link to the comment or issue, when posted.",
+          "format": "uri",
+          "name": "rejection_notice_url",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "When the digest was first recorded.",
+          "format": "date-time",
+          "name": "seen_at",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "description": "The administrator's decision on a runner digest; replaces an earlier decision while the digest is still current.",
+      "name": "SurfaceDecisionInput",
+      "properties": [
+        {
+          "array": false,
+          "enum": [
+            "approve",
+            "reject"
+          ],
+          "name": "decision",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "description": "A surface the onboarding detected and drafted, with its smoke test.",
+      "name": "OnboardingSurface",
+      "properties": [
+        {
+          "array": false,
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "http, command, browser or component.",
+          "name": "kind",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "name": "description",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "The smoke test run before publishing: the runner image is built and run through the trusted runner path in the sandbox, without waiting for approval; it must produce JUnit output.",
+          "enum": [
+            "not_started",
+            "running",
+            "passed",
+            "failed"
+          ],
+          "name": "smoke_test",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "array": false,
+          "description": "True when the surface failed its smoke test or produced no JUnit output and was left out of .sdlc/surfaces.yaml.",
+          "name": "excluded",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "array": false,
+          "description": "Why the smoke test failed, reported to the user; null otherwise.",
+          "name": "error",
+          "required": false,
+          "type": "string"
         }
       ]
     }

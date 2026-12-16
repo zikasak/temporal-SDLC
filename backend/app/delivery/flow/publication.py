@@ -13,7 +13,7 @@ from app.delivery.flow.merge_conflicts import push_conflict
 
 with workflow.unsafe.imports_passed_through():
     from app.delivery.contract import RepositoryContract, with_requirements
-    from app.delivery.models import MAX_AGENT_ANSWERS, open_review_findings
+    from app.delivery.models import MAX_AGENT_ANSWERS, open_review_findings, surface_change
     from app.github.models import REQUIREMENT_QUESTIONS
     from app.llm.questions import MAX_QUESTIONS, Question
     from app.requirements.models import CHANGE_KINDS
@@ -107,7 +107,22 @@ class Publication(FlowBase):
                 'architecture': self.spec.architecture,
                 'architecture_structure': self.spec.architecture_structure,
             })
-            if self.spec.brief and self.spec.kind in CHANGE_KINDS:
+            if self.spec.onboarding and (
+                    self.spec.surface_files or self.spec.http_surface is False):
+                # The surfaces the onboarding drafted and smoke-tested are published with
+                # it; without an http surface so is no API, whether or not any surface
+                # is left.
+                contract = cast(RepositoryContract, {
+                    **contract,
+                    **({'surface_files': self.spec.surface_files}
+                       if self.spec.surface_files else {}),
+                    **({'http_surface': False} if self.spec.http_surface is False else {})})
+            if self.spec.http_surface is False and not self.spec.onboarding:
+                # A project without an http surface: no api.json or openapi.yaml is
+                # written again for a later delivery (FR-345).
+                contract = cast(RepositoryContract, {**contract, 'http_surface': False})
+            if self.spec.brief and (self.spec.kind in CHANGE_KINDS
+                                    or surface_change(self.spec)):
                 # The repository's contract grows by what the change required of the service;
                 # a maintenance task requires nothing new of it.
                 contract = with_requirements(contract, self.spec.brief['requirements'],

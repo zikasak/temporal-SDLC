@@ -11,8 +11,10 @@ with workflow.unsafe.imports_passed_through():
     from app.api_design.models import empty_api
     from app.architecture.models import normalize_structure, render_architecture_markdown
     from app.delivery.models import DeliveryState, TaskSpec
+    from app.config import VERIFICATION_TASK_QUEUE
     from app.onboarding.activities import (
-        find_onboarding_artifacts, inspect_onboarding_contract, onboarding_turn,
+        draft_onboarding_surfaces, find_onboarding_artifacts, inspect_onboarding_contract,
+        onboarding_turn,
     )
     from app.onboarding.models import (
         ARCHITECTURE_PRESENT, DECISIONS, FINISHED_STATUSES, Artifact, OnboardingState,
@@ -33,6 +35,8 @@ with workflow.unsafe.imports_passed_through():
         expiry_ends_with_status,
     )
 
+# Marks the workflow code that drafts and smoke-tests the project's surfaces.
+SURFACES_PATCH = "onboarding-surfaces"
 REVIEW_TOO_LONG = "This review is too long to continue. Finalize the onboarding."
 CHECKOUT_FAILED = ("The repository could not be checked out. Check the GitHub connection "
                    "and start a new onboarding.")
@@ -187,6 +191,8 @@ class OnboardingWorkflow(Interview[OnboardingState], ReviewedInterview, _Deliver
         if self.state.task_flow_id:
             # A stage of a task flow hands its delivery to the task flow, which starts it.
             finalized = self.state.status == "completed"
+            if finalized:
+                await self._smoke_surfaces()
             if not finalized:
                 self._review_skipped()
             result = OnboardingResult(
@@ -196,6 +202,7 @@ class OnboardingWorkflow(Interview[OnboardingState], ReviewedInterview, _Deliver
             # The onboarding stays open as long as its task flow does.
             return await self._stay_open(result)
         if self.state.status == "completed":
+            await self._smoke_surfaces()
             await self._deliver()
             await self._close_flags()
             if self._delivery_cancelled:
@@ -321,11 +328,75 @@ class OnboardingWorkflow(Interview[OnboardingState], ReviewedInterview, _Deliver
         self._apply(result)
         self.state.drafted = True
         self.state.drafted_architecture_only = self.state.architecture_only
+        if not self.state.architecture_only and workflow.patched(SURFACES_PATCH):
+            await self._draft_surfaces()
         self.state.status = "interviewing"
         workflow.logger.info("Contract drafted: %d requirements, %d endpoints, architecture %s",
                              len(self.state.requirements), len(self.state.api["endpoints"]),
                              "drafted" if self.state.architecture_structure else "missing")
         return True
+
+    async def _draft_surfaces(self) -> None:
+        """Detect the project's surfaces and draft their files (FR-333). A drafting that
+        fails leaves the onboarding as it was without surfaces: the contract is still
+        drafted and the user can go on."""
+        try:
+            drafted = await workflow.execute_activity(
+                draft_onboarding_surfaces, self.state,
+                start_to_close_timeout=timedelta(minutes=12),
+                schedule_to_close_timeout=timedelta(minutes=13),
+                retry_policy=RetryPolicy(maximum_attempts=1))
+        except ActivityError as exc:
+            workflow.logger.warning("Surface drafting failed: %s", exc.cause or exc)
+            return
+        self.state.surfaces = list(drafted.get("surfaces") or [])
+        self.state.http_surface = drafted.get("http_surface")
+        self.state.surface_files = drafted.get("surface_files")
+        if self.state.http_surface is False:
+            # A project without an http surface has no API to design (FR-344).
+            self.state.api = empty_api()
+        workflow.logger.info("Surfaces drafted: %s", [item["name"] for item in self.state.surfaces])
+
+    async def _smoke_surfaces(self) -> None:
+        """Before publishing, build each drafted surface's runner and run its smoke test
+        through the trusted runner path in the sandbox, without waiting for approval: a
+        surface that fails, or writes no JUnit XML, is excluded from the files and
+        reported in the session's surfaces (FR-334, FR-335). Done once."""
+        pending = [item for item in self.state.surfaces
+                   if item.get("smoke_test") == "not_started" and item.get("kind") != "http"]
+        if (self.state.architecture_only or not self.state.surface_files or not pending
+                or not workflow.patched(SURFACES_PATCH)):
+            return
+        for item in pending:
+            item["smoke_test"] = "running"
+        try:
+            result = await workflow.execute_activity(
+                "smoke_test_surfaces",
+                args=[workflow.info().workflow_id, self.state.surface_files,
+                      self.state.surfaces],
+                task_queue=VERIFICATION_TASK_QUEUE, result_type=dict,
+                start_to_close_timeout=timedelta(minutes=45),
+                heartbeat_timeout=timedelta(minutes=2),
+                retry_policy=RetryPolicy(maximum_attempts=1))
+        except ActivityError as exc:
+            workflow.logger.warning("Surface smoke tests failed: %s", exc.cause or exc)
+            # Nothing is known to work: none of the surfaces that were to run is published.
+            for item in pending:
+                item.update(smoke_test="failed", excluded=True,
+                            error="The smoke test could not be run.")
+            self.state.surface_files = self._without_excluded()
+            return
+        self.state.surfaces = list(result["surfaces"])
+        self.state.surface_files = result["surface_files"]
+
+    def _without_excluded(self) -> dict[str, str] | None:
+        """The drafted files without the surfaces that were excluded; none when no surface
+        is left."""
+        from app.surfaces.drafting import without
+
+        excluded = {item["name"] for item in self.state.surfaces if item.get("excluded")}
+        files = without(self.state.surface_files or {}, excluded)
+        return files or None
 
     async def _turn(self) -> bool:
         self.state.status = "turn_running"
@@ -362,7 +433,8 @@ class OnboardingWorkflow(Interview[OnboardingState], ReviewedInterview, _Deliver
     def _apply(self, result: dict[str, Any]) -> None:
         self.state.messages.append(assistant_message(result))
         self.state.requirements = result["requirements"]
-        self.state.api = result["api"]
+        # A project without an http surface keeps no API in later interview turns.
+        self.state.api = empty_api() if self.state.http_surface is False else result["api"]
         self.state.language = result["language"]
         self.state.architecture_structure = result.get("architecture_structure")
         self.state.conflicts = list(result.get("conflicts") or [])
@@ -428,6 +500,9 @@ class OnboardingWorkflow(Interview[OnboardingState], ReviewedInterview, _Deliver
         self.state.language = None
         self.state.architecture_structure = None
         self.state.conflicts = []
+        self.state.surfaces = []
+        self.state.http_surface = None
+        self.state.surface_files = None
 
     @workflow.update
     async def contract_decision(self, decision: Any) -> None:
@@ -637,11 +712,14 @@ class OnboardingWorkflow(Interview[OnboardingState], ReviewedInterview, _Deliver
                 self.state.requirements,
                 # Those the user continued despite are listed in the document.
                 contradictions=contradictions or None),
-            api=self.state.api,
+            # A project without an http surface has no API to design or publish.
+            api=empty_api() if self.state.http_surface is False else self.state.api,
             language=self.state.language,
             repository=self.state.repository,
             checkout=self.state.checkout,
             onboarding=True,
             architecture=architecture,
             architecture_structure=structure,
+            http_surface=self.state.http_surface,
+            surface_files=self.state.surface_files,
         ))

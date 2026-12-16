@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { errorMessage, failure, readBody } from "./api";
 import GlobalSkills from "./GlobalSkills";
+import SurfaceSettings from "./Surfaces";
 
 type Adapter = "pi" | "openai" | "claude";
 // compaction_tokens: tokens in use at which Pi compacts a conversation with the openai
@@ -513,6 +514,7 @@ export default function Settings() {
         <GlobalSkills workflowLabels={data.workflow_labels}
           admin={typeof data.openai_endpoint.api_key_set === "boolean"} />
       )}
+      {data && <SurfaceSettings />}
     </main>
   );
 }

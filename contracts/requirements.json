@@ -59,14 +59,6 @@
   {
     "category": "functional",
     "component": "Orchestration worker",
-    "description": "A finalized task is delivered: code is generated or changed, the service and its contract tests are written by separate coding agents, and verification runs the tests against the built service, repairing the failing side a bounded number of times. A bugfix's new tests must first fail against the service as the repository holds it. The session shows the delivery's progress, its agents' questions can be answered, and a failed stage can be retried.",
-    "id": "FR-14",
-    "priority": "must",
-    "title": "Deliver the task"
-  },
-  {
-    "category": "functional",
-    "component": "Orchestration worker",
     "description": "Only a delivery that passed verification is pushed, with the repository's updated contract and contract tests, to a new branch of the session's repository. A documentation change, which has no check yet, is pushed and marked as unverified.",
     "id": "FR-15",
     "priority": "must",
@@ -568,15 +560,6 @@
   {
     "category": "functional",
     "component": "Orchestration worker",
-    "description": "A new service or an API change continues in an API design session started by its architecture session; the design's conversation records the endpoints, schemas and implementation language, uses the finalized architecture when there is one, and finalizing it renders the OpenAPI document.",
-    "id": "FR-83",
-    "priority": "must",
-    "rationale": "Replaces FR-13: the API design now follows the architecture stage and uses its result.",
-    "title": "Design the API"
-  },
-  {
-    "category": "functional",
-    "component": "Orchestration worker",
     "description": "The finalized architecture document describes the task's components or modules, their responsibilities, the data flow between them and the key technology choices.",
     "id": "FR-84",
     "priority": "must",
@@ -906,15 +889,6 @@
     "priority": "must",
     "rationale": "Replaces FR-87 and FR-91: stages are children of the task flow, not of the requirements session.",
     "title": "Architecture and API design on the Flows page"
-  },
-  {
-    "category": "functional",
-    "component": "Orchestration worker",
-    "description": "When the architecture session is finalized, or its skip is confirmed, the task flow starts its pending API design child, which drafts the API at once; the architecture session returns its ID as api_design_session_id together with the task flow's ID. An API design is never started by hand: there is no POST /api-design/sessions, and the only other design of the same task is a fork of one.",
-    "id": "FR-134",
-    "priority": "must",
-    "rationale": "Replaces FR-82: user chose that the task flow starts each pending child, with the next session's ID still returned.",
-    "title": "Task flow starts the API design stage"
   },
   {
     "category": "functional",
@@ -2094,15 +2068,6 @@
   {
     "category": "functional",
     "component": "Orchestration worker",
-    "description": "Onboarding produces for the repository the full contract in contracts/ (requirements.json, requirements.md, api.json, openapi.yaml, language.json, architecture.md and architecture.json, the architecture drafted by an LLM from the existing code), contract tests and a root Dockerfile, and the contract tests are verified to pass against the existing code built with that Dockerfile.",
-    "id": "FR-263",
-    "priority": "must",
-    "rationale": "Replaces FR-93: user chose that onboarding also writes contracts/architecture.json.",
-    "title": "Onboarding produces the full contract including architecture.json"
-  },
-  {
-    "category": "functional",
-    "component": "Orchestration worker",
     "description": "For an API change, the finalized architecture replaces both contracts/architecture.md and contracts/architecture.json when the delivery is pushed.",
     "id": "FR-264",
     "priority": "must",
@@ -2721,5 +2686,471 @@
     "id": "TR-25",
     "priority": "must",
     "title": "Preparation uses the requirements interview model"
+  },
+  {
+    "category": "functional",
+    "component": "Language registry",
+    "description": "A Rust language package is registered in the language registry (backend/app/languages) and is retrievable via get_language.",
+    "id": "FR-321",
+    "priority": "must",
+    "title": "Register Rust language"
+  },
+  {
+    "category": "functional",
+    "component": "Language registry",
+    "description": "Rust provides a Cargo-based TestSuite (a separate Cargo project with tests/*.rs) that tests the service over HTTP and emits JUnit reports, e.g. via cargo nextest or cargo2junit.",
+    "id": "FR-322",
+    "priority": "must",
+    "title": "Cargo-based HTTP test suite"
+  },
+  {
+    "category": "functional",
+    "component": "Language registry",
+    "description": "Rust Implementation uses test_dirs=(\"tests\",), and unit-test file detection recognises tests.rs and *_tests.rs files.",
+    "id": "FR-323",
+    "priority": "must",
+    "title": "Rust test directories and patterns"
+  },
+  {
+    "category": "functional",
+    "component": "Language registry",
+    "description": "Rust implementation instructions require a lib.rs crate plus a thin main.rs, so external test crates can import public items.",
+    "id": "FR-324",
+    "priority": "should",
+    "title": "Lib/bin split rule"
+  },
+  {
+    "category": "functional",
+    "component": "Language registry",
+    "description": "Rust registers with component_contract=None at first; the rest of the flow works without component stubs.",
+    "id": "FR-325",
+    "priority": "must",
+    "title": "Component contract optional for Rust initially"
+  },
+  {
+    "category": "functional",
+    "component": "Language registry",
+    "description": "Optionally, implement a Rust ComponentContract/ComponentSuite with stub parsing (e.g. a trusted syn-based helper), with erased_types left as None.",
+    "id": "FR-326",
+    "priority": "could",
+    "title": "Rust component contract"
+  },
+  {
+    "category": "functional",
+    "component": "Codegen worker",
+    "description": "Optionally, a repository's descriptor (.sdlc/surfaces.yaml) names the openapi-generator server generator and its arguments for its Rust HTTP service, and the platform generates the server with them. The platform's language registry names no generator and no web framework. When the descriptor names no generator, the implementation author writes the service from the OpenAPI document.",
+    "id": "FR-327",
+    "priority": "could",
+    "rationale": "Resolving C-3: the user chose to let the repository's descriptor supply the generator and its arguments.",
+    "title": "Repository-supplied server generator for Rust HTTP services"
+  },
+  {
+    "category": "functional",
+    "component": "Surface registry",
+    "description": "The routing agent's prompt lists routes assembled from the registered surfaces, including their descriptions.",
+    "id": "FR-328",
+    "priority": "must",
+    "title": "Routing prompt built from registry"
+  },
+  {
+    "category": "functional",
+    "component": "Surface registry",
+    "description": "A generic 'command' surface kind exists, defined entirely by a repository descriptor, with no knowledge of the app's framework or language.",
+    "id": "FR-329",
+    "priority": "must",
+    "title": "Generic command surface"
+  },
+  {
+    "category": "functional",
+    "component": "Surface registry",
+    "description": ".sdlc/surfaces.yaml declares surfaces with description, runner image/build script, run script, tests_dir, test_glob, authoring instructions and an optional contract directory.",
+    "id": "FR-330",
+    "priority": "must",
+    "title": "Surface descriptor format"
+  },
+  {
+    "category": "functional",
+    "component": "Surface registry",
+    "description": "A surface run script writes JUnit XML to $REPORT_DIR, and the platform parses it for test tracking, diagnosis and repair.",
+    "id": "FR-331",
+    "priority": "must",
+    "title": "JUnit report contract"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "Onboarding detects whether a project uses HTTP and records an 'http' surface; the contract route is offered only for projects with that surface.",
+    "id": "FR-332",
+    "priority": "must",
+    "title": "HTTP as a project surface"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "The onboarding stage writes .sdlc/surfaces.yaml, the runner build script and AUTHORING.md for the repository.",
+    "id": "FR-333",
+    "priority": "must",
+    "title": "Onboarding generates surface files"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "Before publishing, onboarding builds each surface's runner image and runs a smoke test through the trusted runner path, in the sandbox, without waiting for administrator approval. The test must produce JUnit output. Onboarding's verification may also run this not-yet-approved runner code in the sandbox.",
+    "id": "FR-334",
+    "priority": "must",
+    "rationale": "Resolving C-2: the user chose that onboarding may run unapproved runner code in the sandbox; approval only gates later deliveries.",
+    "title": "Onboarding smoke test"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "A surface that fails the onboarding smoke test is left out of the descriptor and reported to the user.",
+    "id": "FR-335",
+    "priority": "must",
+    "title": "Failing surfaces excluded"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "The review stage reviews the surface files written by onboarding.",
+    "id": "FR-336",
+    "priority": "should",
+    "title": "Review of onboarding output"
+  },
+  {
+    "category": "functional",
+    "component": "Surface registry",
+    "description": "The component and unobservable routes remain available when a project has no working surface.",
+    "id": "FR-337",
+    "priority": "must",
+    "title": "Fallback routes always available"
+  },
+  {
+    "category": "functional",
+    "component": "Surface approvals",
+    "description": "An administrator approves, per repository, a digest of the descriptor, the runner Dockerfile/build script, the run script and every file they reference. Normally the digest is taken from the base branch. For a delivery that changes runner code, it is taken from the delivery's branch.",
+    "id": "FR-338",
+    "priority": "must",
+    "rationale": "Resolving C-1: the user chose to let the administrator approve the delivery branch's runner files during the delivery.",
+    "title": "Administrator approval of runner code"
+  },
+  {
+    "category": "functional",
+    "component": "Surface approvals",
+    "description": "Any change to approved runner files changes the digest and revokes the approval.",
+    "id": "FR-339",
+    "priority": "must",
+    "title": "Approval revoked on change"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "A delivery that changes runner code does not run the changed code until the administrator has approved the digest of its branch's runner files. Until then it waits for the administrator's decision, shows the diff, and reuses delivery/flow/waiting.py. Once the digest is approved, verification runs the changed runner files.",
+    "id": "FR-340",
+    "priority": "must",
+    "rationale": "Resolving C-1: approve the delivery branch's runner files mid-delivery, then run them.",
+    "title": "Delivery waits for approval of its changed runner code"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "A delivery's routing is not offered any surface until an administrator has approved that surface's runner code. Onboarding's own smoke test and verification are not subject to this approval.",
+    "id": "FR-341",
+    "priority": "must",
+    "rationale": "Resolving C-2: approval only gates later deliveries.",
+    "title": "Unapproved surfaces hidden from routing in deliveries"
+  },
+  {
+    "category": "functional",
+    "component": "Surface registry",
+    "description": "Pixel-level or layout-only criteria that no surface can verify are routed to the existing unobservable route.",
+    "id": "FR-342",
+    "priority": "should",
+    "title": "Visual-only criteria to unobservable"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "The mechanism is adopted in the user's GPUI repository, with all app-specific parts living in that repository rather than the platform.",
+    "id": "FR-343",
+    "priority": "should",
+    "title": "Adopt in GPUI repository"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "For a project with an http surface, onboarding produces the full contract in contracts/ (requirements.json, requirements.md, api.json, openapi.yaml, language.json, architecture.md and architecture.json), HTTP contract tests and a root Dockerfile, and the contract tests are verified to pass against the existing code built with that Dockerfile. For a project without an http surface, onboarding produces no api.json, openapi.yaml, HTTP contract tests or root Dockerfile. It produces the rest of the contract and the surface files (.sdlc/surfaces.yaml, runner build script, AUTHORING.md), and verification runs through those surfaces.",
+    "id": "FR-344",
+    "priority": "must",
+    "rationale": "Replaces FR-263: the user chose to keep it for http projects only.",
+    "title": "Onboarding output depends on the http surface"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "For a project with an http surface, a new service or an API change continues in an API design session started by its architecture session. The design's conversation records the endpoints, schemas and implementation language, uses the finalized architecture when there is one, and finalizing it renders the OpenAPI document. For a project without an http surface, the API design child flow closes automatically with the \"skipped\" status and no OpenAPI document is rendered.",
+    "id": "FR-345",
+    "priority": "must",
+    "rationale": "Replaces FR-83: the user chose to skip API design automatically when the project has no http surface.",
+    "title": "Design the API only for http projects"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "The Settings page has a Surfaces section that lists each repository's surfaces, both pending and approved. For a pending surface it shows the digest and the diff of the runner files, and the administrator can approve or reject it there.",
+    "id": "FR-346",
+    "priority": "must",
+    "rationale": "User chose both the Settings page and the delivery's flow panel.",
+    "title": "Surfaces section on the Settings page"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "While a delivery waits for approval of changed runner code, its flow panel on the Flows page shows the delivery as waiting, together with the diff of the runner files, and offers the administrator Approve and Reject buttons.",
+    "id": "FR-347",
+    "priority": "must",
+    "rationale": "User chose both the Settings page and the delivery's flow panel.",
+    "title": "Approve runner code in the delivery's flow panel"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "When the architecture session is finalized, or its skip is confirmed, the next stage starts. For a project with an http surface, the task flow starts its pending API design child, which drafts the API at once, and the architecture session returns its ID as api_design_session_id together with the task flow's ID. For a project without an http surface, the API design child closes as skipped, api_design_session_id is null and the task flow starts its delivery child. An API design is never started by hand: there is no POST /api-design/sessions, and the only other design of the same task is a fork of one.",
+    "id": "FR-348",
+    "priority": "must",
+    "rationale": "Replaces FR-134: the user chose that projects without an http surface go from the architecture stage straight to delivery.",
+    "title": "Task flow starts the stage after the architecture"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "A finalized task is delivered: code is generated or changed, and for each surface criteria are routed to, the implementation and that surface's tests are written by separate coding agents. Verification runs each routed surface's runner, starting the HTTP service/runner pair only when an http surface is declared, and repairs the failing side a bounded number of times. A bugfix's new tests must first fail against the code as the repository holds it. The session shows the delivery's progress, its agents' questions can be answered, and a failed stage can be retried.",
+    "id": "FR-349",
+    "priority": "must",
+    "rationale": "Replaces FR-14: the user chose to generalize delivery to the routed surfaces.",
+    "title": "Deliver the task through its surfaces"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "A signed-in user who is not the administrator sees each repository's surfaces and their approval status, read-only, in the Settings page's Surfaces section and in the delivery's flow panel, with no Approve or Reject controls. An approve or reject request from such a user is answered with 403.",
+    "id": "FR-350",
+    "priority": "must",
+    "rationale": "User chose a read-only view with 403 for their approve/reject requests.",
+    "title": "Surface approvals read-only for non-administrators"
+  },
+  {
+    "category": "functional",
+    "component": "Sandbox worker",
+    "description": "A verification run that completed is judged by the exit status its language's test tool gives for failed tests: 1 for Python, TypeScript and Java, and cargo-nextest's 100 for Rust, which the Rust runner passes through. A run that exits with that status and whose reports hold failures or errors is 'failed', which lets diagnosis and repair start; one that exits with 0 and whose reports hold none is 'passed'; 124, 125, 137 and 143 remain timeouts or terminations; any other combination is the error 'Runner exit status does not match the test reports'.",
+    "id": "FR-358",
+    "priority": "must",
+    "rationale": "Code review of the surface delivery: every Rust run with a failing contract test ended as an error, so a Rust project never got repair rounds.",
+    "title": "Failed tests judged by the language's exit status"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "For a change to an existing service (api_change or bugfix), the requirements review also reports each requirement no test of the delivery can decide: one that states behaviour only a file no test runs would show, such as a script, a Dockerfile, CI configuration or the inside of a container, or that says where or how to change the code instead of what must hold. Each is a finding of kind 'unobservable' naming that requirement alone, asked as a question with options that restate it as behaviour a test can see; like a contradiction, it keeps the document from being written until it is resolved or the user continues anyway. Every other finding has kind 'contradiction'. An onboarding and the other kinds of task are not reviewed for it.",
+    "id": "FR-359",
+    "priority": "must",
+    "rationale": "A delivery's routing stops at a criterion no suite can observe; the review finds it while the interview can still restate it.",
+    "title": "Review reports requirements no test can decide"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "The requirements review panel and the dialog for continuing despite the review show each finding with its requirements, summary and question; an 'unobservable' finding is marked \"No test can decide it\". The requirements document lists the findings the user continued despite under \"Unresolved review findings\", an unobservable one prefixed \"No test can decide it:\".",
+    "id": "FR-360",
+    "priority": "must",
+    "title": "Unobservable findings shown as such"
+  },
+  {
+    "category": "functional",
+    "component": "LLM adapters",
+    "description": "The interviewer of a new service, an API change or a bugfix, and the requirements drafted from a chat branch, state each requirement about behaviour as something a test sees from outside (the HTTP API, a page, a function or class of the code, or a surface the repository declares), and a proposed fix, such as a code review finding's correction, as the behaviour it must achieve rather than where it goes. A delivery's code review states each finding's required behaviour as something a test could observe first, and where the correction could be made only as a suggestion.",
+    "id": "FR-361",
+    "priority": "should",
+    "rationale": "Requirements copied from a review finding's suggested fix in a runner script could not be routed to any suite.",
+    "title": "Requirements and findings stated as observable behaviour"
+  },
+  {
+    "category": "non_functional",
+    "component": "Surface registry",
+    "description": "The browser route is moved onto the surface registry first, and its behaviour stays unchanged (regression check).",
+    "id": "NFR-20",
+    "priority": "must",
+    "title": "Browser route migrated without behaviour change"
+  },
+  {
+    "category": "non_functional",
+    "component": "Orchestration worker",
+    "description": "Every behaviour change in delivery workflows is gated by its own workflow.patched marker, so existing workflow histories replay deterministically.",
+    "id": "NFR-21",
+    "priority": "must",
+    "title": "Temporal replay determinism"
+  },
+  {
+    "category": "non_functional",
+    "component": "Surface registry",
+    "description": "The platform code contains no references to specific app frameworks or toolkits (e.g. GPUI); framework knowledge lives only in the repo's descriptor, scripts and AUTHORING.md.",
+    "id": "NFR-22",
+    "priority": "must",
+    "title": "Framework-agnostic platform"
+  },
+  {
+    "category": "non_functional",
+    "component": "Surface registry",
+    "description": "The same mechanism supports GUI, CLI, TUI, daemon and HTTP apps across languages, without per-app adaptation of the platform.",
+    "id": "NFR-23",
+    "priority": "must",
+    "title": "General solution for any app type"
+  },
+  {
+    "category": "non_functional",
+    "component": "Sandbox worker",
+    "description": "Test authors may write only inside the surface's tests_dir and can never edit runner files, reusing the TestSuite.runner guard.",
+    "id": "NFR-24",
+    "priority": "must",
+    "title": "Test author limited to tests_dir"
+  },
+  {
+    "category": "non_functional",
+    "component": "Sandbox worker",
+    "description": "Surface runners execute through the trusted runner path as non-root, with resource limits and no network by default.",
+    "id": "NFR-25",
+    "priority": "must",
+    "title": "Sandboxed runner execution"
+  },
+  {
+    "category": "non_functional",
+    "component": "Orchestration worker",
+    "description": "A delivery uses the surface descriptor and runner files published on the base branch. The one exception is a delivery that changes runner code: it uses its own branch's runner files, but only after the administrator has approved their digest.",
+    "id": "NFR-26",
+    "priority": "must",
+    "rationale": "Resolving C-1: the base-branch-only rule is relaxed for approved digests.",
+    "title": "Base-branch descriptor unless a branch digest is approved"
+  },
+  {
+    "category": "technical",
+    "component": "Language registry",
+    "description": "generator_args on Language is optional, so a language (e.g. Rust) can be registered without a generated server.",
+    "id": "TR-26",
+    "priority": "must",
+    "title": "Optional code generator per language"
+  },
+  {
+    "category": "technical",
+    "component": "Language registry",
+    "description": "The Rust Language supplies an agent_dockerfile containing the Rust toolchain.",
+    "id": "TR-27",
+    "priority": "must",
+    "title": "Rust agent toolchain image"
+  },
+  {
+    "category": "technical",
+    "component": "Language registry",
+    "description": "Optionally, allow the HTTP contract suite's language to differ from the service's language.",
+    "id": "TR-28",
+    "priority": "could",
+    "title": "Decouple suite language from service language"
+  },
+  {
+    "category": "technical",
+    "component": "Surface registry",
+    "description": "ComponentPart's browser: bool is replaced by kind: str backed by a registry of surfaces; component and browser are built-in kinds.",
+    "id": "TR-29",
+    "priority": "must",
+    "title": "Surface registry replaces browser flag"
+  },
+  {
+    "category": "technical",
+    "component": "Surface registry",
+    "description": "ROUTES, judge_routes, stage code and routing checks look up registered surfaces instead of comparing hard-coded route string literals.",
+    "id": "TR-30",
+    "priority": "must",
+    "title": "Data-driven routes"
+  },
+  {
+    "category": "technical",
+    "component": "Sandbox worker",
+    "description": "Verification's launch step is parameterized instead of hard-coded to the HTTP service alias, port 8080 and SERVICE_BASE_URL, so projects without HTTP skip the service/runner pair.",
+    "id": "TR-31",
+    "priority": "must",
+    "title": "Parameterized launch in verification"
+  },
+  {
+    "category": "technical",
+    "component": "Surface approvals",
+    "description": "Surface approval records are stored in PostgreSQL.",
+    "id": "TR-32",
+    "priority": "must",
+    "title": "Approval persisted"
+  },
+  {
+    "category": "technical",
+    "component": "Surface registry",
+    "description": "Test identity comes from the JUnit report plus a content hash of the test file, or from an optional list command in the descriptor, instead of parsing test sources.",
+    "id": "TR-33",
+    "priority": "must",
+    "title": "Report-based test identity"
+  },
+  {
+    "category": "technical",
+    "component": "Language registry",
+    "description": "Optionally, discover language packages automatically instead of a hard-coded import list in the registry.",
+    "id": "TR-34",
+    "priority": "could",
+    "title": "Auto-discover language packages"
+  },
+  {
+    "category": "technical",
+    "component": "Language registry",
+    "description": "Optionally, share a parameterized runner Dockerfile and run-tests.sh base across test_suite, component_suite and component_contract.",
+    "id": "TR-35",
+    "priority": "could",
+    "title": "Shared runner templates"
+  },
+  {
+    "category": "technical",
+    "component": "Orchestration worker",
+    "description": "Before the relevant phase, verify how baseline and repair rounds, diagnosis/activities.py, test_generation/components.py, the frontend route handling and the contract route's applicability check treat new surface kinds.",
+    "id": "TR-36",
+    "priority": "should",
+    "title": "Verify unchecked integration points"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "The architecture session panel (frontend Architecture.tsx) parses the http_surface field of GET /architecture/sessions/{id} into its session record.",
+    "id": "FR-354",
+    "priority": "must",
+    "title": "Architecture panel reads http_surface"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "When a completed or skipped architecture session has http_surface false, the panel does not show \"Starting the API design…\" and does not keep polling for an API design session.",
+    "id": "FR-355",
+    "priority": "must",
+    "rationale": "FR-345/FR-348: without an http surface the API design is skipped automatically and api_design_session_id stays null.",
+    "title": "No API design wait without an HTTP surface"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "When a completed or skipped architecture session has http_surface false, the panel states that the project has no HTTP surface, so the API design was skipped and the task goes straight to its delivery, and shows a link to the task flow's steps view (using the session's task_flow_id), where the delivery progress is shown.",
+    "id": "FR-356",
+    "priority": "must",
+    "title": "Panel explains skipped API design and links to the task flow"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "Today, in a project without an http surface, once an architecture session is completed or its skip is confirmed, the architecture session panel (frontend Architecture.tsx) ignores http_surface and treats the null api_design_session_id as a design that is still starting: it keeps polling and shows \"Starting the API design…\" instead of a link onward, even though no API design will ever exist and the delivery is already running.",
+    "id": "FR-362",
+    "priority": "must",
+    "rationale": "User report; FR-345 and FR-348 skip the API design when there is no http surface.",
+    "title": "Problem: architecture panel waits forever for an API design that never comes"
   }
 ]

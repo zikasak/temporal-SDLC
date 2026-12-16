@@ -108,6 +108,22 @@ LAYOUT_CRITERIA = (
     "by tap), by which input, and what must hold (inside the window, on top and not cut "
     "off, before or after another element). \"Looks right\" is not a criterion."
 )
+# The tests of a delivery see the project only from outside, and a criterion none of them
+# can decide stops the delivery at its routing (app.routing). The criteria are behaviour,
+# so that a suggested fix (such as a review finding's) does not fix where the change goes.
+OBSERVABLE_CRITERIA = (
+    " Every requirement that says what the system does must be decidable by a test that "
+    "sees it from outside: through its HTTP API, a page of its user interface, a function "
+    "or class of its code that a test calls in-process, or a surface the repository "
+    "declares for tests (such as a command-line tool). State it as behaviour seen there, "
+    "never as what a script, Dockerfile, CI configuration or container must contain or do "
+    "inside: when the problem lies in such a file, state the requirement as the behaviour of "
+    "the code or the API that uses its result. Say what must be true, not where or how to "
+    "change it: when the user or a document they refer to proposes a fix, such as a code "
+    "review finding's correction, record the behaviour the fix has to achieve and leave "
+    "where it goes to the implementation, and ask the user with ask_user when it is unclear "
+    "where that behaviour can be seen."
+)
 PARTS_INTERVIEW = (
     " The task covers the whole project, not only its API: when the project has a user "
     "interface or other parts that use the service, such as a web frontend, also gather "
@@ -126,7 +142,7 @@ KIND_INTERVIEWS: dict[str, str] = {
         "and migration, deployment and hosting, and other constraints.\n"
         "Each turn, ask one to three focused questions about the least covered topics. "
         "Once all three categories are reasonably covered, tell the user they can press "
-        "\"Generate document\"." + PARTS_INTERVIEW
+        "\"Generate document\"." + PARTS_INTERVIEW + OBSERVABLE_CRITERIA
     ),
     "api_change": (
         " Keep the interview short and gather only what changes: which endpoints or "
@@ -134,6 +150,7 @@ KIND_INTERVIEWS: dict[str, str] = {
         "what must stay as it is. Do not re-gather requirements the existing service "
         "already meets. Each turn, ask one to three focused questions. Once the change "
         "is clear, tell the user they can press \"Generate document\"." + PARTS_INTERVIEW
+        + OBSERVABLE_CRITERIA
     ),
     "bugfix": (
         " Keep the interview to a short brief with three parts: the problem (what "
@@ -142,6 +159,7 @@ KIND_INTERVIEWS: dict[str, str] = {
         "and do not gather anything about the rest of the system. Each turn, ask one "
         "to three focused questions about the missing parts. Once all three are "
         "recorded, tell the user they can press \"Generate document\"." + LAYOUT_CRITERIA
+        + OBSERVABLE_CRITERIA
     ),
     "maintenance": (
         " Keep the interview to a short brief: what in the repository should change (such "

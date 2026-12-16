@@ -40,6 +40,7 @@ EXCLUDED = {'.git', '.openapi-generator', '__pycache__', '.agent-output'}
 # end-to-end and integration tests and of test fixtures.
 TEST_FILE_PATTERNS = ('*.test.*', '*.spec.*', '*.cy.*', '*_spec.js', '*_spec.ts',
                       '*_spec.rb', 'test_*.py', '*_test.py', 'conftest.py', '*_test.go',
+                      'tests.rs', '*_tests.rs',
                       'setuptests.*', 'vitest.setup.*', 'jest.setup.*')
 TEST_SUPPORT_DIRS = {'__tests__', '__mocks__', '__snapshots__', '__fixtures__', 'e2e',
                      'cypress', 'integration_tests', 'integration-tests'}

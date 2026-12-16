@@ -31,7 +31,7 @@ from app.github.checkout import (
 from app.implementation.activities import (
     SEAM_DIR, checkout_parts, copy_service, is_service_file, is_unit_test_file,
 )
-from app.languages import RUNTIME_FILE, Language, StaticCheck, part_languages
+from app.languages import RUNTIME_FILE, Language, StaticCheck, neutral_language, part_languages
 from app.requirements.document import without_repeated_tables
 from app.routing.parts import component_suite, read_routed_parts
 from app.test_generation.activities import copy_test_suite
@@ -51,6 +51,8 @@ logger = logging.getLogger(__name__)
 BASELINE_DIR = 'review-baseline'
 # Where the review finds the repository's own unit tests their author changed.
 UNIT_TESTS_DIR = 'unit-tests'
+# The surface files an onboarding drafted, as they would be written into the repository.
+SURFACES_DIR = 'surfaces'
 MAX_FINDINGS_BYTES = 256 * 1024
 # The diff the reviewer reads; larger changes are cut and the reviewer reads the files.
 MAX_DIFF_CHARS = 2 * 1024 * 1024
@@ -233,10 +235,24 @@ def _delivery_changes(language: Language, session_dir: Path, context: dict[str, 
     contract = bool(context.get('contract_tests', not component))
     workspace = SessionWorkspace(session_dir)
     service, unit_tests = workspace.service, workspace.unit_tests
-    if not service.is_dir() and not unit_tests.is_dir():
+    drafted = workspace.drafted_surfaces
+    if not service.is_dir() and not unit_tests.is_dir() and not drafted.is_dir():
         raise _unavailable()
     diffs: dict[str, str] = {}
     sides = []
+    if drafted.is_dir():
+        # An onboarding's drafted surface files, which publication writes into the repository.
+        copy_regular_files(drafted, review / SURFACES_DIR, include=lambda relative: True)
+        with tempfile.TemporaryDirectory() as temporary:
+            # The repository's own version of each file the onboarding drafted.
+            before = Path(temporary)
+            for name in _files(review / SURFACES_DIR):
+                source = workspace.checkout / name
+                if source.is_file() and not source.is_symlink():
+                    (before / name).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source, before / name)
+            diffs.update(changed_files(before, review / SURFACES_DIR, SURFACES_DIR))
+        sides.append(SURFACES_DIR)
     if service.is_dir():
         service_before = record_baseline(language, session_dir)
         copy_service(language, service, review / 'service')
@@ -248,6 +264,9 @@ def _delivery_changes(language: Language, session_dir: Path, context: dict[str, 
                            include=partial(is_unit_test_file, language))
         diffs.update(changed_files(tests_before, review / UNIT_TESTS_DIR, UNIT_TESTS_DIR))
         sides.append(UNIT_TESTS_DIR)
+    surface_diffs, surface_sides = _surface_changes(session_dir, review)
+    diffs.update(surface_diffs)
+    sides.extend(surface_sides)
     if contract:
         diffs.update(_contract_changes(language, session_dir, review))
         sides.append('tests')
@@ -261,6 +280,26 @@ def _delivery_changes(language: Language, session_dir: Path, context: dict[str, 
                                        review / published, published.as_posix()))
             sides.append(published.as_posix())
     return diffs, sides, ({'contract_tests': contract} if component or not contract else {})
+
+
+def _surface_changes(session_dir: Path, review: Path) -> tuple[dict[str, str], list[str]]:
+    """The tests the authors of the declared surfaces wrote, against the repository's as
+    recorded, each surface's as `surface-tests/<name>/`."""
+    from app.surfaces import authored
+    from app.surfaces.activities import read_descriptor
+
+    workspace = SessionWorkspace(session_dir)
+    diffs: dict[str, str] = {}
+    sides: list[str] = []
+    for surface, files in authored.surface_trees(workspace, read_descriptor(workspace.checkout)):
+        side = f'surface-tests/{surface.name}'
+        with tempfile.TemporaryDirectory() as temporary:
+            before = Path(temporary) / 'before'
+            authored.copy_owned(workspace.checkout, before, surface)
+            authored.copy_owned(files, review / side, surface)
+            diffs.update(changed_files(before, review / side, side))
+        sides.append(side)
+    return diffs, sides
 
 
 def _seam_changes(language: Language, session_dir: Path,
@@ -287,9 +326,8 @@ def _regression_changes(language: Language, session_dir: Path, context: dict[str
         raise _unavailable()
     copy_service(language, service, review / 'service')
     component = bool(context.get('component_routes'))
-    contract = not component or bool(context.get('contract_tests'))
-    diffs: dict[str, str] = {}
-    sides = []
+    contract = bool(context.get('contract_tests', not component))
+    diffs, sides = _surface_changes(session_dir, review)
     if contract:
         diffs.update(_contract_changes(language, session_dir, review))
         sides.append('tests')
@@ -308,8 +346,11 @@ def _criteria_coverage(context: dict[str, Any], diffs: dict[str, str], sides: li
            if isinstance(item, dict) and item.get('id')]
     if not ids:
         return None
+    # The criteria routed to a declared surface have their tests in surface-tests/<name>/,
+    # which neither suite checked here owns.
     return checks.requirement_coverage(
         diffs, ids, list(context.get('component_routes') or {}),
+        surface_ids=[str(item) for item in context.get('surface_criteria') or []],
         contract='tests' in sides, component=COMPONENT_TESTS_DIR in sides)
 
 
@@ -360,7 +401,7 @@ def plan_review(language: Language, session_dir: Path, context: dict[str, Any],
     contracts = without_repeated_tables(
         {key: value for key, value in context.items()
          if key not in ('instructions', 'repository', 'language', 'contract_tests',
-                        PREVIOUS_KEY, SCOPE_KEY, BASELINE_KEY)})
+                        'surface_criteria', PREVIOUS_KEY, SCOPE_KEY, BASELINE_KEY)})
     instructions = str(context.get('instructions') or '')[:REVIEW_INSTRUCTIONS_CHARS]
     key = settled.judgement_key(scope, instructions, contracts)
 
@@ -531,6 +572,17 @@ def _paused_dir(artifact_dir: Path, part: int, continuing: bool) -> Path:
     return shared if kept == part + 1 else own
 
 
+def review_language(context: dict[str, Any]) -> Language:
+    """The language the review runs in. The review of an onboarding of a project without an
+    http surface reviews the drafted surface files and the contract only, with no
+    contract suite, so a project whose language is not registered is reviewed in a
+    language-neutral setup without language-specific static checks (NFR-23)."""
+    if (not context.get('language') and context.get('onboarding')
+            and context.get('contract_tests') is False):
+        return neutral_language()
+    return session_language(context.get('language'))
+
+
 def count_review_parts(language: Language, session_dir: Path, context: dict[str, Any],
                        record: list[dict[str, Any]], round_id: str) -> int:
     """The number of parts the round's changes are reviewed in, as the run of each part
@@ -551,7 +603,7 @@ async def plan_review_parts(session_id: str, context: dict[str, Any]) -> dict[st
         raise ApplicationError('Invalid session ID', non_retryable=True)
     context = {key: value for key, value in context.items()
                if key not in (ANSWERS_KEY, RESUME_KEY, PART_KEY)}
-    language = session_language(context.get('language'))
+    language = review_language(context)
     session_dir = GENERATED_CODE_DIR / session_id
     scope = context.get(SCOPE_KEY)
     if scope is not None and scope not in SCOPE_TARGETS:
@@ -612,7 +664,7 @@ async def run_review(session_id: str, context: dict[str, Any]) -> dict[str, Any]
     part = int(context.get(PART_KEY) or 0)
     context = {key: value for key, value in context.items()
                if key not in (ANSWERS_KEY, RESUME_KEY, PART_KEY)}
-    language = session_language(context.get('language'))
+    language = review_language(context)
     session_dir = GENERATED_CODE_DIR / session_id
     # A stage review keeps its findings and paused agent apart from the delivery's review;
     # a resumed review is given the same context, its scope included.

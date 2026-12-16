@@ -1,18 +1,25 @@
 FROM maven:3.9.16-eclipse-temurin-25 AS java
 FROM node:24-slim AS node
+# The Rust toolchain of the agents that write Cargo projects (languages/rust).
+FROM rust:1-slim AS rust
 # The Docker CLI and its buildx plugin, the version of app.images.DOCKER_DAEMON_IMAGE, for
 # an agent given a Docker daemon of its own (docker_agents.DockerDaemon) by DOCKER_HOST.
 FROM docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS docker
 FROM python:3.12-slim
 # Git: repositories' own tests and checks scripts may call it, and so may the agents.
-RUN apt-get update && apt-get install -y --no-install-recommends git \
+RUN apt-get update && apt-get install -y --no-install-recommends git gcc libc6-dev pkg-config libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=java /opt/java/openjdk /opt/java/openjdk
 COPY --from=java /usr/share/maven /usr/share/maven
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
+COPY --from=rust /usr/local/cargo /usr/local/cargo
+COPY --from=rust /usr/local/rustup /usr/local/rustup
 ENV JAVA_HOME=/opt/java/openjdk
-ENV PATH="/opt/java/openjdk/bin:/usr/share/maven/bin:${PATH}"
+# The toolchain is shared and read-only; cargo's registry and build cache live in the agent's
+# own home, which is writable.
+ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/home/agent/.cargo
+ENV PATH="/opt/java/openjdk/bin:/usr/share/maven/bin:/usr/local/cargo/bin:${PATH}"
 # Node and the Pi CLI serve the pi and openai adapters; Pi's credentials are mounted at
 # run time. The Langfuse plugin traces its sessions (app/llm/pi.py).
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
@@ -53,6 +60,8 @@ COPY app/llm/__init__.py app/llm/factory.py app/llm/native.py app/llm/native_ses
 COPY app/llm/plugins/ /opt/app/llm/plugins/
 COPY app/settings/__init__.py app/settings/models.py /opt/app/settings/
 COPY app/skills/__init__.py app/skills/files.py /opt/app/skills/
+# The routing agent builds its prompt from the surface registry (a standalone module).
+COPY app/surfaces/__init__.py app/surfaces/registry.py /opt/app/surfaces/
 COPY app/${AGENT_ROLE}/agent.py /opt/agent.py
 # The read-only proxy to a build cache, run from this image beside an agent with a Docker
 # daemon of its own (docker_agents.DockerDaemon).

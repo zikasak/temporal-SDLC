@@ -88,6 +88,37 @@ async def test_stubs_conform_to_the_code_they_describe_and_nothing_else(tmp_path
 
 
 
+async def test_a_package_and_its_submodule_stubbed_together_conform(tmp_path):
+    """A contract stubs a package and a submodule beside it — a collaborator's stub beside
+    a seam's. stubtest compiles a package's submodules itself, so the runner leaves the
+    submodule out of its arguments: naming both would have mypy refuse the build as a
+    duplicate module, which failed a conformance check that way once (the routing of the
+    change then could not be decided)."""
+    repository = tmp_path / 'repository'
+    (repository / 'src/service').mkdir(parents=True)
+    (repository / 'src/service/__init__.py').write_text('')
+    (repository / 'src/service/flows.py').write_text(SERVICE)
+    (repository / 'requirements.txt').write_text('pyyaml\n')
+    components = tmp_path / 'components'
+    (components / 'service').mkdir(parents=True)
+    (components / 'runtime.json').write_text(json.dumps(
+        {'source_root': 'src', 'requirements': ['requirements.txt']}))
+    (components / 'service/__init__.pyi').write_text('"""The service."""\n')
+    (components / 'service/flows.pyi').write_text(STUB)
+    work = tmp_path / 'work'
+    work.mkdir()
+    await check_conformance(CONTRACT, repository, components,
+                            ['service', 'service.flows'], work, tmp_path / 'logs')
+    # The submodule is still checked, through the package: a stub that no longer matches
+    # the code fails the check as any stub's does.
+    (components / 'service/flows.pyi').write_text(STUB.replace('merged: bool', 'quietly: bool'))
+    work = tmp_path / 'work-again'
+    work.mkdir()
+    with pytest.raises(RuntimeError, match='Flow.close is inconsistent'):
+        await check_conformance(CONTRACT, repository, components,
+                                ['service', 'service.flows'], work, tmp_path / 'logs')
+
+
 async def test_a_stub_generated_by_make_stub_conforms(tmp_path):
     import subprocess
     import sys

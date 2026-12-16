@@ -2,9 +2,12 @@
 the languages of the other parts of a repository that component contracts can describe.
 
 To add one, create a package here that calls `register` with its `Language` (or
-`register_part` with its `PartLanguage`) and import it at the bottom of this file.
+`register_part` with its `PartLanguage`): every package of this directory is imported when
+this module is.
 """
 
+import importlib
+import pkgutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -56,6 +59,10 @@ class TestSuite:
     # Files of the template that are the trusted runner (its Dockerfile, .dockerignore and
     # scripts): the author can never replace them.
     runner: tuple[str, ...] = ('Dockerfile', '.dockerignore', 'run-tests.sh')
+    # The exit status the runner ends with when tests failed. The trusted runner passes
+    # its test tool's status through, so it is that tool's: 1 for most, 100 for
+    # cargo-nextest. The verification judges a run by it (app.verification.activities).
+    failed_exit_code: int = 1
 
     def has_tests(self, project: Path) -> bool:
         """Whether the project holds a test file, as a complete suite does."""
@@ -224,8 +231,11 @@ class Language:
     name: str
     # What the user is shown, such as "Java (Spring Boot)".
     label: str
-    # openapi-generator arguments besides the input document and output directory.
-    generator_args: Callable[[], list[str]]
+    # openapi-generator arguments besides the input document and output directory; None
+    # for a language the registry names no server generator for (such as Rust): its
+    # service is written without generated code, or generated with the generator the
+    # repository's `.sdlc/surfaces.yaml` names for its http surface.
+    generator_args: Callable[[], list[str]] | None
     # Directory names holding build output or installed dependencies: never sources,
     # and never listed or searched by the coding agents.
     build_dirs: tuple[str, ...]
@@ -330,4 +340,26 @@ def get_language(name: str | None) -> Language:
     return language
 
 
-from app.languages import java, python, typescript  # noqa: E402,F401
+def neutral_language() -> Language:
+    """A language-neutral setup for work on a project whose language is not registered,
+    such as the review of an onboarding of a project without an http surface: no build
+    directories to skip, no static checks and no service, tests or generator of its own,
+    in the same agent image the registered languages use."""
+    return Language(
+        name='', label='language-neutral', generator_args=None, build_dirs=(),
+        implementation=Implementation(instructions='', contract_paths=(), test_dirs=()),
+        test_reports=TestReports(directory='', pattern=''),
+        test_suite=TestSuite(
+            template=Path(), instructions='', published=(), test_glob='',
+            test_cases=lambda project: {}, case_id=lambda class_name, name: f'{class_name}#{name}'),
+        agent_dockerfile=Path(__file__).resolve().parents[1] / 'agent_workflows' / 'Dockerfile')
+
+
+def _discover() -> None:
+    """Import every language package of this directory, which registers itself."""
+    for module in sorted(pkgutil.iter_modules(__path__), key=lambda item: item.name):
+        if module.ispkg and not module.name.startswith('_'):
+            importlib.import_module(f'{__name__}.{module.name}')
+
+
+_discover()

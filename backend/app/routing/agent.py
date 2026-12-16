@@ -10,6 +10,7 @@ from typing import Any
 
 from app.asyncio_utils import run_sync
 from app.agent_workflows.runtime import AgentProfile, configure_container_logging, run_agent
+from app.surfaces import registry
 
 ROOT = Path('/workspace/routing')
 # Present only when the contracts were too large to embed in input.json.
@@ -41,6 +42,7 @@ that Dockerfile itself provides it. The suite runs in its own container and reac
 service only over HTTP at SERVICE_BASE_URL. It cannot read the service's files, logs or
 database, call anything but the service's HTTP API, or wait for an outside event.
 
+{surfaces}
 A requirement is `contract` when a test of that suite can bring the service, through its
 public HTTP API alone, into the state the requirement is about and then observe the
 required behaviour in HTTP responses. It is `unobservable` when that needs anything the
@@ -244,6 +246,65 @@ reading the contract around it.
 """
 
 
+SURFACES_PROMPT = """The routes a requirement can have, each with what it observes (assembled
+from the surfaces this project has):
+{routes}
+{command}{no_http}"""
+
+COMMAND_PROMPT = """
+A `command` route names in its `surface` one of the declared surfaces above: the
+repository's own approved runner drives the application however its descriptor says (a
+command line, a terminal screen, a desktop window) and writes JUnit XML. Choose it when
+that runner can observe the requirement, and write the route's `reason` as what the runner
+does to set up and observe it. Never name a surface that is not listed.
+"""
+
+NO_HTTP_PROMPT = """
+This project declares no http surface: it has no HTTP API, so the `contract` route does
+not exist for it, and the brief is about its other surfaces.
+"""
+
+
+def _quoted(routes: tuple[str, ...]) -> str:
+    quoted = [f'"{route}"' for route in routes]
+    return ', '.join(quoted[:-1]) + ' or ' + quoted[-1]
+
+
+def _surface_field(language: dict) -> str:
+    return (',\n  "surface": "…" for `command` only, a surface named above'
+            if registry.command.name in offered_kinds(language) else '')
+
+
+def surfaces_prompt(language: dict) -> str:
+    """The routes the agent may choose, assembled from the surface registry, with the
+    project's declared surfaces under their kinds: component contracts and browser tests
+    where the languages have them, `command` for the declared surfaces the administrator
+    approved, and always the fallback routes."""
+    declared = language.get('surfaces') or []
+    offered = offered_kinds(language)
+    return SURFACES_PROMPT.format(
+        routes=registry.describe_routes(offered, declared),
+        command=COMMAND_PROMPT if registry.command.name in offered else '',
+        no_http='' if registry.http.name in offered else NO_HTTP_PROMPT)
+
+
+def offered_kinds(language: dict) -> list[str]:
+    """The names of the surface kinds the routing is offered, from what the host wrote of
+    the project: its languages' component and browser support, its declared surfaces that
+    are approved, and the HTTP API unless a descriptor declares surfaces without one."""
+    kinds = []
+    if language.get('http', True):
+        kinds.append(registry.http.name)
+    if language.get('components') or language.get('part_components') or language.get(
+            'part_browser'):
+        kinds.append(registry.component.name)
+    if language.get('part_browser'):
+        kinds.append(registry.browser.name)
+    if language.get('surfaces'):
+        kinds.append(registry.command.name)
+    return kinds
+
+
 def prompt(language: dict) -> str:
     """The prompt, with the component route where the service's language or another part's
     has component contracts, and the browser route where a part's web client has browser
@@ -254,9 +315,9 @@ def prompt(language: dict) -> str:
                                    else []), *parts.values(), *browser.values()])
     if not instructions:
         return PROMPT.format(label=language['label'], component='', component_reason='', writes='',
-                             routes='"contract", "unobservable" or "already_met"', seam='')
-    routes = ['"contract"', '"component"', *(['"browser"'] if browser else []), '"unobservable"',
-              '"already_met"']
+                             routes=_quoted(registry.route_names(offered_kinds(language))),
+                             seam=_surface_field(language), surfaces=surfaces_prompt(language))
+    routes = [f'"{route}"' for route in registry.route_names(offered_kinds(language))]
     page = (',\n  "page": {"part": "…", "entry": "/…", "viewports": ["…"], '
             '"roles": [{"role": "…", "name": "…"} or {"testid": "…"}], "added": [the same]} '
             'for `browser` only, `added` only for elements the page does not have yet'
@@ -269,12 +330,13 @@ def prompt(language: dict) -> str:
             instructions=instructions,
             parts=(PARTS_PROMPT if parts else '') + (BROWSER_PROMPT if browser else '')),
         routes=', '.join(routes[:-1]) + ' or ' + routes[-1],
+        surfaces=surfaces_prompt(language),
         seam=(',\n  "seam": {' + ('"part": "…", ' if parts else '')
               + '"module": "…", "symbols": ["…"], "added": ["…"], '
               + '"added_elsewhere": {"<module>": ["…"]}} for `component` only, '
               + ('`part` only for a seam of a part other than the service, ' if parts else '')
               + '`added` and `added_elsewhere` only for symbols the code does not have yet'
-              + page),
+              + page + _surface_field(language)),
         component_reason=(' For `component`, `reason` says how a test drives the seam to '
                           'observe the behaviour, and `seam` names the module of its stub, '
                           'as its contract\'s instructions name modules, and the symbols of '
@@ -406,7 +468,7 @@ def _check_routing(root: Path, seam_modules: bool) -> None:
     # The `browser` routes by the part whose page they name.
     browser_routes: dict[str, list[dict[str, Any]]] = {}
     for item in routes['routes']:
-        if isinstance(item, dict) and item.get('route') == 'browser':
+        if isinstance(item, dict) and registry.kind_name_of(item.get('route')) == registry.browser.name:
             page = item.get('page')
             part = page.get('part') if isinstance(page, dict) else None
             if not isinstance(part, str) or not part or '..' in part.split('/'):
@@ -419,7 +481,8 @@ def _check_routing(root: Path, seam_modules: bool) -> None:
                 _check_page(root, part, item)
                 browser_routes.setdefault(part, []).append(item)
             continue
-        if not isinstance(item, dict) or item.get('route') != 'component':
+        if (not isinstance(item, dict)
+                or registry.kind_name_of(item.get('route')) != registry.component.name):
             continue
         seam = item.get('seam')
         part = seam.get('part') if isinstance(seam, dict) else None
