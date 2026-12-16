@@ -2940,6 +2940,41 @@
     "title": "Surface approvals read-only for non-administrators"
   },
   {
+    "category": "functional",
+    "component": "Sandbox worker",
+    "description": "A verification run that completed is judged by the exit status its language's test tool gives for failed tests: 1 for Python, TypeScript and Java, and cargo-nextest's 100 for Rust, which the Rust runner passes through. A run that exits with that status and whose reports hold failures or errors is 'failed', which lets diagnosis and repair start; one that exits with 0 and whose reports hold none is 'passed'; 124, 125, 137 and 143 remain timeouts or terminations; any other combination is the error 'Runner exit status does not match the test reports'.",
+    "id": "FR-358",
+    "priority": "must",
+    "rationale": "Code review of the surface delivery: every Rust run with a failing contract test ended as an error, so a Rust project never got repair rounds.",
+    "title": "Failed tests judged by the language's exit status"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "For a change to an existing service (api_change or bugfix), the requirements review also reports each requirement no test of the delivery can decide: one that states behaviour only a file no test runs would show, such as a script, a Dockerfile, CI configuration or the inside of a container, or that says where or how to change the code instead of what must hold. Each is a finding of kind 'unobservable' naming that requirement alone, asked as a question with options that restate it as behaviour a test can see; like a contradiction, it keeps the document from being written until it is resolved or the user continues anyway. Every other finding has kind 'contradiction'. An onboarding and the other kinds of task are not reviewed for it.",
+    "id": "FR-359",
+    "priority": "must",
+    "rationale": "A delivery's routing stops at a criterion no suite can observe; the review finds it while the interview can still restate it.",
+    "title": "Review reports requirements no test can decide"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "The requirements review panel and the dialog for continuing despite the review show each finding with its requirements, summary and question; an 'unobservable' finding is marked \"No test can decide it\". The requirements document lists the findings the user continued despite under \"Unresolved review findings\", an unobservable one prefixed \"No test can decide it:\".",
+    "id": "FR-360",
+    "priority": "must",
+    "title": "Unobservable findings shown as such"
+  },
+  {
+    "category": "functional",
+    "component": "LLM adapters",
+    "description": "The interviewer of a new service, an API change or a bugfix, and the requirements drafted from a chat branch, state each requirement about behaviour as something a test sees from outside (the HTTP API, a page, a function or class of the code, or a surface the repository declares), and a proposed fix, such as a code review finding's correction, as the behaviour it must achieve rather than where it goes. A delivery's code review states each finding's required behaviour as something a test could observe first, and where the correction could be made only as a suggestion.",
+    "id": "FR-361",
+    "priority": "should",
+    "rationale": "Requirements copied from a review finding's suggested fix in a runner script could not be routed to any suite.",
+    "title": "Requirements and findings stated as observable behaviour"
+  },
+  {
     "category": "non_functional",
     "component": "Surface registry",
     "description": "The browser route is moved onto the surface registry first, and its behaviour stays unchanged (regression check).",

@@ -2588,6 +2588,12 @@ body.flow-panel-open {
   color: var(--muted);
 }
 
+.review-contradictions .review-kind {
+  color: var(--red);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
 .requirements-review .error-state {
   margin: 10px 0 0;
 }

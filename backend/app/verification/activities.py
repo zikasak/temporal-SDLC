@@ -340,13 +340,13 @@ async def run_verification(session_id: str, service_image: str, test_image: str,
             elif service_state and not service_state.get('Running'):
                 result['error'] = result['error'] or 'The service stopped during verification'
             if not result['error']:
-                has_failures = result['failures'] + result['errors'] > 0
-                if result['exit_code'] == 0 and not has_failures:
-                    result['status'] = 'passed'
-                elif result['exit_code'] == 1 and has_failures:
-                    result['status'] = 'failed'
+                status = run_status(result['exit_code'],
+                                    result['failures'] + result['errors'] > 0,
+                                    stack.test_suite.failed_exit_code)
+                if status:
+                    result['status'] = status
                 else:
-                    result['error'] = 'Runner exit status does not match the test reports'
+                    result['error'] = EXIT_MISMATCH
     finally:
         # Shield resource removal from the original cancellation, but keep every
         # Docker operation bounded. Never publish a cancelled run as completed.
@@ -526,6 +526,20 @@ async def build_baseline(session_id: str, language: str) -> dict[str, str]:
 COMPONENT_RUNNER_DIR = 'component-verification'
 # Exit statuses of a runner that was stopped, not one that reported.
 STOPPED_EXIT_CODES = {124, 125, 137, 143}
+EXIT_MISMATCH = 'Runner exit status does not match the test reports'
+
+
+def run_status(exit_code: int | None, has_failures: bool,
+               failed_exit_code: int = 1) -> str | None:
+    """The status of a test run that completed, from its runner's exit status and whether
+    its reports hold failures or errors: 'passed' for 0 and none, 'failed' for the
+    suite's `failed_exit_code` (its test tool's status for failed tests, such as
+    cargo-nextest's 100) and some; None when the two disagree, which is an error."""
+    if exit_code == 0 and not has_failures:
+        return 'passed'
+    if exit_code == failed_exit_code and has_failures:
+        return 'failed'
+    return None
 
 
 @activity.defn
@@ -790,13 +804,14 @@ async def run_component_suite(session_id: str, runner_image: str, language: str,
             f" after {result['tests']} of {len(suite_tests)} tests finished"
             if result['tests'] else '')
     if not result['error']:
-        has_failures = result['failures'] + result['errors'] > 0
-        if result['exit_code'] == 0 and not has_failures:
-            result['status'] = 'passed'
-        elif result['exit_code'] == 1 and has_failures:
-            result['status'] = 'failed'
+        # worst_exit gives a composite suite's failed tests as 1, as its runner does.
+        status = run_status(result['exit_code'],
+                            result['failures'] + result['errors'] > 0,
+                            suite.failed_exit_code)
+        if status:
+            result['status'] = status
         else:
-            result['error'] = 'Runner exit status does not match the test reports'
+            result['error'] = EXIT_MISMATCH
     result['duration_seconds'] = round(time.monotonic() - started, 3)
     await run_sync((run_dir / 'result.json').write_text,
                    json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')

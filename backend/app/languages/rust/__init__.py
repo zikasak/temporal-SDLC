@@ -156,6 +156,8 @@ RUST = register(Language(
         published=('tests', 'Cargo.toml', 'Cargo.lock', 'README.md'),
         test_glob=TEST_GLOB, test_cases=_test_cases, case_id=_case_id,
         required=('Cargo.toml',),
+        # cargo-nextest's TEST_RUN_FAILED, which run-tests.sh passes through.
+        failed_exit_code=100,
     ),
     agent_dockerfile=Path(__file__).resolve().parents[2] / 'agent_workflows' / 'Dockerfile',
     static_checks=(GITLEAKS,),

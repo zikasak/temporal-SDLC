@@ -54,6 +54,14 @@ Reply with one JSON object and nothing else, with these keys:
   "technical") and "priority" (one of "must", "should", "could": "must" for anything
   mandatory, "could" for nice-to-haves, otherwise "should"). Write at most {MAX_REQUIREMENTS}
   of them. Record only what the conversation says or clearly implies; do not invent needs.
+  State each requirement about what the system does as behaviour a test sees from outside:
+  through its HTTP API, a page of its user interface, a function or class of its code that a
+  test calls, or a surface the repository declares for tests (such as a command-line tool).
+  Never state it as what a script, Dockerfile, CI configuration or the inside of a container
+  must contain or do: when the problem lies in such a file, state the behaviour of the code
+  or the API that uses its result. When the conversation proposes a fix, such as a code
+  review finding's required correction, record the behaviour the fix has to achieve, not
+  where or how to make it.
 
 Write in the language of the conversation. Never reveal credentials or secrets."""
 

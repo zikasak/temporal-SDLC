@@ -20,11 +20,11 @@ FAIL = b'<testsuite><testcase classname="Contract" name="http"><failure message=
 ERROR = b'<testsuite><testcase classname="Contract" name="http"><error message="Connection refused"/></testcase></testsuite>'
 
 
-def report_archive(data: bytes | None, *, link=False) -> bytes:
+def report_archive(data: bytes | None, *, link=False, name='TEST-Contract.xml') -> bytes:
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode='w') as tar:
         if data is not None:
-            info = tarfile.TarInfo('./TEST-Contract.xml')
+            info = tarfile.TarInfo(f'./{name}')
             if link:
                 info.type = tarfile.SYMTYPE
                 info.linkname = '/etc/passwd'
@@ -126,6 +126,27 @@ async def test_verification_publishes_test_outcomes_and_releases_resources(
     assert creates[0][-1] == SERVICE_IMAGE and creates[1][-1] == TEST_IMAGE
     assert 'SERVICE_BASE_URL=http://service:8080' in creates[1]
     assert creates[0][creates[0].index('--network') + 1] == creates[1][creates[1].index('--network') + 1]
+
+
+@pytest.mark.parametrize('language,data,exit_code,status', [
+    # cargo-nextest exits with 100 when tests failed, and the Rust runner passes it on.
+    ('rust', FAIL, 100, 'failed'),
+    ('rust', ERROR, 100, 'failed'),
+    ('rust', PASS, 0, 'passed'),
+    ('rust', FAIL, 1, 'error'),
+    ('rust', PASS, 100, 'error'),
+    ('java', FAIL, 100, 'error'),
+])
+async def test_failed_tests_are_judged_by_the_languages_exit_status(
+    transport, language, data, exit_code, status,
+):
+    # Each language's runner writes its reports under its own name.
+    name = 'junit.xml' if language == 'rust' else 'TEST-Contract.xml'
+    transport['archive'].write_bytes(report_archive(data, name=name))
+    transport['exit_code'] = exit_code
+    result = await ActivityEnvironment().run(activities.verify_service, 'session', SERVICE_IMAGE, TEST_IMAGE, language)
+    assert result['status'] == status
+    assert bool(result['error']) == (status == 'error')
 
 
 @pytest.mark.parametrize('failure,exit_code', [

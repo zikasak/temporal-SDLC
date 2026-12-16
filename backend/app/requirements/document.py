@@ -18,7 +18,16 @@ def _cell(text: str) -> str:
 
 
 RETIRED_HEADING = "## Retired requirements"
-CONTRADICTIONS_HEADING = "## Unresolved contradictions"
+CONTRADICTIONS_HEADING = "## Unresolved review findings"
+
+
+# How a requirement no test of the delivery can decide is told from a contradiction.
+UNOBSERVABLE_LABEL = "No test can decide it: "
+
+
+def _finding(item: dict[str, Any]) -> str:
+    summary = str(item.get('summary', ''))
+    return UNOBSERVABLE_LABEL + summary if item.get('kind') == 'unobservable' else summary
 
 
 def render_requirements_markdown(
@@ -44,12 +53,12 @@ def render_requirements_markdown(
     if contradictions:
         # Also ahead of the tables.
         parts.append(CONTRADICTIONS_HEADING)
-        parts.append("The requirements review still reported these contradictions when the "
+        parts.append("The requirements review still reported these findings when the "
                      "user chose to continue despite them.")
-        parts.append("\n".join(["| ID | Requirements | Contradiction |", "| --- | --- | --- |"] + [
+        parts.append("\n".join(["| ID | Requirements | Finding |", "| --- | --- | --- |"] + [
             f"| {_cell(str(item.get('id', '')))} "
             f"| {_cell(', '.join(str(ref) for ref in item.get('requirement_ids') or []))} "
-            f"| {_cell(str(item.get('summary', '')))} |"
+            f"| {_cell(_finding(item))} |"
             for item in contradictions]))
     for category, heading in SECTIONS:
         items = [item for item in requirements if item["category"] == category]

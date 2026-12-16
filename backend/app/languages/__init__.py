@@ -59,6 +59,10 @@ class TestSuite:
     # Files of the template that are the trusted runner (its Dockerfile, .dockerignore and
     # scripts): the author can never replace them.
     runner: tuple[str, ...] = ('Dockerfile', '.dockerignore', 'run-tests.sh')
+    # The exit status the runner ends with when tests failed. The trusted runner passes
+    # its test tool's status through, so it is that tool's: 1 for most, 100 for
+    # cargo-nextest. The verification judges a run by it (app.verification.activities).
+    failed_exit_code: int = 1
 
     def has_tests(self, project: Path) -> bool:
         """Whether the project holds a test file, as a complete suite does."""
