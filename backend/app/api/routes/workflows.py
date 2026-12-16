@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.errors import http_error
 from app.api.routes.auth import require_user
@@ -14,17 +14,19 @@ router = APIRouter(prefix="/workflows")
 
 
 @router.get("")
-async def list_workflows(type: str | None = None, page_token: str | None = None,
+async def list_workflows(request: Request, type: str | None = None,
+                         page_token: str | None = None,
                          repository: str | None = None, branch: str | None = None,
                          origin: str | None = None, parent: str | None = None,
-                         top_level: bool = False, user: dict = Depends(require_user)):
+                         top_level: bool = False):
+    # Malformed filters answer 422 before the caller is authenticated or Temporal is asked.
     if type and type not in WORKFLOW_TYPES:
         raise HTTPException(status_code=422, detail=f"Unknown workflow type: {type}")
     try:
-        # Malformed filters answer 422 before Temporal is asked.
         check_filters(repository, branch, origin, parent, top_level)
     except InvalidFilter as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    user = await require_user(request)
     try:
         return await list_executions(type or None, page_token or None, repository=repository,
                                      branch=branch, origin=origin,
