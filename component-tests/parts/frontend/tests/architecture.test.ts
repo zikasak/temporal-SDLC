@@ -89,6 +89,17 @@ const SKIPPED_API_DESIGN = /api design[^.]*skipped|skipped[^.]*api design/i;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  // jsdom lacks window.matchMedia, which the panel calls while rendering.
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  }));
 });
 
 afterEach(async () => {
