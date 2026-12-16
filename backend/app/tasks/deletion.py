@@ -23,6 +23,7 @@ from app.github import service as github_service
 from app.github import storage as github_storage
 from app.onboarding import storage as onboarding_storage
 from app.requirements import store as requirements_store
+from app.requirements_review.models import review_id
 from app.tasks.models import TASK_FLOW_TYPE
 from app.tasks.service import task_flow_state
 from app.temporal import registry
@@ -110,7 +111,16 @@ async def _find_family(client: Client, task_flow_id: str, state: Any,
     deliveries started again on their own after it closed, and the stages its state
     names."""
     explicit: set[str] = set()
+    # Stages of another task flow that this one (a fork or fix round) only links to: they
+    # belong to that flow and survive this deletion.
+    linked: set[str] = set()
     if state is not None:
+        for item in state.linked:
+            if item:
+                linked.add(item)
+                linked.add(review_id(item))
+                if item.startswith("delivery-"):
+                    linked.add(item.removeprefix("delivery-"))
         for session in (state.onboarding_session_id, state.requirements_session_id,
                         state.review_session_id, state.architecture_session_id,
                         state.api_design_session_id, state.delivery_session_id):
@@ -123,6 +133,8 @@ async def _find_family(client: Client, task_flow_id: str, state: Any,
         session = await _memo(run, DELIVERY_SESSION_MEMO)
         if isinstance(session, str) and session:
             explicit.add(delivery_id(session))
+    explicit -= linked
+    own_delivery = state.delivery_session_id if state is not None else None
     found = await _list(client, f"{LINKED_ATTRIBUTE.name} = {_quote(task_flow_id)}")
     found.extend(await _by_ids(client, sorted(explicit)))
     family = Family()
@@ -134,7 +146,7 @@ async def _find_family(client: Client, task_flow_id: str, state: Any,
             found.extend(await _list(client, f"ParentWorkflowId = {_quote(parent)}"))
         pending = []
         for item in found:
-            if item.id == task_flow_id:
+            if item.id == task_flow_id or item.id in linked:
                 continue
             if (item.id, item.run_id) not in runs:
                 runs.add((item.id, item.run_id))
@@ -151,8 +163,9 @@ async def _find_family(client: Client, task_flow_id: str, state: Any,
     for workflow_id in {*family.stage_ids, *explicit}:
         if workflow_id.startswith("delivery-"):
             family.deliveries.add(workflow_id.removeprefix("delivery-"))
-    if state is not None and state.delivery_session_id:
-        family.deliveries.add(state.delivery_session_id)
+    if own_delivery:
+        family.deliveries.add(own_delivery)
+    family.deliveries -= linked
     family.stage_ids.update(explicit)
     family.sessions.update(explicit)
     family.sessions.update(family.deliveries)

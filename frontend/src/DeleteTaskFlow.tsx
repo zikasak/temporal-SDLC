@@ -170,11 +170,12 @@ function useTaskFlowEntry(taskFlowId: string): Entry | null | undefined {
  * deletion the session is gone, so the open panel closes. */
 export function SessionDeleteTaskFlow({ taskFlowId }: { taskFlowId: string }) {
   const entry = useTaskFlowEntry(taskFlowId);
-  if (entry === undefined || entry?.deletable === false) return null;
+  // Shown only when the backend said the signed-in user may delete the flow.
+  if (!entry || entry.deletable !== true) return null;
   return (
     <div className="request-id">
-      <DeleteTaskFlow taskFlowId={taskFlowId} name={entry?.name ?? null}
-        running={entry ? entry.status === "running" || entry.status === "continued_as_new" : null} />
+      <DeleteTaskFlow taskFlowId={taskFlowId} name={entry.name}
+        running={entry.status === "running" || entry.status === "continued_as_new"} />
     </div>
   );
 }
