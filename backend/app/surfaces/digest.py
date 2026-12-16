@@ -1,8 +1,9 @@
 """The digest of a surface's runner code and the diff of it against an approved version.
 
 The digest covers the surface's descriptor entry, its runner Dockerfile,
-its run script, its authoring guide and the support files of the runner they reference
-inside the runner's directory, in a fixed order, so any change of any of them gives another
+its run script, its authoring guide, every file of the runner's directory and every regular
+file they name explicitly, wherever it is in the repository (the build context is the whole
+repository), in a fixed order, so any change of any of them gives another
 digest and the administrator's approval of the earlier one no longer applies (FR-338,
 FR-339). Never the surface's tests or the application: `.` or a build context does not pull
 the repository in, so ordinary deliveries leave the digest unchanged. Each surface has its
@@ -253,7 +254,7 @@ def collect(root: Path, surface: Surface) -> dict[str, str]:
         files[relative] = text
         if depth < MAX_DEPTH:
             pending.extend((item, depth + 1)
-                           for item in _references(root, relative, text, scope))
+                           for item in _references(root, relative, text, scope, anywhere=True))
     if tail.count:
         files[f'{DESCRIPTOR_PATH}#{surface.name}/tail-files'] = tail.text()
     if overflow:
