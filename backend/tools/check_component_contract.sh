@@ -26,6 +26,14 @@ cd "$work"
 export PYTHONPATH="$root/$source_root" MYPYPATH="$components" PYTHONDONTWRITEBYTECODE=1
 status=0
 python "$runner/literals.py" "$work/allowlist" "${modules[@]}" || status=$?
+# stubtest compiles a package's submodules itself, and refuses the build when it compiles
+# one twice: it checks the modules stubtest_modules.py names, a submodule whose package
+# is stubbed beside it through the package rather than named again.
+named="$(python "$runner/stubtest_modules.py" "${modules[@]}")" || exit 1
+checked=()
+while IFS= read -r module; do
+    [ -n "$module" ] && checked+=("$module")
+done <<< "$named"
 python -m mypy.stubtest --ignore-missing-stub --concise \
-    --allowlist "$work/allowlist" --ignore-unused-allowlist "${modules[@]}" || status=$?
+    --allowlist "$work/allowlist" --ignore-unused-allowlist "${checked[@]}" || status=$?
 exit "$status"

@@ -13,7 +13,7 @@ RUN --mount=type=cache,id=sdlc-pip,target=/root/.cache/pip for file in $REQUIREM
         (cd "/repository/$(dirname "$file")" && pip install -r "$(basename "$file")") || exit 1; \
     done
 COPY components /components
-COPY check.sh literals.py /
+COPY check.sh literals.py stubtest_modules.py /
 ARG SOURCE_ROOT=.
 ENV PYTHONPATH=/repository/${SOURCE_ROOT} MYPYPATH=/components PYTHONDONTWRITEBYTECODE=1
 USER checker
