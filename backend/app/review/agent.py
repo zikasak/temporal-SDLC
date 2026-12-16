@@ -54,9 +54,20 @@ Send each finding to the worker that has to correct it: "implementation" when th
 must change, "tests" when the tests must change, "both" when both must. The implementation
 author never sees the tests and the test author never sees the implementation, so make each
 summary self-contained: name the endpoint or requirement, quote what the contract requires,
-state the wrong or missing behaviour and the required correction.
+and state {correction}
 
 {work}"""
+
+# What a delivery review's finding says should be done. Findings left open after the last
+# round go to the user, who may make them the requirements of a later task, whose criteria
+# have to be decidable by tests that see the project only from outside (app.routing): the
+# required behaviour comes first and stands without the suggested fix.
+CORRECTION = """the wrong or missing behaviour, then the behaviour required instead as something a
+test could observe (an HTTP response, a page, or what a function or class of the code
+returns or does), and only last, as a suggestion, where the correction could be made. When
+the problem is in a file no test runs, such as a script, a Dockerfile or CI configuration,
+state the required behaviour where its result is used, such as by the code that reads the
+script's exit status."""
 
 # How every review works and finishes, whatever it reviews.
 WORK_PROMPT = """Work within the tool-turn budget: prioritize significant changed behaviour, keep track of
@@ -203,8 +214,8 @@ write the findings its evidence establishes, as exactly this JSON object and not
 {FINDINGS_FORMAT}
 Leave out what is unverified or speculative, and anything about code the delivery did not
 change; an empty list is right when nothing is established. Make each summary
-self-contained: name the endpoint or requirement, quote what the contract requires, state
-the wrong or missing behaviour and the required correction. Send each finding to
+self-contained: name the endpoint or requirement, quote what the contract requires, and
+state {CORRECTION} Send each finding to
 "implementation" when the service must change, "tests" when the tests must change and
 "both" when both must.
 """
@@ -406,7 +417,7 @@ def prompt(inputs: dict, label: str) -> str:
                 + previous)
     work = WORK_PROMPT.format(readonly='service/, tests/ or unit-tests/',
                               findings_format=FINDINGS_FORMAT)
-    return (PROMPT.format(label=label, work=work)
+    return (PROMPT.format(label=label, work=work, correction=CORRECTION)
             + part + settled
             + (STATIC_PROMPT if inputs.get('static_findings') else '')
             + (CHANGE_PROMPT if inputs.get('brief') else '')
