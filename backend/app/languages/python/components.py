@@ -13,6 +13,10 @@ MAX_REQUIREMENT_FILES = 10
 RUNNER = Path(__file__).parent / "component_contract"
 # The routing agent's tool that writes stubs from the code's signatures.
 MAKE_STUB = RUNNER / "make_stub.py"
+# The routing agent's tool that names the modules for stubtest: stubtest compiles a
+# package's submodules itself, so a submodule named beside its package would be compiled
+# twice and the build refused.
+STUBTEST_MODULES = RUNNER / "stubtest_modules.py"
 # The docstring make_stub gives a named symbol, as make_stub.py has it.
 STUB_PLACEHOLDER = "TODO: state the behaviour the brief or the existing contract asks for."
 PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./-]{0,200}")
@@ -76,8 +80,12 @@ docstrings of the symbols you add).
 - Check the contract before you finish, from /workspace/routing:
   pip install --user {mypy} and the requirements files, then
   PYTHONPATH=repository/<source_root> MYPYPATH=components python -m mypy.stubtest
-  --ignore-missing-stub <every stubbed module>. It must report no error but, for each
-  symbol a seam lists in `added` or `added_elsewhere`, that it is not present at
+  --ignore-missing-stub <every stubbed module>, naming the modules
+  `MYPYPATH=components python {tools}/stubtest_modules.py <every stubbed module>`
+  lists: it leaves a module out when its package is stubbed beside it, as stubtest
+  compiles and checks a package's submodules through the package, and refuses the build
+  as a duplicate module when one is named twice. The check must report no error but, for
+  each symbol a seam lists in `added` or `added_elsewhere`, that it is not present at
   runtime. Then run python {tools}/make_stub.py --check from /workspace/routing: it must
   report that the published stubs are kept and every collaborator is declared, else
   restore the published statements it names, and stub each collaborator it names that
@@ -323,6 +331,6 @@ COMPONENT_CONTRACT = ComponentContract(
     instructions=INSTRUCTIONS.replace("{mypy}", MYPY).replace("{tools}", f"/workspace/{TOOLS_DIR}"),
     stub_suffix=".pyi", module=_module, read_stub=_read_stub, statements=_statements,
     read_runtime=_read_runtime, conformance=Path(__file__).parent / "component_contract",
-    build_args=_build_args, source_paths=_source_paths, tools=(MAKE_STUB,),
+    build_args=_build_args, source_paths=_source_paths, tools=(MAKE_STUB, STUBTEST_MODULES),
     erased_types=_erased_types, undocumented=_undocumented,
 )
