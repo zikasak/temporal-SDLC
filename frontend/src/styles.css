@@ -3365,3 +3365,48 @@ body.flow-panel-open {
     grid-column: 1 / -1;
   }
 }
+
+.delete-flow-button {
+  padding: 5px 11px;
+  border: 1px solid #b42318;
+  border-radius: 3px;
+  color: #b42318;
+  background: #fff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.delete-flow-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.delete-flow-confirm {
+  max-width: min(28rem, 100%);
+  padding: 10px 12px;
+  border: 1px solid #b42318;
+  border-radius: 4px;
+  background: #fff;
+  font-size: 0.84rem;
+  white-space: normal;
+}
+
+.delete-flow-confirm p {
+  margin: 0 0 8px;
+}
+
+.delete-flow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.flow-deleted-note {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}

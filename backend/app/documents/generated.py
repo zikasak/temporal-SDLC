@@ -7,9 +7,10 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+from app.asyncio_utils import run_sync
 from app.db import connect
 from app.documents.errors import DocumentConflict, DocumentNotFound, DocumentValidationError
-from app.documents.storage import new_expiry
+from app.documents.storage import new_expiry, storage_path
 
 logger = logging.getLogger(__name__)
 
@@ -227,3 +228,19 @@ async def delete_generated_document(
                 raise DocumentConflict(f"Revision conflict. Current revision: {row['revision']}.")
             await conn.execute("DELETE FROM app.documents WHERE id = %s", (document_id,))
     logger.info("Deleted generated document %s from session %s", document_id, session_id)
+
+
+async def delete_session_documents(session_ids: list[str]) -> int:
+    """Delete every document of these sessions, with its stored file and passages."""
+    if not session_ids:
+        return 0
+    async with await connect() as conn:
+        async with conn.transaction():
+            cursor = await conn.execute(
+                "DELETE FROM app.documents WHERE session_id = ANY(%s) RETURNING storage_name",
+                (session_ids,))
+            rows = await cursor.fetchall()
+    for row in rows:
+        await run_sync(storage_path(row["storage_name"]).unlink, missing_ok=True)
+    logger.info("Deleted %d documents of %d sessions", len(rows), len(session_ids))
+    return len(rows)

@@ -57,3 +57,12 @@ async def add(conn: psycopg.AsyncConnection[DictRow], session_id: str, full_name
 async def record(session_id: str, full_name: str, branch: str) -> None:
     async with await connect() as conn:
         await add(conn, session_id, full_name, branch)
+
+
+async def forget(session_ids: list[str]) -> None:
+    """Delete the records of these onboardings, such as those of a deleted task flow."""
+    if not session_ids:
+        return
+    async with await connect() as conn:
+        await conn.execute(
+            "DELETE FROM app.onboarding_sessions WHERE session_id = ANY(%s)", (session_ids,))

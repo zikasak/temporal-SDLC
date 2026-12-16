@@ -159,3 +159,14 @@ The first two answer 409 while the session has no checkout on this host. Without
 checkout, the third still reads the global skills. All three answer 404 for an ID of no
 such session. Server-side filtering for repositories larger than the 50000-file index is
 left for later.
+
+## Deleting a task flow
+
+`DELETE /workflows/{workflow_id}` (`app/tasks/deletion.py`) deletes a task flow for good. Only
+its starter (the user recorded in the `started_by` memo when the flow was started in a request)
+or the administrator may; `GET /workflows` reports that as `deletable`. The steps run in order
+and each can be repeated: close the delivery's open pull request (never fails the deletion),
+terminate the flow and every open stage, tell forks and fix-round flows that link to its stages
+(`unlink_stages` signal), delete the stage sessions' documents, the requirements layer and the
+flow's own records, and delete its Temporal executions last. A failed step answers
+`{detail, failed_step}` and the flow stays listed.

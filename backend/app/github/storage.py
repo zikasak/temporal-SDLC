@@ -510,3 +510,24 @@ async def mark_handed_over(comment_type: str, comment_id: int) -> None:
             UPDATE app.github_webhook_comments SET handed_over = true, mention = NULL
             WHERE comment_type = %s AND comment_id = %s
         """, (comment_type, comment_id))
+
+
+async def pull_requests_of(session_ids: list[str]) -> list[dict[str, Any]]:
+    """The pull requests the app opened for the deliveries of these sessions."""
+    if not session_ids:
+        return []
+    async with _connection() as conn:
+        cursor = await conn.execute(
+            "SELECT repository, number, session_id FROM app.github_pull_requests "
+            "WHERE session_id = ANY(%s) ORDER BY created_at", (session_ids,))
+        return list(await cursor.fetchall())
+
+
+async def forget_pull_requests(session_ids: list[str]) -> None:
+    """Forget the pull requests of these sessions' deliveries, so that later mentions on
+    them find no delivery and are ignored."""
+    if not session_ids:
+        return
+    async with _connection() as conn:
+        await conn.execute(
+            "DELETE FROM app.github_pull_requests WHERE session_id = ANY(%s)", (session_ids,))

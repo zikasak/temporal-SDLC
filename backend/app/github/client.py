@@ -354,6 +354,16 @@ async def update_pull_request(token: str, full_name: str, number: int, title: st
     return _pull_request(data, full_name)
 
 
+async def close_pull_request(token: str, full_name: str, number: int) -> None:
+    """Close the pull request without a comment; its branch stays."""
+    validate_selection(full_name, "main")
+    try:
+        await _request("PATCH", token, f"{_repo_path(full_name)}/pulls/{number}",
+                       json={"state": "closed"})
+    except GitHubError as exc:
+        raise _pull_request_denied(exc) from None
+
+
 async def set_pull_request_draft(token: str, node_id: str, draft: bool) -> bool:
     """Mark a pull request ready for review, or convert it back to a draft; the REST API
     has no call for either. Returns the pull request's draft flag afterwards."""
