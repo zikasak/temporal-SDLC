@@ -479,7 +479,7 @@ export default function Architecture() {
           {session?.task_flow_id && (
             <p className="request-id">
               Part of a task flow:{" "}
-              <a href={flowStepsLink(session.task_flow_id)}>show all its steps</a>
+              <a data-testid="task-flow-steps-link" href={flowStepsLink(session.task_flow_id)}>show all its steps</a>
             </p>
           )}
 
@@ -553,7 +553,7 @@ export default function Architecture() {
                     href={`?mode=api-design&session_id=${encodeURIComponent(session.api_design_session_id)}`}>
                     Continue with the API design →
                   </a>
-                ) : <p>Starting the API design…</p>}
+                ) : <p data-testid="no-http-surface-notice">Starting the API design…</p>}
               </section>
             )}
 
