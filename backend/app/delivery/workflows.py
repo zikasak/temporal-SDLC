@@ -561,6 +561,15 @@ class DeliveryWorkflow(Stages, PullRequestWait, CiWatch, MentionRounds, MergeCon
                 # which knows what the last completed round found and had corrected.
                 await self._review_rounds(corrected=open_review_findings(self.progress))
             return
+        if (self.spec.onboarding and self.spec.http_surface is False
+                and self.state.retry_stage in ('server', 'tests')
+                and workflow.patched('onboarding-surfaces-retry')):
+            # An onboarding without an http surface writes no service or HTTP contract
+            # tests: its verification is retried by staging the surface files and running
+            # the drafted surfaces again.
+            self.progress.verification_error = None
+            await self._onboard()
+            return
         if self.spec.kind == 'docs':
             # A failed fix requested in the pull request is retried as that fix.
             await self._document(self.state.documentation_fix)

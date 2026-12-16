@@ -215,6 +215,12 @@ def collect(root: Path, surface: Surface) -> dict[str, str]:
         else:
             # A runner file that is missing is part of what is approved too.
             files[path] = '<missing>\n'
+    if scope.runner_dir:
+        # Every file of the runner's own directory is part of the runner, whether or not a
+        # script names it by a path a word scan can read (`"$(dirname "$0")/lib.sh"`).
+        directory = _inside_directory(root, root / scope.runner_dir)
+        if directory is not None:
+            pending.append((directory, 0))
     if surface.list_command:
         # The script the list command runs, when it names one; never the tests.
         pending.extend((item, MAX_DEPTH) for item in _references(

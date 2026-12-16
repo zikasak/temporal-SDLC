@@ -692,6 +692,10 @@ async def retry(session_id: str, stage: RetryStage) -> DeliveryProgress:
               # is one that fell back to the generic title and description.
               'repository': (progress.publication_error or progress.pull_request_error
                              or progress.pull_request_text_error)}[stage]
+    if _surfaces_only(state.spec) and stage in ('server', 'tests'):
+        # The onboarding of a project without an http surface has one verification stage,
+        # through its drafted surfaces; a run that could not complete is retried whole.
+        failed = bool(unverified)
     if maintenance and stage == 'tests':
         raise SessionBusy('A maintenance task has no contract tests of its own to write; '
                           'retry its change.')
