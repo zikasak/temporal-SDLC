@@ -446,6 +446,24 @@ requirements session, a running or not-latest request, a repository or branch th
 exists), numbering of the created requirements, the links `source_chat` and
 `requirements_start`, releasing the claim of a cancelled task flow, and the web client.
 
+## Deleting a task flow (FR-363 to FR-376)
+
+`tests/test_task_flow_deletion.py` covers `DELETE /workflows/{workflow_id}` and the `deletable`
+field of `GET /workflows` as far as the self-contained service allows: 401 without sign-in, 404
+with a `detail` for IDs that no task flow has (arbitrary well-formed task, requirements session,
+onboarding, delivery and chat IDs; the contract says any other workflow type is 404 too), that
+a refused deletion changes nothing in the task flow listing, and, only when Temporal answers
+`GET /workflows`, that `deletable` is `true` for every task flow the administrator sees and
+`null` for every other execution. The 404 is required even though the service has no Temporal: the
+contract names 503 only for a failing deletion step, not for the lookup.
+
+Not tested, as they need a real task flow (GitHub, Temporal, an LLM): stopping running flows,
+closing the pull request and `pull_request_status`, linked flows surviving, removal of documents,
+requirements and Temporal executions, `TaskFlowDeletionFailure` (500/503 with `failed_step`) and
+retrying, the starter-or-administrator rule (403), the starter record, and the web client. The
+403 for a non-administrator is not tested for an unknown ID, because the contract does not say
+whether 403 or 404 applies first, and creating one more account would use up sign-in budget.
+
 Contract readings: as elsewhere in this suite, an invalid body is assumed to be rejected (422,
 or 413 for oversize text) before the request ID is looked up; the contract does not state the
 order. The provider list requirements (FR-304 to FR-310) are web client behaviour or need a

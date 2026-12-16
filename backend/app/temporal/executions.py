@@ -26,6 +26,7 @@ from app.temporal.execution_fields import (
     ONBOARDING_ATTRIBUTE,
     REPOSITORY_ATTRIBUTE,
     REPOSITORY_MEMO,
+    STARTED_BY_MEMO,
     TASK_NAME_ATTRIBUTE,
     TASK_ORIGIN_ATTRIBUTE,
     UNRESOLVED_ATTRIBUTE,
@@ -220,8 +221,19 @@ async def _findings_accepted(client: Client, item: WorkflowExecution) -> bool:
     return await acceptances.find(client, session_id, run_id) is not None
 
 
+def may_delete(user: dict[str, Any] | None, starter: Any) -> bool:
+    """Whether `user` may delete a task flow its starter (the memo's user ID, or None
+    when it has none) started: the administrator always, otherwise only the starter."""
+    if not user:
+        return False
+    if user.get("admin") is True:
+        return True
+    return isinstance(starter, int) and not isinstance(starter, bool) and starter == user.get("id")
+
+
 async def _execution(item: WorkflowExecution, client: Client | None = None,
-                     linked: frozenset[str] = frozenset()) -> dict[str, Any]:
+                     linked: frozenset[str] = frozenset(),
+                     user: dict[str, Any] | None = None) -> dict[str, Any]:
     attributes = item.typed_search_attributes
     repository = await _repository(item)
     branch = repository["branch"] if repository else None
@@ -263,6 +275,8 @@ async def _execution(item: WorkflowExecution, client: Client | None = None,
         "linked": item.id in linked,
         "waiting_for_user": waiting if item.workflow_type in WAITING_TYPES else None,
         "unresolved_findings": unresolved if item.workflow_type in FINDINGS_TYPES else None,
+        "deletable": (may_delete(user, await _memo(item, STARTED_BY_MEMO))
+                      if item.workflow_type == "TaskWorkflow" else None),
     }
 
 
@@ -270,6 +284,7 @@ async def list_executions(
     workflow_type: str | None = None, page_token: str | None = None, *,
     repository: str | None = None, branch: str | None = None,
     origin: str | None = None, parent: str | None = None, top_level: bool = False,
+    user: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     check_filters(repository, branch, origin, parent, top_level)
     try:
@@ -284,7 +299,7 @@ async def list_executions(
     next_token = executions.next_page_token
     linked_ids = frozenset(linked)
     return {
-        "workflows": [await _execution(item, client, linked_ids)
+        "workflows": [await _execution(item, client, linked_ids, user)
                       for item in executions.current_page or []],
         "next_page_token": base64.urlsafe_b64encode(next_token).decode() if next_token else None,
     }

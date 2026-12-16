@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.api.errors import http_error
 from app.auth import sessions, storage
+from app.auth.current import current_user_id
 from app.auth.limits import AttemptLimiter, SignInBusy, check_password, new_password_hash
 from app.auth.passwords import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, UNKNOWN_USER_HASH
 from app.config import (
@@ -62,6 +63,7 @@ async def require_user(request: Request) -> dict:
         user = read_token(token)
         if not await sessions.touch_session(user["session_id"], user["id"]):
             raise InvalidToken
+        current_user_id.set(user["id"])
         return user
     except AuthNotConfigured as exc:
         raise HTTPException(503, str(exc)) from None

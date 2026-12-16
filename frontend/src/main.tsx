@@ -4,6 +4,7 @@ import App from "./App";
 import Architecture from "./Architecture";
 import Onboarding from "./Onboarding";
 import Requirements from "./Requirements";
+import { TASK_FLOW_DELETED } from "./DeleteTaskFlow";
 import Flows from "./Flows";
 import GitHubSettings from "./GitHubSettings";
 import Login, { userRecord, type User } from "./Login";
@@ -208,6 +209,15 @@ function Shell() {
   }, []);
 
   const { page, panel } = locate(search);
+
+  // A task flow deleted from its session's panel: the panel's session is gone with it.
+  useEffect(() => {
+    const onDeleted = () => {
+      if (locate(window.location.search).panel) closePanel();
+    };
+    window.addEventListener(TASK_FLOW_DELETED, onDeleted);
+    return () => window.removeEventListener(TASK_FLOW_DELETED, onDeleted);
+  }, [listSearch]);
 
   useEffect(() => {
     if (!panel) return;

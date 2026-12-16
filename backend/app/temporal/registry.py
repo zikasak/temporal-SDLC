@@ -42,3 +42,12 @@ async def is_registered(workflow_id: str) -> bool:
             "SELECT 1 FROM app.workflow_registry WHERE workflow_id = %s", (workflow_id,)
         )
         return await cursor.fetchone() is not None
+
+
+async def forget(workflow_ids: list[str]) -> None:
+    """Delete the records of these workflows, such as those of a deleted task flow."""
+    if not workflow_ids:
+        return
+    async with await connect() as conn:
+        await conn.execute(
+            "DELETE FROM app.workflow_registry WHERE workflow_id = ANY(%s)", (workflow_ids,))

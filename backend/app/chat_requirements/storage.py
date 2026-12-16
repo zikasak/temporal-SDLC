@@ -155,3 +155,12 @@ async def of_session(session_id: str) -> dict[str, Any] | None:
 
 def age_seconds(moment: datetime) -> float:
     return (datetime.now(moment.tzinfo) - moment).total_seconds()
+
+
+async def delete_flow(session_ids: list[str], task_flow_id: str) -> None:
+    """Delete the claims of the requirements sessions of a deleted task flow, which frees
+    the chat branch to start another; the forks of those sessions keep theirs."""
+    async with await connect() as conn:
+        await conn.execute(
+            "DELETE FROM app.chat_requirement_sessions "
+            "WHERE session_id = ANY(%s) OR task_flow_id = %s", (session_ids, task_flow_id))

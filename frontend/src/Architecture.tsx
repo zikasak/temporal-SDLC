@@ -15,6 +15,7 @@ import {
   baseSessionRecord, forkedFrom, lookupRequirements, sessionMessages, taskFlowId,
 } from "./session-record";
 import { flowStepsLink, rememberSessionId, urlParam } from "./url";
+import { SessionDeleteTaskFlow } from "./DeleteTaskFlow";
 import { SpoilerSection } from "./Spoiler";
 import { UserMessage } from "./MentionChip";
 
@@ -485,6 +486,8 @@ export default function Architecture() {
               <a href={flowStepsLink(session.task_flow_id)}>show all its steps</a>
             </p>
           )}
+
+          {session?.task_flow_id && <SessionDeleteTaskFlow taskFlowId={session.task_flow_id} />}
 
           {session?.forked_from && (
             <p className="fork-note">

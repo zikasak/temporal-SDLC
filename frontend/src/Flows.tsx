@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage, failure, isObject, readBody } from "./api";
 import { repositorySelection, type RepositorySelection } from "./github";
+import { DeleteTaskFlow, TASK_FLOW_DELETED, type TaskFlowDeletion } from "./DeleteTaskFlow";
 import { onboardingLink } from "./Onboarding";
 import { ReviewPanel, requirementsReview, type RequirementsReview } from "./RequirementsReview";
 
@@ -34,6 +35,8 @@ type Flow = {
   // cannot wait or have no delivery.
   waiting_for_user: boolean | null;
   unresolved_findings: boolean | null;
+  // Whether the signed-in user may delete a task flow; null for any other flow.
+  deletable: boolean | null;
 };
 
 type Page = { workflows: Flow[]; next_page_token: string | null };
@@ -195,6 +198,7 @@ function pageRecord(value: unknown): Page {
         linked: item.linked === true,
         waiting_for_user: flag(item.waiting_for_user),
         unresolved_findings: flag(item.unresolved_findings),
+        deletable: flag(item.deletable),
       } as Flow;
     }),
     next_page_token: typeof value.next_page_token === "string" ? value.next_page_token : null,
@@ -644,6 +648,10 @@ function FlowRow({ flow: listed, inheritedLink, tick, onOpen, onFilter, topLevel
           </span>
         )}
         <span className="flow-actions">
+          {topLevel && flow.workflow_type === "TaskWorkflow" && flow.deletable === true && (
+            <DeleteTaskFlow taskFlowId={flow.workflow_id} name={flow.name}
+              running={flow.status === "running" || flow.status === "continued_as_new"} />
+          )}
           {asking && <QuestionsButton flow={flow} onOpen={onOpen} />}
           {ownLink && flow.status !== "pending" && flow.status !== "skipped" && (
             <button type="button" className="flow-open-button" onClick={() => onOpen(ownLink)}>Open</button>
@@ -686,6 +694,19 @@ export default function Flows({ search, refreshKey, onNavigate }: {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
+  // What became of the pull request of a task flow deleted meanwhile.
+  const [deleted, setDeleted] = useState<TaskFlowDeletion | null>(null);
+
+  useEffect(() => {
+    const onDeleted = (event: Event) => {
+      const result = (event as CustomEvent<TaskFlowDeletion>).detail;
+      setDeleted(result);
+      setFlows((current) => current.filter((item) => item.workflow_id !== result.task_flow_id));
+      setReload((value) => value + 1);
+    };
+    window.addEventListener(TASK_FLOW_DELETED, onDeleted);
+    return () => window.removeEventListener(TASK_FLOW_DELETED, onDeleted);
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -802,6 +823,22 @@ export default function Flows({ search, refreshKey, onNavigate }: {
               Clear filters
             </button>
           </div>
+        )}
+
+        {deleted && (
+          <p className="flow-deleted-note" role="status">
+            The task flow was deleted.
+            {deleted.pull_request_status === "closed" && deleted.pull_request_url && (
+              <> Its pull request was closed: <a href={deleted.pull_request_url} target="_blank"
+                rel="noreferrer">{deleted.pull_request_url}</a>.</>
+            )}
+            {deleted.pull_request_status === "left_open" && deleted.pull_request_url && (
+              <> Its pull request could not be closed and stays open: <a
+                href={deleted.pull_request_url} target="_blank" rel="noreferrer">{
+                  deleted.pull_request_url}</a>.</>
+            )}{" "}
+            <button type="button" onClick={() => setDeleted(null)}>Dismiss</button>
+          </p>
         )}
 
         {error && (

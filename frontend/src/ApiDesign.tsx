@@ -21,6 +21,7 @@ import {
   baseSessionRecord, forkedFrom, lookupRequirements, sessionMessages, taskFlowId,
 } from "./session-record";
 import { flowStepsLink, rememberSessionId, urlParam } from "./url";
+import { SessionDeleteTaskFlow } from "./DeleteTaskFlow";
 import { UserMessage } from "./MentionChip";
 
 type SessionStatus = "preparing" | "interviewing" | "turn_running" | "finalizing" | "completed" | "failed";
@@ -483,6 +484,8 @@ export default function ApiDesign() {
               <a href={flowStepsLink(session.task_flow_id)}>show all its steps</a>
             </p>
           )}
+
+          {session?.task_flow_id && <SessionDeleteTaskFlow taskFlowId={session.task_flow_id} />}
 
           {forkedFrom && (
             <p className="fork-note">

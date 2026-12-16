@@ -24,6 +24,7 @@ import {
   ForceDialog, ReviewPanel, messageWarning, requirementsReview, type RequirementsReview,
 } from "./RequirementsReview";
 import { flowStepsLink, rememberSessionId, urlParam } from "./url";
+import { SessionDeleteTaskFlow } from "./DeleteTaskFlow";
 import { SpoilerSection } from "./Spoiler";
 import { UserMessage } from "./MentionChip";
 
@@ -705,6 +706,8 @@ export default function Onboarding() {
               <a href={flowStepsLink(session.task_flow_id)}>show all its steps</a>
             </p>
           )}
+
+          {session?.task_flow_id && <SessionDeleteTaskFlow taskFlowId={session.task_flow_id} />}
 
           {session?.forked_from && (
             <p className="fork-note">

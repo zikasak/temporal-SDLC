@@ -102,6 +102,14 @@ class TaskWorkflow(FlowFlags):
     def get_state(self) -> TaskFlowState:
         return self.state
 
+    @workflow.signal
+    def unlink_stages(self, stage_ids: list[str]) -> None:
+        """Earlier stages this task flow links to were deleted with their task flow: it
+        stays listed and readable, without those links."""
+        gone = set(stage_ids)
+        self.state.linked = [item for item in self.state.linked if item not in gone]
+        self._remember()
+
     @workflow.run
     async def run(self, state: TaskFlowState) -> TaskFlowState:
         self._keep_flags()

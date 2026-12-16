@@ -3152,5 +3152,117 @@
     "priority": "must",
     "rationale": "User report; FR-345 and FR-348 skip the API design when there is no http surface.",
     "title": "Problem: architecture panel waits forever for an API design that never comes"
+  },
+  {
+    "category": "functional",
+    "component": "Task flow deletion",
+    "description": "The HTTP API provides an endpoint that deletes a task flow, whether it is running or closed, together with all its stage executions in Temporal, its requirements layer and its generated documents.",
+    "id": "FR-363",
+    "priority": "must",
+    "title": "Delete a task flow through the API"
+  },
+  {
+    "category": "functional",
+    "component": "Task flow deletion",
+    "description": "Deleting a running task flow first stops the task flow and its open stages, then deletes them, so that no stage of the deleted flow keeps running.",
+    "id": "FR-364",
+    "priority": "must",
+    "title": "Running task flows are stopped before deletion"
+  },
+  {
+    "category": "functional",
+    "component": "Requirements store",
+    "description": "After a task flow is deleted, the requirements store holds no requirements layer for that task flow ID, and the branch baseline is unchanged.",
+    "id": "FR-365",
+    "priority": "must",
+    "title": "Deleting removes the flow's requirements layer"
+  },
+  {
+    "category": "functional",
+    "component": "Document storage",
+    "description": "After a task flow is deleted, document storage holds no generated documents of any of its stage sessions.",
+    "id": "FR-366",
+    "priority": "must",
+    "title": "Deleting removes the flow's generated documents"
+  },
+  {
+    "category": "functional",
+    "component": "Task flow deletion",
+    "description": "Deleting a task flow leaves forks and fix-round task flows that link to its stages in place; they stay listed and readable without the links to the deleted stages.",
+    "id": "FR-367",
+    "priority": "must",
+    "title": "Linked flows survive deletion"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "The web client shows a delete button for each task flow in the task flow list and on the task flow's session page.",
+    "id": "FR-368",
+    "priority": "must",
+    "title": "Delete button in the task flow list and session page"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "The delete confirmation dialog names the task flow and states that deletion is permanent and cannot be undone, and the flow is deleted only after the user confirms it.",
+    "id": "FR-369",
+    "priority": "must",
+    "title": "Confirmation states that deletion cannot be undone"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "When the task flow is still running, the web client asks for an extra confirmation, stating that the running work will be stopped, before it sends the delete request.",
+    "id": "FR-370",
+    "priority": "must",
+    "title": "Extra confirmation for running flows"
+  },
+  {
+    "category": "functional",
+    "component": "GitHub connector",
+    "description": "Deleting a task flow whose delivery has an open pull request on GitHub closes that pull request and leaves its branch in place; a pushed branch without a pull request is left untouched.",
+    "id": "FR-371",
+    "priority": "must",
+    "title": "Close the delivery's open pull request on deletion"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "After a task flow is deleted from its session page, the web client navigates to the home page, whose task flow list no longer shows the deleted flow.",
+    "id": "FR-372",
+    "priority": "must",
+    "title": "Return to the task flow list after deleting from the session page"
+  },
+  {
+    "category": "functional",
+    "component": "HTTP API",
+    "description": "A delete request for a task flow ID that does not exist answers 404 Not Found.",
+    "id": "FR-373",
+    "priority": "must",
+    "title": "404 for an unknown task flow"
+  },
+  {
+    "category": "functional",
+    "component": "Task flow deletion",
+    "description": "When any part of a deletion fails (for example Temporal is unreachable), the API answers with an error, the web client shows an error message, the task flow stays listed, and a repeated delete request completes the deletion.",
+    "id": "FR-374",
+    "priority": "must",
+    "title": "Failed deletion can be retried"
+  },
+  {
+    "category": "functional",
+    "component": "Task flow deletion",
+    "description": "The delete endpoint deletes a task flow only for the signed-in user recorded as its starter or for the admin (the first registered user); a task flow with no recorded starter can be deleted only by the admin; any other user gets 403 Forbidden; the web client shows the delete button only to users allowed to delete the flow.",
+    "id": "FR-375",
+    "priority": "must",
+    "title": "Only the starter or the admin may delete a task flow"
+  },
+  {
+    "category": "functional",
+    "component": "Orchestration worker",
+    "description": "Every task flow started after this change records the ID of the signed-in user who started it, and that ID is available to the API when it checks a delete request.",
+    "id": "FR-376",
+    "priority": "must",
+    "title": "Task flows record their starter"
   }
 ]

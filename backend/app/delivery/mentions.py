@@ -122,3 +122,12 @@ async def history(session_id: str) -> list[dict[str, Any]]:
         """, (session_id,))
         rows = await cursor.fetchall()
     return [dict(row['mention']) for row in rows]
+
+
+async def delete_sessions(session_ids: list[str]) -> None:
+    """Delete the mention history of these sessions' deliveries."""
+    if not session_ids:
+        return
+    async with await connect() as conn:
+        await conn.execute(
+            "DELETE FROM app.delivery_mentions WHERE session_id = ANY(%s)", (session_ids,))

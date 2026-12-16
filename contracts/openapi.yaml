@@ -5054,13 +5054,14 @@ paths:
         flow; type RequirementsWorkflow lists requirements sessions, OnboardingWorkflow
         onboarding interviews (workflow_id is the onboarding''s session_id), RequirementsReviewWorkflow
         requirements reviews and ArchitectureWorkflow architecture sessions. Every
-        execution also carries repository, branch, name, origin, linked, waiting_for_user
-        and unresolved_findings, each null when it does not apply; the onboarding_id
-        field and filter are removed. The existing fields keep their names and meaning,
-        and status additionally takes the values pending and skipped for stages of
-        a task flow. The optional repository, branch and origin filters combine with
-        type and with each other (all must match); executions whose field is null
-        never match a filter on it, so origin lists only task flows. The repository
+        execution also carries repository, branch, name, origin, linked, waiting_for_user,
+        unresolved_findings and deletable, each null when it does not apply; deletable
+        tells the web client whether to show the delete button for a task flow. The
+        onboarding_id field and filter are removed. The existing fields keep their
+        names and meaning, and status additionally takes the values pending and skipped
+        for stages of a task flow. The optional repository, branch and origin filters
+        combine with type and with each other (all must match); executions whose field
+        is null never match a filter on it, so origin lists only task flows. The repository
         filter is compared case-insensitively, as on GitHub; the branch filter must
         match exactly. A malformed filter value (a repository that is not owner/name,
         an empty branch, or an origin other than requirements or onboarding) answers
@@ -5074,17 +5075,18 @@ paths:
         a task flow, its requirements (or, for an onboarding''s task flow, its onboarding
         interview), requirements review, architecture, API design and delivery children
         (including a delivery started again on its own) and, for a forked or fix-round
-        task flow, the original task''s earlier stages it links to, with linked true;
-        a requirements task flow (new or forked from a requirements session) lists
-        only its requirements child until the session is finalized, when its other
-        children are created for the kind recorded then, and none after a session
-        whose document was written because it was idle for a day. parent=<a stage''s
-        workflow_id> never lists another stage of the task (a requirements, onboarding
-        interview, review or API design session lists none, a delivery its code generation
-        and stage workflows). For a requirements or onboarding flow started before
-        this change, parent lists its children as before. parent and top_level cannot
-        be combined; an empty or malformed parent, or parent with top_level, answers
-        422.'
+        task flow, the original task''s earlier stages it links to, with linked true,
+        except those deleted with their task flow; a requirements task flow (new or
+        forked from a requirements session) lists only its requirements child until
+        the session is finalized, when its other children are created for the kind
+        recorded then, and none after a session whose document was written because
+        it was idle for a day. parent=<a stage''s workflow_id> never lists another
+        stage of the task (a requirements, onboarding interview, review or API design
+        session lists none, a delivery its code generation and stage workflows). For
+        a requirements or onboarding flow started before this change, parent lists
+        its children as before. parent and top_level cannot be combined; an empty
+        or malformed parent, or parent with top_level, answers 422. A deleted task
+        flow and its stages are no longer listed.'
       tags:
       - workflows
       parameters:
@@ -5186,6 +5188,90 @@ paths:
       - FR-232
       - FR-233
       - FR-235
+      - FR-367
+      - FR-368
+      - FR-375
+  /workflows/{workflow_id}:
+    delete:
+      operationId: deleteWorkflowsByWorkflowId
+      summary: Delete a task flow
+      description: 'Permanently deletes a task flow (a TaskWorkflow of origin requirements
+        or onboarding), running or closed, with no undo. Only the user recorded as
+        its starter or the administrator may delete it; a task flow without a recorded
+        starter only the administrator (403 otherwise). In order, each step idempotent:
+        closes the delivery''s open pull request on GitHub without a comment, leaving
+        its branch (a pushed branch without a pull request is untouched; a pull request
+        that cannot be closed never fails the deletion and is reported as left_open);
+        terminates the task flow and every open stage and descendant without running
+        their cleanup; tells forks and fix-round task flows that link to its stages
+        that those stages are gone (they stay listed and readable, without those links);
+        deletes the generated documents of every stage session; deletes the flow''s
+        requirements layer (the branch baseline is unchanged); deletes its own records
+        (including a chat branch''s claim); and deletes its Temporal executions last,
+        so the flow stays listed until everything else is gone. Afterwards its sessions
+        answer 404 and later mentions on its pull request are ignored. 404 when no
+        task flow has this workflow_id (including any other workflow type). When a
+        step other than closing the pull request fails, answers with a TaskFlowDeletionFailure
+        body (detail and failed_step): 503 when Temporal or the storage cannot be
+        reached, 500 when the step failed for any other reason; the flow stays listed
+        and a repeated request completes the deletion.'
+      tags:
+      - workflows
+      parameters:
+      - name: workflow_id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The task flow's workflow_id (task_flow_id of its sessions).
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskFlowDeletion'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-requirements:
+      - FR-363
+      - FR-364
+      - FR-365
+      - FR-366
+      - FR-367
+      - FR-371
+      - FR-373
+      - FR-374
+      - FR-375
+      - FR-376
 security:
 - bearer: []
 components:
@@ -6180,7 +6266,8 @@ components:
           type: boolean
           description: Always present. True when the execution is listed under parent=<task
             flow> as an earlier stage of another task that this forked or fix-round
-            task flow links to, not as its own child; false otherwise.
+            task flow links to, not as its own child; false otherwise. A linked stage
+            whose own task flow was deleted is no longer listed.
         waiting_for_user:
           type: boolean
           description: Always present. Whether the flow waits for the user (unanswered
@@ -6197,6 +6284,14 @@ components:
             child has. Stays true after the flow closed until the findings are accepted.
             Null for executions started before this change and for executions without
             a delivery.
+        deletable:
+          type: boolean
+          description: 'Always present. For a TaskWorkflow, whether the signed-in
+            user may delete it through DELETE /workflows/{workflow_id}: true for the
+            administrator, and for the user recorded as its starter; false for anyone
+            else, and for every non-administrator on a task flow without a recorded
+            starter (started before this change or by a pull request mention). Null
+            for any other execution.'
       required:
       - workflow_id
       - run_id
@@ -7820,6 +7915,55 @@ components:
       - description
       - smoke_test
       - excluded
+    TaskFlowDeletion:
+      type: object
+      description: The result of a completed task flow deletion.
+      properties:
+        task_flow_id:
+          type: string
+          description: The workflow_id of the deleted task flow.
+        pull_request_status:
+          type: string
+          enum:
+          - none
+          - closed
+          - left_open
+          description: none when the flow's delivery had no open pull request (including
+            a pushed branch without one, left untouched); closed when its open pull
+            request was closed, its branch left in place; left_open when closing it
+            failed (GitHub unreachable, missing permission or another GitHub error),
+            which does not fail the deletion.
+        pull_request_url:
+          type: string
+          format: uri
+          description: Link to the pull request that was closed or stayed open; null
+            when pull_request_status is none.
+      required:
+      - task_flow_id
+      - pull_request_status
+    TaskFlowDeletionFailure:
+      type: object
+      description: The error body of a task flow deletion that failed part-way. The
+        flow stays listed and a repeated DELETE finishes the deletion.
+      properties:
+        detail:
+          type: string
+          description: What failed, such as that Temporal could not be reached; the
+            web client shows it.
+        failed_step:
+          type: string
+          enum:
+          - stop_executions
+          - notify_linked_flows
+          - delete_documents
+          - delete_requirements
+          - delete_records
+          - delete_executions
+          description: The step of the deletion that failed; the steps before it are
+            done and are skipped by a repeated request.
+      required:
+      - detail
+      - failed_step
     Error:
       type: object
       properties:
