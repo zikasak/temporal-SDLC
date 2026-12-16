@@ -3118,5 +3118,39 @@
     "id": "TR-36",
     "priority": "should",
     "title": "Verify unchecked integration points"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "The architecture session panel (frontend Architecture.tsx) parses the http_surface field of GET /architecture/sessions/{id} into its session record.",
+    "id": "FR-354",
+    "priority": "must",
+    "title": "Architecture panel reads http_surface"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "When a completed or skipped architecture session has http_surface false, the panel does not show \"Starting the API design…\" and does not keep polling for an API design session.",
+    "id": "FR-355",
+    "priority": "must",
+    "rationale": "FR-345/FR-348: without an http surface the API design is skipped automatically and api_design_session_id stays null.",
+    "title": "No API design wait without an HTTP surface"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "When a completed or skipped architecture session has http_surface false, the panel states that the project has no HTTP surface, so the API design was skipped and the task goes straight to its delivery, and shows a link to the task flow's steps view (using the session's task_flow_id), where the delivery progress is shown.",
+    "id": "FR-356",
+    "priority": "must",
+    "title": "Panel explains skipped API design and links to the task flow"
+  },
+  {
+    "category": "functional",
+    "component": "Web client",
+    "description": "Today, in a project without an http surface, once an architecture session is completed or its skip is confirmed, the architecture session panel (frontend Architecture.tsx) ignores http_surface and treats the null api_design_session_id as a design that is still starting: it keeps polling and shows \"Starting the API design…\" instead of a link onward, even though no API design will ever exist and the delivery is already running.",
+    "id": "FR-362",
+    "priority": "must",
+    "rationale": "User report; FR-345 and FR-348 skip the API design when there is no http surface.",
+    "title": "Problem: architecture panel waits forever for an API design that never comes"
   }
 ]
