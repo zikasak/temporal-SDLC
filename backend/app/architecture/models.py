@@ -195,6 +195,9 @@ class ArchitectureState:
     # repository checked out for it under the ID reserved for the API design.
     no_http: bool = False
     delivery_checkout: RepositoryCheckout | None = None
+    # Whether the project declares an http surface: None until its surfaces have been read
+    # (when the session is finalized or skipped).
+    http_surface: bool | None = None
     # The start of the task's API design, without the architecture: what the session
     # hands on once finalized or skipped.
     design: ApiDesignState | None = None

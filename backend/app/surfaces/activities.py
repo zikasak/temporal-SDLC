@@ -283,6 +283,9 @@ async def smoke_test_surfaces(session_id: str, surface_files: dict[str, str],
             if failed:
                 excluded.add(run.surface)
         updated.append(entry)
+    # A surface that failed is excluded even when the caller listed no entry for it (a
+    # delivery running its onboarded surfaces again): its files are left out of the result.
+    excluded |= {name for name, run in runs.items() if run.status != 'passed'}
     survivors = [run for name, run in runs.items() if name not in excluded]
     result = runner.combine(survivors) if survivors else None
     logger.info('Surfaces smoke-tested (session=%s, passed=%d, excluded=%s)', session_id,
