@@ -114,6 +114,7 @@ async def fork(session_id: str, message_index: int) -> dict[str, str]:
         forked_from={"session_id": session_id, "message_index": message_index},
         checkout=None,
         api_design_session_id=None,
+        http_surface=None,
         pending=False,
     ), source.task_flow_id, await task_queue_of(session_id, await connect_temporal()))
     # The fork's task flow overlays the same baseline with a copy of the task's own

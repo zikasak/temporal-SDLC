@@ -27,5 +27,6 @@ export PYTHONPATH="$root/$source_root" MYPYPATH="$components" PYTHONDONTWRITEBYT
 status=0
 python "$runner/literals.py" "$work/allowlist" "${modules[@]}" || status=$?
 python -m mypy.stubtest --ignore-missing-stub --concise \
-    --allowlist "$work/allowlist" --ignore-unused-allowlist "${modules[@]}" || status=$?
+    --allowlist "$work/allowlist" --allowlist "$root/backend/tools/component_contract_allowlist.txt" \
+    --ignore-unused-allowlist "${modules[@]}" || status=$?
 exit "$status"

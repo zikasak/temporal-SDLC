@@ -183,11 +183,13 @@ class ArchitectureWorkflow(Interview[ArchitectureState], FlowFlags, PendingStage
         if not self.state.repository or not self.state.checkout:
             return False
         try:
-            return not await workflow.execute_activity(
+            declared = bool(await workflow.execute_activity(
                 read_http_surface, workflow.info().workflow_id,
                 start_to_close_timeout=timedelta(minutes=1),
                 retry_policy=RetryPolicy(maximum_attempts=3),
-            )
+            ))
+            self.state.http_surface = declared
+            return not declared
         except ActivityError as exc:
             # Without the descriptor the project is judged as it always was.
             workflow.logger.warning("Surfaces not read: %s", exc.cause or exc)

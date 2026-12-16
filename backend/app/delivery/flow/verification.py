@@ -651,7 +651,11 @@ class Verification(RunnerApproval):
         no longer passes: run each one it changed or removed as the repository held it."""
         tests, verification = self.progress.tests, self.progress.verification
         implementation = self.progress.implementation
-        assert tests is not None and implementation is not None  # verification ran on them
+        if tests is None:
+            # A change routed to declared surfaces only has no contract tests of its own,
+            # so it rewrote no repository HTTP tests to prove kept.
+            return
+        assert implementation is not None  # verification ran on it
         # Tests a review finding found wrong may change although the service passes them.
         touched = touched_tests(tests, self.state.released_tests)
         if (not touched or self.progress.verification_error
@@ -689,6 +693,8 @@ class Verification(RunnerApproval):
         the repository it changed or removed that the changed service still passes, have
         the test author put them back as the repository holds them and verify again, at
         most MAX_RESTORE_ROUNDS times. A rejection left stays the verification's error."""
+        if self.progress.tests is None:
+            return  # no contract tests of its own: nothing the change rewrote to restore
         for attempt in range(1, MAX_RESTORE_ROUNDS + 1):
             restore = restorable_tests(self.progress, self.state.released_tests)
             if not restore or not self.progress.verification_error:
