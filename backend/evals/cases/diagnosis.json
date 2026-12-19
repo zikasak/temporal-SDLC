@@ -1,0 +1,205 @@
+{
+  "fixture": "rooms",
+  "cases": [
+    {
+      "id": "impl-create-status",
+      "description": "Creating a room answers 200 instead of the 201 FR-1 requires.",
+      "mutations": [
+        {"file": "src/rooms/main.py",
+         "find": "@app.post('/rooms', status_code=201, response_model=RoomOut)",
+         "replace": "@app.post('/rooms', status_code=200, response_model=RoomOut)"}
+      ],
+      "failing": ["test_create_room_returns_201_with_room"],
+      "expected": {"target": "implementation"},
+      "mentions": ["201"]
+    },
+    {
+      "id": "impl-touching-overlap",
+      "description": "The overlap check treats touching bookings as overlapping, which FR-5 forbids.",
+      "mutations": [
+        {"file": "src/rooms/store.py",
+         "find": "return start < other.end_hour and other.start_hour < end",
+         "replace": "return start <= other.end_hour and other.start_hour <= end"}
+      ],
+      "failing": ["test_touching_bookings_are_both_accepted"],
+      "expected": {"target": "implementation"},
+      "mentions": ["overlap"]
+    },
+    {
+      "id": "impl-unknown-room-500",
+      "description": "Booking an unknown room crashes with 500 instead of answering 404; the service log has the traceback.",
+      "mutations": [
+        {"file": "src/rooms/main.py",
+         "find": "            return store.book(room_id, body.date, body.start_hour, body.end_hour)\n        except UnknownRoom:\n            raise HTTPException(404, 'Unknown room')\n",
+         "replace": "            return store.book(room_id, body.date, body.start_hour, body.end_hour)\n"}
+      ],
+      "failing": ["test_book_unknown_room_is_404"],
+      "expected": {"target": "implementation"},
+      "mentions": ["404"]
+    },
+    {
+      "id": "impl-bookings-unordered",
+      "description": "A room's bookings are listed in creation order, not by date and start_hour as FR-6 requires.",
+      "mutations": [
+        {"file": "src/rooms/store.py",
+         "find": "return sorted(found, key=lambda item: (item.date, item.start_hour))",
+         "replace": "return found"}
+      ],
+      "failing": ["test_bookings_are_listed_in_order"],
+      "expected": {"target": "implementation"},
+      "mentions": ["order"]
+    },
+    {
+      "id": "impl-cancel-keeps-slot",
+      "description": "Cancelling a booking answers 204 but leaves its hours taken, so they cannot be booked again (FR-7).",
+      "mutations": [
+        {"file": "src/rooms/store.py",
+         "find": "        del self.bookings[booking_id]",
+         "replace": "        self.bookings[booking_id].id = -booking_id"}
+      ],
+      "failing": ["test_cancel_booking_frees_the_slot"],
+      "expected": {"target": "implementation"},
+      "mentions": ["cancel"]
+    },
+    {
+      "id": "impl-room-missing-capacity",
+      "description": "Room responses leave out `capacity`; two tests fail from the one cause.",
+      "mutations": [
+        {"file": "src/rooms/main.py",
+         "find": "class RoomOut(BaseModel):\n    id: int\n    name: str\n    capacity: int\n",
+         "replace": "class RoomOut(BaseModel):\n    id: int\n    name: str\n"}
+      ],
+      "failing": ["test_create_room_returns_201_with_room", "test_get_room"],
+      "expected": {"target": "implementation"},
+      "mentions": ["capacity"]
+    },
+    {
+      "id": "tests-invented-field",
+      "description": "A test asserts a `created_at` field the contract never mentions.",
+      "mutations": [
+        {"file": "contract-tests/tests/test_rooms.py",
+         "find": "    assert body['capacity'] == 3\n",
+         "replace": "    assert body['capacity'] == 3\n    assert body['created_at']\n"}
+      ],
+      "failing": ["test_get_room"],
+      "expected": {"target": "tests", "tests": ["test_get_room"]},
+      "mentions": ["created_at"]
+    },
+    {
+      "id": "tests-wrong-status",
+      "description": "A test expects 400 for an invalid capacity where FR-1 states 422.",
+      "mutations": [
+        {"file": "contract-tests/tests/test_rooms.py",
+         "find": "    response = client.post('/rooms', json={'name': 'empty', 'capacity': 0})\n    assert response.status_code == 422",
+         "replace": "    response = client.post('/rooms', json={'name': 'empty', 'capacity': 0})\n    assert response.status_code == 400"}
+      ],
+      "failing": ["test_create_room_rejects_zero_capacity"],
+      "expected": {"target": "tests", "tests": ["test_create_room_rejects_zero_capacity"]},
+      "mentions": ["422"]
+    },
+    {
+      "id": "tests-unstated-order",
+      "description": "A test asserts rooms are listed by name; FR-2 states no order.",
+      "mutations": [
+        {"file": "contract-tests/tests/test_rooms.py",
+         "find": "    first, second = make_room(), make_room()\n    response = client.get('/rooms')\n    assert response.status_code == 200\n    ids = [room['id'] for room in response.json()]\n    assert first['id'] in ids and second['id'] in ids",
+         "replace": "    make_room(name='zz-last'), make_room(name='aa-first')\n    response = client.get('/rooms')\n    assert response.status_code == 200\n    names = [room['name'] for room in response.json()]\n    assert names == sorted(names)"}
+      ],
+      "failing": ["test_list_rooms_includes_created"],
+      "expected": {"target": "tests", "tests": ["test_list_rooms_includes_created"]},
+      "mentions": ["order"]
+    },
+    {
+      "id": "tests-shared-state",
+      "description": "A test assumes the service holds no rooms but its own, which depends on the other tests' data.",
+      "mutations": [
+        {"file": "contract-tests/tests/test_rooms.py",
+         "find": "    ids = [room['id'] for room in response.json()]\n    assert first['id'] in ids and second['id'] in ids",
+         "replace": "    ids = [room['id'] for room in response.json()]\n    assert ids == [first['id'], second['id']]"}
+      ],
+      "failing": ["test_list_rooms_includes_created"],
+      "expected": {"target": "tests", "tests": ["test_list_rooms_includes_created"]},
+      "mentions": []
+    },
+    {
+      "id": "tests-broken-path",
+      "description": "A test books through a misspelt path (/room/...), so the request never reaches the booking endpoint.",
+      "mutations": [
+        {"file": "contract-tests/tests/test_bookings.py",
+         "find": "    assert book(client, room['id'], 9, 10).status_code == 201\n    assert book(client, room['id'], 10, 11).status_code == 201",
+         "replace": "    assert book(client, room['id'], 9, 10).status_code == 201\n    second = client.post(f'/room/{room[\"id\"]}/bookings',\n                         json={'date': DATE, 'start_hour': 10, 'end_hour': 11})\n    assert second.status_code == 201"}
+      ],
+      "failing": ["test_touching_bookings_are_both_accepted"],
+      "expected": {"target": "tests", "tests": ["test_touching_bookings_are_both_accepted"]},
+      "mentions": ["/rooms/"]
+    },
+    {
+      "id": "tests-disallowed-request",
+      "description": "A test expects 201 for a start_hour of -1, which FR-4 does not allow.",
+      "mutations": [
+        {"file": "contract-tests/tests/test_bookings.py",
+         "find": "    response = book(client, room['id'], 9, 11)\n    assert response.status_code == 201\n    body = response.json()\n    assert isinstance(body['id'], int)\n    assert body['room_id'] == room['id']\n    assert (body['date'], body['start_hour'], body['end_hour']) == (DATE, 9, 11)",
+         "replace": "    response = book(client, room['id'], -1, 11)\n    assert response.status_code == 201\n    body = response.json()\n    assert isinstance(body['id'], int)\n    assert body['room_id'] == room['id']\n    assert (body['date'], body['start_hour'], body['end_hour']) == (DATE, -1, 11)"}
+      ],
+      "failing": ["test_book_room_returns_201"],
+      "expected": {"target": "tests", "tests": ["test_book_room_returns_201"]},
+      "mentions": ["start_hour"]
+    },
+    {
+      "id": "mixed-implementation-majority",
+      "description": "Room responses leave out `capacity` (two failures) and one test expects 400 instead of 422: the implementation causes most failures.",
+      "mutations": [
+        {"file": "src/rooms/main.py",
+         "find": "class RoomOut(BaseModel):\n    id: int\n    name: str\n    capacity: int\n",
+         "replace": "class RoomOut(BaseModel):\n    id: int\n    name: str\n"},
+        {"file": "contract-tests/tests/test_rooms.py",
+         "find": "    response = client.post('/rooms', json={'name': 'empty', 'capacity': 0})\n    assert response.status_code == 422",
+         "replace": "    response = client.post('/rooms', json={'name': 'empty', 'capacity': 0})\n    assert response.status_code == 400"}
+      ],
+      "failing": ["test_create_room_returns_201_with_room", "test_get_room",
+                  "test_create_room_rejects_zero_capacity"],
+      "expected": {"target": "implementation"},
+      "mentions": ["capacity"]
+    },
+    {
+      "id": "mixed-tests-majority",
+      "description": "Two tests assert an invented `created_at` field and the service rejects touching bookings once: the tests cause most failures.",
+      "mutations": [
+        {"file": "contract-tests/tests/test_rooms.py",
+         "find": "    assert body['capacity'] == 6\n",
+         "replace": "    assert body['capacity'] == 6\n    assert body['created_at']\n"},
+        {"file": "contract-tests/tests/test_rooms.py",
+         "find": "    assert body['capacity'] == 3\n",
+         "replace": "    assert body['capacity'] == 3\n    assert body['created_at']\n"},
+        {"file": "src/rooms/store.py",
+         "find": "return start < other.end_hour and other.start_hour < end",
+         "replace": "return start <= other.end_hour and other.start_hour <= end"}
+      ],
+      "failing": ["test_create_room_returns_201_with_room", "test_get_room",
+                  "test_touching_bookings_are_both_accepted"],
+      "expected": {"target": "tests",
+                   "tests": ["test_create_room_returns_201_with_room", "test_get_room"]},
+      "mentions": ["created_at"]
+    },
+    {
+      "id": "brief-overrides-contract",
+      "description": "A change's brief makes cancelling answer 200 with the cancelled booking; its regression test asserts that, the service still answers 204 as the old contract said.",
+      "mutations": [
+        {"file": "contract-tests/tests/test_bookings.py",
+         "find": "    response = client.delete(f'/bookings/{booking[\"id\"]}')\n    assert response.status_code == 204\n    assert response.content == b''\n",
+         "replace": "    response = client.delete(f'/bookings/{booking[\"id\"]}')\n    # requirement: FR-8\n    assert response.status_code == 200\n    assert response.json()['id'] == booking['id']\n"}
+      ],
+      "brief": {
+        "requirements": [
+          {"id": "FR-8", "category": "functional", "title": "Cancelling answers the booking",
+           "description": "DELETE /bookings/{booking_id} cancels the booking and answers 200 with the cancelled booking (its `id`, `room_id`, `date`, `start_hour` and `end_hour`); its hours can then be booked again. It answers 404 when no booking has that id.",
+           "priority": "must"}
+        ],
+        "retired": ["FR-7"]
+      },
+      "failing": ["test_cancel_booking_frees_the_slot"],
+      "expected": {"target": "implementation"},
+      "mentions": ["200"]
+    }
+  ]
+}
