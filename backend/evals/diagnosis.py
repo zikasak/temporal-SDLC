@@ -1,29 +1,33 @@
 """Eval of the diagnosis stage: given a failed verification, does it condemn the side that
-is really wrong, and, when that is the tests, exactly the tests that are wrong?
+is really wrong, name exactly the tests that are wrong, and tell the repair everything it
+has to correct?
 
-Each case breaks the fixture on purpose (app.diagnosis.agent's own list of what makes
-either side wrong), so its label holds by construction. The stage runs as production runs
+Each case breaks the fixture on purpose, by what app.diagnosis.agent's prompt says makes
+either side wrong, so its label holds by construction. The stage runs as production runs
 it (app.diagnosis.activities.run_diagnosis) over a session laid out as a delivery leaves
 it: the service, the contract tests and the failed run."""
+import re
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from langfuse import Evaluation
 
-from app.config import GENERATED_CODE_DIR
-from app.diagnosis.activities import run_diagnosis
+from app.agent_workflows.host import session_language
+from app.diagnosis.activities import prepare_review, run_diagnosis
 from app.github.checkout import CHECKOUT_DIR, TESTS_DIR
-from evals import fixtures
+from evals import fixtures, scoring
 
 STAGE = 'diagnosis'
 SIDES = ('implementation', 'tests')
 
 
-def _verified(case: dict[str, Any], fixture: str, session_id: str,
-              session_dir: Path) -> dict[str, Any]:
-    """The case's checkout in the session, verified: refused unless exactly the tests the
-    case lists fail, and every test it calls wrong is among them."""
+def prepare(case: dict[str, Any], fixture: str, session_id: str,
+            session_dir: Path) -> dict[str, Any]:
+    """The session of a delivery whose verification failed as the case says, and the
+    stage's context: refused unless exactly the tests the case lists fail, and every test
+    it calls wrong is among them."""
     repository = session_dir / CHECKOUT_DIR
     fixtures.checkout(fixture, repository, case['mutations'])
     verification = fixtures.failed_run(session_id, session_dir, repository)
@@ -32,31 +36,25 @@ def _verified(case: dict[str, Any], fixture: str, session_id: str,
         raise fixtures.FixtureError(
             f'Case {case["id"]}: expected failures {sorted(case["failing"])}, got '
             f'{sorted(failing)}')
-    expected = case['expected']
-    if expected['target'] == 'tests' and not set(expected['tests']) <= failing:
-        raise fixtures.FixtureError(f'Case {case["id"]}: a wrong test it names did not fail')
-    return verification
-
-
-def prepare(case: dict[str, Any], fixture: str, session_id: str) -> dict[str, Any]:
-    """The session of a delivery whose verification failed as the case says, and the
-    stage's context."""
-    session_dir = GENERATED_CODE_DIR / session_id
-    verification = _verified(case, fixture, session_id, session_dir)
-    repository = session_dir / CHECKOUT_DIR
     shutil.copytree(repository, session_dir / 'implementation' / 'service',
                     ignore=shutil.ignore_patterns(TESTS_DIR))
     shutil.copytree(repository / TESTS_DIR, session_dir / 'tests' / 'suite')
-    context = {**fixtures.contract(fixture), 'verification': verification}
+    context = {**fixtures.contract(repository), 'verification': verification}
     if case.get('brief'):
-        context['brief'] = fixtures.brief(fixture, case['brief']['requirements'],
+        context['brief'] = fixtures.brief(repository, case['brief']['requirements'],
                                           case['brief'].get('retired', ()))
-    return context
+    # As a delivery's context has them: an onboarding, and the review findings the tests
+    # were just corrected for.
+    return {**context, **{key: case[key] for key in ('onboarding', 'review_findings')
+                          if key in case}}
 
 
-async def run(case: dict[str, Any], fixture: str, session_id: str) -> dict[str, Any]:
-    context = prepare(case, fixture, session_id)
-    result = await run_diagnosis(session_id, context)
+async def run(case: dict[str, Any], fixture: str, session_id: str,
+              session_dir: Path) -> dict[str, Any]:
+    result = await run_diagnosis(session_id, prepare(case, fixture, session_id, session_dir))
+    if 'provider_limit' in result:
+        return {'error': f'The provider refused the agent: {result["provider_limit"]}',
+                scoring.NOT_RUN: True}
     if 'questions' in result:
         # A paused diagnosis is no verdict; the eval never answers.
         return {'error': 'The diagnosis asked the user instead of deciding',
@@ -65,88 +63,92 @@ async def run(case: dict[str, Any], fixture: str, session_id: str) -> dict[str, 
                                              'suite')}
 
 
-def dataset_item(case: dict[str, Any]) -> dict[str, Any]:
+def dataset_item(case: dict[str, Any], fixture: str) -> dict[str, Any]:
     return {'input': {'case': case['id'], 'description': case['description'],
-                      'failing': case['failing'], 'brief': bool(case.get('brief')),
-                      'mentions': case.get('mentions') or []},
-            'expected_output': case['expected'],
-            'metadata': {'truth': case['expected']['target'],
+                      'failing': case['failing'],
+                      'context': sorted({'brief', 'onboarding', 'review_findings'} & set(case))},
+            'expected_output': {**case['expected'], 'covers': case['covers']},
+            'metadata': {'truth': case['expected']['target'], 'pattern': case['pattern'],
                          'failures': len(case['failing'])}}
 
 
 def _f1(found: set[str], expected: set[str]) -> float:
-    if not found and not expected:
-        return 1.0
     hits = len(found & expected)
-    if not hits:
-        return 0.0
-    precision, recall = hits / len(found), hits / len(expected)
-    return 2 * precision * recall / (precision + recall)
+    return 2 * hits / (len(found) + len(expected))
 
 
-def evaluate(*, output: Any, expected_output: dict[str, Any], input: dict[str, Any] | None = None,
-             **_: Any) -> list[Evaluation]:
+def _covered(covers: dict[str, str], text: str) -> list[str]:
+    return [defect for defect, pattern in covers.items()
+            if re.search(pattern, text, re.IGNORECASE)]
+
+
+def evaluate(*, output: Any, expected_output: dict[str, Any], **_: Any) -> list[Evaluation]:
     """`verdict_valid`: the stage gave a verdict at all. `target_correct`: it chose the
-    side that is wrong. `broken_tests_f1`: when the tests are wrong and it said so, how
-    well the tests it named match those that are wrong; a repair may change only those.
-    `instructions_grounded`: its instructions name what the case says the repair needs."""
-    output = output if isinstance(output, dict) else {'error': str(output)}
-    if output.get('error') or output.get('target') not in SIDES:
-        return [Evaluation(name='verdict_valid', value=0.0, comment=str(output.get('error'))[:500]),
-                Evaluation(name='target_correct', value=0.0, comment='No verdict')]
+    side that is wrong. `broken_tests_f1`: when the tests are wrong, how well the tests it
+    named match those that are; none when it blamed the service. `defects_covered`: the
+    share of the defects on the wrong side that its instructions, which are all the repair
+    is told, speak of. `passed`: all of it right."""
+    if skips := scoring.skipped(output):
+        return skips
     truth = expected_output['target']
-    scores = [Evaluation(name='verdict_valid', value=1.0),
-              Evaluation(name='target_correct', value=float(output['target'] == truth),
-                         comment=f'chose {output["target"]}, truth {truth}')]
-    if truth == 'tests' and output['target'] == 'tests':
-        named = {item['name'] for item in output.get('tests') or []}
+    target = output.get('target')
+    valid, right = target in SIDES, target == truth
+    scores = [Evaluation(name='verdict_valid', value=float(valid),
+                         comment=None if valid else str(output.get('error'))[:500]),
+              Evaluation(name='target_correct', value=float(right),
+                         comment=f'chose {target}, truth {truth}')]
+    passed = right
+    if truth == 'tests':
+        named = {item['name'] for item in output.get('tests') or []} if right else set()
         expected = set(expected_output['tests'])
+        passed = passed and named == expected
         scores.append(Evaluation(
             name='broken_tests_f1', value=_f1(named, expected),
-            comment=f'named {sorted(named)}, wrong {sorted(expected)}'))
-    mentions = (input or {}).get('mentions')
-    if mentions and output['target'] == truth:
-        text = f'{output.get("instructions") or ""} {output.get("summary") or ""}'.lower()
-        found = [word for word in mentions if word.lower() in text]
-        scores.append(Evaluation(name='instructions_grounded',
-                                 value=len(found) / len(mentions),
-                                 comment=f'mentions {found} of {mentions}'))
-    return scores
+            comment=f'missed {sorted(expected - named)}, extra {sorted(named - expected)}'))
+    if right:
+        covers = expected_output['covers']
+        covered = _covered(covers, output.get('instructions') or '')
+        passed = passed and len(covered) == len(covers)
+        scores.append(Evaluation(
+            name='defects_covered', value=len(covered) / len(covers),
+            comment=f'left out: {sorted(covers.keys() - set(covered)) or "none"}'))
+    return [Evaluation(name='passed', value=float(passed)), *scores]
 
 
 def summarize(*, item_results: list[Any], **_: Any) -> list[Evaluation]:
-    """Accuracy over all cases and over each true side, so that a stage that always
-    blames one side cannot look good; and how often it gave no verdict at all."""
-    rows = []
-    for result in item_results:
-        expected = getattr(result.item, 'expected_output', None) or result.item.get(
-            'expected_output')
-        values = {score.name: score.value for score in result.evaluations}
-        rows.append((expected['target'], values))
-    scores = []
-
-    def mean(name: str, selected) -> float | None:
-        found = [scores[name] for _, scores in selected if name in scores]
-        return sum(found) / len(found) if found else None
-
-    for name, selected in (('accuracy', rows),
-                           *((f'accuracy_{side}', [row for row in rows if row[0] == side])
-                             for side in SIDES)):
-        value = mean('target_correct', selected)
-        if value is not None:
-            scores.append(Evaluation(name=name, value=value,
-                                     comment=f'{len(selected)} cases'))
-    for name, score in (('validity', 'verdict_valid'), ('broken_tests_f1', 'broken_tests_f1')):
-        value = mean(score, rows)
-        if value is not None:
-            scores.append(Evaluation(name=name, value=value))
+    """What scoring.summarize says, and the accuracy of the side blamed over each true
+    side, so that a stage that always blames one side cannot look good."""
+    scores = scoring.summarize(item_results)
+    scores += scoring.rate('accuracy', item_results, 'target_correct')
+    for side in SIDES:
+        scores += scoring.rate(
+            f'accuracy_{side}', item_results, 'target_correct',
+            lambda result, side=side: scoring.attribute(
+                result.item, 'expected_output')['target'] == side)
+    for name, score in (('validity', 'verdict_valid'), ('broken_tests_f1', 'broken_tests_f1'),
+                        ('defects_covered', 'defects_covered')):
+        scores += scoring.rate(name, item_results, score)
     return scores
 
 
-def cleanup(session_id: str) -> None:
-    shutil.rmtree(GENERATED_CODE_DIR / session_id, ignore_errors=True)
-
-
 def check(case: dict[str, Any], fixture: str, work: Path) -> None:
-    """The case's mutations apply and fail exactly the tests it lists, without an agent."""
-    _verified(case, fixture, 'check', work)
+    """Without an agent: the case's mutations fail exactly the tests it lists, its label
+    can be scored, and nothing the agent would read gives the label away."""
+    where = f'Case {case["id"]}'
+    expected = case['expected']
+    if expected['target'] not in SIDES or not case['covers']:
+        raise fixtures.FixtureError(f'{where}: no side, or no defect to cover')
+    if expected['target'] == 'tests' and not (
+            expected['tests'] and set(expected['tests']) <= set(case['failing'])):
+        raise fixtures.FixtureError(f'{where}: the wrong tests are not among the failing ones')
+    # The author of the repair gets the failing tests' names anyway: instructions that only
+    # repeat them cover nothing.
+    names = ' '.join([*case['failing'], *(name.replace('_', ' ') for name in case['failing'])])
+    if given := _covered(case['covers'], names):
+        raise fixtures.FixtureError(f'{where}: the failing tests\' names already cover {given}')
+    session_dir = work / 'session'
+    context = prepare(case, fixture, 'check', session_dir)
+    with tempfile.TemporaryDirectory() as temporary:
+        workspace = Path(temporary)
+        prepare_review(session_language(context['language']), session_dir, context, workspace)
+        fixtures.check_unmarked(workspace, case['id'], session_dir)

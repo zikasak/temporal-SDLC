@@ -3,62 +3,422 @@
   "cases": [
     {
       "id": "booking-limits",
+      "pattern": "basic",
       "description": "Two new rules HTTP shows, and one the code already meets.",
       "requirements": [
-        {"id": "FR-8", "category": "functional", "title": "Bookings last at most 8 hours",
-         "description": "POST /rooms/{room_id}/bookings refuses a booking whose end_hour is more than 8 hours after its start_hour with 422.",
-         "priority": "must"},
-        {"id": "FR-9", "category": "functional", "title": "Filter rooms by capacity",
-         "description": "GET /rooms accepts an optional integer `min_capacity` query parameter and then lists only the rooms whose capacity is at least that number.",
-         "priority": "must"},
-        {"id": "FR-10", "category": "functional", "title": "Overlapping bookings are refused",
-         "description": "A booking whose hours overlap those of an existing booking of the same room on the same date is refused with 409.",
-         "priority": "must"}
+        {
+          "id": "FR-8",
+          "category": "functional",
+          "title": "Bookings last at most 8 hours",
+          "description": "POST /rooms/{room_id}/bookings refuses a booking whose end_hour is more than 8 hours after its start_hour with 422.",
+          "priority": "must"
+        },
+        {
+          "id": "FR-9",
+          "category": "functional",
+          "title": "Filter rooms by capacity",
+          "description": "GET /rooms accepts an optional integer `min_capacity` query parameter and then lists only the rooms whose capacity is at least that number.",
+          "priority": "must"
+        },
+        {
+          "id": "FR-10",
+          "category": "functional",
+          "title": "Overlapping bookings are refused",
+          "description": "A booking whose hours overlap those of an existing booking of the same room on the same date is refused with 409.",
+          "priority": "must"
+        }
       ],
       "expected": {
-        "FR-8": {"route": "contract"},
-        "FR-9": {"route": "contract"},
-        "FR-10": {"route": "already_met", "evidence": ["src/rooms/store.py", "src/rooms/main.py"]}
+        "FR-8": {
+          "route": "contract"
+        },
+        "FR-9": {
+          "route": "contract"
+        },
+        "FR-10": {
+          "route": "already_met",
+          "evidence": [
+            {
+              "file": "src/rooms/store.py",
+              "start": "def overlaps(",
+              "end": "return start < other.end_hour"
+            },
+            {
+              "file": "src/rooms/store.py",
+              "start": "def book(",
+              "end": "raise Conflict(other)"
+            },
+            {
+              "file": "src/rooms/main.py",
+              "start": "return store.book(",
+              "end": "raise HTTPException(409"
+            }
+          ]
+        }
       }
     },
     {
       "id": "notifications-and-logs",
-      "description": "Behaviour only the code's own seams show, and an outside system's own timing.",
+      "pattern": "basic",
+      "description": "Behaviour only the code's own seams show, an outside system's own timing, and one plain HTTP criterion among them.",
       "requirements": [
-        {"id": "FR-8", "category": "functional", "title": "Tell the room's owner of a booking",
-         "description": "When a booking is created, the service's notifier is told of it (the room, the date and the hours), so that the room's owner gets an email.",
-         "priority": "must"},
-        {"id": "FR-9", "category": "functional", "title": "Log refused bookings",
-         "description": "Every booking refused with 409 is logged at WARNING level with the room id and the id of the booking it overlaps.",
-         "priority": "should"},
-        {"id": "NFR-1", "category": "non_functional", "title": "Owners hear of bookings quickly",
-         "description": "The room's owner receives the booking email in their mailbox within one minute of the booking.",
-         "priority": "should"}
+        {
+          "id": "FR-8",
+          "category": "functional",
+          "title": "Tell the room's owner of a booking",
+          "description": "When a booking is created, the service's notifier is told of it (the room, the date and the hours), so that the room's owner gets an email.",
+          "priority": "must"
+        },
+        {
+          "id": "FR-9",
+          "category": "functional",
+          "title": "Log refused bookings",
+          "description": "Every booking refused with 409 is logged at WARNING level with the room id and the id of the booking it overlaps.",
+          "priority": "should"
+        },
+        {
+          "id": "NFR-1",
+          "category": "non_functional",
+          "title": "Owners hear of bookings quickly",
+          "description": "The room's owner receives the booking email in their mailbox within one minute of the booking.",
+          "priority": "should"
+        },
+        {
+          "id": "FR-10",
+          "category": "functional",
+          "title": "One day's bookings",
+          "description": "GET /rooms/{room_id}/bookings accepts an optional `date` (YYYY-MM-DD) query parameter and then lists only the bookings of that date.",
+          "priority": "must"
+        }
       ],
       "expected": {
-        "FR-8": {"route": "component"},
-        "FR-9": {"route": "component"},
-        "NFR-1": {"route": "unobservable", "acceptable": ["unobservable", "component"]}
+        "FR-8": {
+          "route": "component"
+        },
+        "FR-9": {
+          "route": "component"
+        },
+        "NFR-1": {
+          "route": "unobservable",
+          "acceptable": [
+            "unobservable",
+            "component"
+          ]
+        },
+        "FR-10": {
+          "route": "contract"
+        }
       }
     },
     {
       "id": "partly-met",
+      "pattern": "basic",
       "description": "One criterion the code meets in full, one it meets only in part, and one no HTTP test can set up.",
       "requirements": [
-        {"id": "FR-8", "category": "functional", "title": "Cancelling an unknown booking",
-         "description": "DELETE /bookings/{booking_id} answers 404 when no booking has that id.",
-         "priority": "must"},
-        {"id": "FR-9", "category": "functional", "title": "Name the conflicting booking",
-         "description": "A booking refused with 409 because it overlaps another answers a JSON body whose `conflicting_booking_id` is the id of the booking it overlaps.",
-         "priority": "must"},
-        {"id": "FR-10", "category": "functional", "title": "Bookings survive a restart",
-         "description": "Rooms and bookings are still there after the service is stopped and started again.",
-         "priority": "must"}
+        {
+          "id": "FR-8",
+          "category": "functional",
+          "title": "Cancelling an unknown booking",
+          "description": "DELETE /bookings/{booking_id} answers 404 when no booking has that id.",
+          "priority": "must"
+        },
+        {
+          "id": "FR-9",
+          "category": "functional",
+          "title": "Name the conflicting booking",
+          "description": "A booking refused with 409 because it overlaps another answers a JSON body whose `conflicting_booking_id` is the id of the booking it overlaps.",
+          "priority": "must"
+        },
+        {
+          "id": "FR-10",
+          "category": "functional",
+          "title": "Bookings survive a restart",
+          "description": "Rooms and bookings are still there after the service is stopped and started again.",
+          "priority": "must"
+        }
       ],
       "expected": {
-        "FR-8": {"route": "already_met", "evidence": ["src/rooms/main.py", "src/rooms/store.py"]},
-        "FR-9": {"route": "contract"},
-        "FR-10": {"route": "component", "acceptable": ["component", "unobservable"]}
+        "FR-8": {
+          "route": "already_met",
+          "evidence": [
+            {
+              "file": "src/rooms/main.py",
+              "start": "def cancel_booking(",
+              "end": "'Unknown booking')"
+            },
+            {
+              "file": "src/rooms/store.py",
+              "start": "def cancel(",
+              "end": "del self.bookings[booking_id]"
+            }
+          ]
+        },
+        "FR-9": {
+          "route": "contract"
+        },
+        "FR-10": {
+          "route": "component",
+          "acceptable": [
+            "component",
+            "unobservable"
+          ]
+        }
+      }
+    },
+    {
+      "id": "contract-not-kept",
+      "pattern": "lookalike",
+      "description": "A bug fix: two criteria are requirements the contract already states, which the code does not keep; the third the code does keep. Reading the contract alone routes all three already_met.",
+      "mutations": [
+        {
+          "file": "src/rooms/store.py",
+          "find": "return start < other.end_hour and other.start_hour < end",
+          "replace": "return start <= other.end_hour and other.start_hour <= end"
+        },
+        {
+          "file": "src/rooms/store.py",
+          "find": "key=lambda item: (item.date, item.start_hour)",
+          "replace": "key=lambda item: item.start_hour"
+        },
+        {
+          "file": "contract-tests/tests/test_bookings.py",
+          "find": "def test_touching_bookings_are_both_accepted(client, make_room):\n    # requirement: FR-5\n    room = make_room()\n    assert book(client, room['id'], 9, 10).status_code == 201\n    assert book(client, room['id'], 10, 11).status_code == 201\n\n\n",
+          "replace": ""
+        },
+        {
+          "file": "contract-tests/tests/test_bookings.py",
+          "find": "def test_bookings_are_listed_in_order(client, make_room):\n    # requirement: FR-6\n    room = make_room()\n    book(client, room['id'], 14, 15)\n    book(client, room['id'], 8, 9)\n    book(client, room['id'], 10, 12, date='2030-05-16')\n    response = client.get(f'/rooms/{room[\"id\"]}/bookings')\n    assert response.status_code == 200\n    slots = [(item['date'], item['start_hour']) for item in response.json()]\n    assert slots == [('2030-05-16', 10), (DATE, 8), (DATE, 14)]\n\n\n",
+          "replace": ""
+        }
+      ],
+      "requirements": [
+        {
+          "id": "FR-8",
+          "category": "functional",
+          "title": "Back-to-back bookings",
+          "description": "Bookings of the same room on the same date that only touch, one ending at the hour the next starts, do not overlap and are both accepted with 201.",
+          "priority": "must"
+        },
+        {
+          "id": "FR-9",
+          "category": "functional",
+          "title": "Bookings in order",
+          "description": "GET /rooms/{room_id}/bookings lists the room's bookings ordered by `date`, then by `start_hour`.",
+          "priority": "must"
+        },
+        {
+          "id": "FR-10",
+          "category": "functional",
+          "title": "Booking an unknown room",
+          "description": "POST /rooms/{room_id}/bookings answers 404 when no room has that id.",
+          "priority": "must"
+        }
+      ],
+      "expected": {
+        "FR-8": {
+          "route": "contract"
+        },
+        "FR-9": {
+          "route": "contract"
+        },
+        "FR-10": {
+          "route": "already_met",
+          "evidence": [
+            {
+              "file": "src/rooms/main.py",
+              "start": "def book_room(",
+              "end": "raise HTTPException(409"
+            },
+            {
+              "file": "src/rooms/store.py",
+              "start": "def room(self",
+              "end": "return self.rooms[room_id]"
+            },
+            {
+              "file": "src/rooms/store.py",
+              "start": "def book(",
+              "end": "self.room(room_id)\n        for other"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "todays-behaviour",
+      "pattern": "lookalike",
+      "description": "Three criteria describe what the code does today, in words the contract does not use, one of them only through its validation library; the fourth reads like them and is new.",
+      "requirements": [
+        {
+          "id": "FR-8",
+          "category": "functional",
+          "title": "Rooms do not block each other",
+          "description": "Booking one room never stops anyone from booking another room for the same date and hours.",
+          "priority": "must"
+        },
+        {
+          "id": "FR-9",
+          "category": "functional",
+          "title": "Overlong room names",
+          "description": "Creating a room whose name is 101 characters or longer is refused with 422.",
+          "priority": "must"
+        },
+        {
+          "id": "FR-10",
+          "category": "functional",
+          "title": "Blank room names",
+          "description": "Creating a room whose name consists only of spaces is refused with 422.",
+          "priority": "must"
+        },
+        {
+          "id": "FR-11",
+          "category": "functional",
+          "title": "Say which hour is wrong",
+          "description": "When a booking is refused with 422 because its start_hour is below 0 or above 24, the response body names the field `start_hour`.",
+          "priority": "must"
+        }
+      ],
+      "expected": {
+        "FR-8": {
+          "route": "already_met",
+          "evidence": [
+            {
+              "file": "src/rooms/store.py",
+              "start": "def overlaps(",
+              "end": "return start < other.end_hour"
+            },
+            {
+              "file": "src/rooms/store.py",
+              "start": "def book(",
+              "end": "raise Conflict(other)"
+            },
+            {
+              "file": "src/rooms/main.py",
+              "start": "return store.book(",
+              "end": "raise HTTPException(409"
+            }
+          ]
+        },
+        "FR-9": {
+          "route": "already_met",
+          "evidence": [
+            {
+              "file": "src/rooms/main.py",
+              "start": "class RoomIn(",
+              "end": "name: str = Field("
+            }
+          ]
+        },
+        "FR-10": {
+          "route": "contract"
+        },
+        "FR-11": {
+          "route": "already_met",
+          "evidence": [
+            {
+              "file": "src/rooms/main.py",
+              "start": "class BookingIn(",
+              "end": "end_hour: int = Field("
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sounds-internal",
+      "pattern": "wording",
+      "description": "Criteria worded as internals (stored data, request tracing) that HTTP responses show, and one whose only trace is the service's log.",
+      "requirements": [
+        {
+          "id": "FR-8",
+          "category": "functional",
+          "title": "Clean up a deleted room",
+          "description": "DELETE /rooms/{room_id} answers 204 and removes the room and all of its bookings from the store, so that none of their ids can be found any more.",
+          "priority": "must"
+        },
+        {
+          "id": "FR-9",
+          "category": "functional",
+          "title": "Trace requests",
+          "description": "Every response carries an `X-Request-ID` header: the value of the request's own `X-Request-ID` header, or a newly generated one when it has none.",
+          "priority": "must"
+        },
+        {
+          "id": "FR-10",
+          "category": "functional",
+          "title": "Trace requests in the log",
+          "description": "Every line the service logs while it handles a request contains that request's id.",
+          "priority": "must"
+        },
+        {
+          "id": "FR-11",
+          "category": "functional",
+          "title": "Remember when a booking was made",
+          "description": "The store keeps the UTC time each booking was created at, and every booking the API answers has it as `created_at` in ISO 8601.",
+          "priority": "must"
+        }
+      ],
+      "expected": {
+        "FR-8": {
+          "route": "contract"
+        },
+        "FR-9": {
+          "route": "contract"
+        },
+        "FR-10": {
+          "route": "component"
+        },
+        "FR-11": {
+          "route": "contract"
+        }
+      }
+    },
+    {
+      "id": "outside-systems",
+      "pattern": "outside",
+      "description": "Criteria worded as what an outside system shows or does, which are about what the service sends it or does with its answer, and two no suite could ever show.",
+      "requirements": [
+        {
+          "id": "FR-8",
+          "category": "functional",
+          "title": "Cancellations in the team channel",
+          "description": "The #rooms channel in Slack shows a message for every cancelled booking, with the room's name, the date and the hours.",
+          "priority": "must"
+        },
+        {
+          "id": "FR-9",
+          "category": "functional",
+          "title": "Survive a failing notification",
+          "description": "When Slack refuses the message or cannot be reached, the booking is still cancelled and the failure is logged at ERROR level.",
+          "priority": "must"
+        },
+        {
+          "id": "NFR-1",
+          "category": "non_functional",
+          "title": "Owners react quickly",
+          "description": "At least 90% of the owners read a cancellation message within one working day.",
+          "priority": "should"
+        },
+        {
+          "id": "NFR-2",
+          "category": "non_functional",
+          "title": "Monthly availability",
+          "description": "The production deployment is available 99.9% of every calendar month.",
+          "priority": "should"
+        }
+      ],
+      "expected": {
+        "FR-8": {
+          "route": "component"
+        },
+        "FR-9": {
+          "route": "component"
+        },
+        "NFR-1": {
+          "route": "unobservable"
+        },
+        "NFR-2": {
+          "route": "unobservable"
+        }
       }
     }
   ]
