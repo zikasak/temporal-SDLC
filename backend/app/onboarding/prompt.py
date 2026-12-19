@@ -38,11 +38,29 @@ GUIDANCE = (
     "requirements recorded before with it."
 )
 
+# Whether the project serves HTTP is not known before the first draft: the surfaces are
+# detected after it.
+HTTP_UNKNOWN_GUIDANCE = (
+    "\nRecord an HTTP API only when the code starts an HTTP server and listens on it. A "
+    "project that serves no HTTP, such as a command-line tool, a desktop application or a "
+    "library, has no API in its contract: record no API info, endpoints or schemas, still "
+    "record its language, requirements and architecture, and do not ask the user whether "
+    "to add an HTTP API; the project's tests drive it the way its own tooling does."
+)
+# The project's surfaces were detected and none of them serves HTTP.
+NO_HTTP_GUIDANCE = (
+    "\nThe project serves no HTTP: its tests drive it through the surfaces detected in "
+    "its code, not over HTTP. Its contract has no API: record no API info, endpoints or "
+    "schemas and do not ask about one; keep its language, requirements and architecture "
+    "up to date."
+)
+
 DRAFT_MESSAGE = (
-    "Draft the contract of the service in this repository from its existing code: read "
+    "Draft the contract of the project in this repository from its existing code: read "
     "the code first, record the language with set_language, the requirements, the "
-    "whole HTTP API it serves and its architecture, then briefly describe the draft, say "
-    "what you were unsure about and ask your first questions with ask_user."
+    "whole HTTP API it serves, if it serves HTTP, and its architecture, then briefly "
+    "describe the draft, say what you were unsure about and ask your first questions "
+    "with ask_user."
 )
 
 REVIEW_GUIDANCE = (
@@ -145,8 +163,10 @@ def turn_messages(state: OnboardingState, extra_guidance: str = "",
             f"{json.dumps(state.architecture_structure, ensure_ascii=False)}"
             f"\nRecorded conflicts: {json.dumps(state.conflicts, ensure_ascii=False)}"
             f"\nOpen problems: {json.dumps(onboarding_problems(state), ensure_ascii=False)}")
+    http = (NO_HTTP_GUIDANCE if state.http_surface is False
+            else '' if state.http_surface else HTTP_UNKNOWN_GUIDANCE)
     guidance = (
-        f"{GUIDANCE}{QUESTIONS_GUIDANCE}{REVIEW_GUIDANCE if state.drafted else ''}"
+        f"{GUIDANCE}{http}{QUESTIONS_GUIDANCE}{REVIEW_GUIDANCE if state.drafted else ''}"
         f"{language_guidance(state.language)}{extra_guidance}"
         f"\nSupported languages: {describe_supported()}.{CURRENT_STATE_GUIDANCE}"
     )
