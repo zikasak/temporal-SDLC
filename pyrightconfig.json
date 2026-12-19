@@ -9,6 +9,7 @@
   ],
   "executionEnvironments": [
     { "root": "component-tests", "extraPaths": ["backend"] },
+    { "root": "backend/evals/cases/probes", "extraPaths": ["backend/evals/fixtures/rooms/contract-tests/tests"] },
     { "root": "backend" }
   ]
 }

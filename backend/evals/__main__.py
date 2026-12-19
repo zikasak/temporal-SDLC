@@ -2,21 +2,27 @@
 
     python -m evals check [diagnosis|routing]
     python -m evals run diagnosis|routing [--case ID ...] [--model ADAPTER:MODEL[:THINKING]]
-                                          [--name NAME] [--concurrency N] [--local] [--keep]
+                                          [--repeat N] [--name NAME] [--concurrency N]
+                                          [--local] [--keep]
+
+`run` exits with 1 when a case did not run (a provider's limit, Docker, the fixture): its
+scores then cover only the others.
 """
 import argparse
 import asyncio
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from evals import diagnosis, fixtures, routing
+from app.config import GENERATED_CODE_DIR
+from evals import diagnosis, fixtures, routing, scoring
 
 STAGES = {module.STAGE: module for module in (diagnosis, routing)}
 RESULTS = Path(__file__).resolve().parents[1] / 'data' / 'evals'
@@ -63,25 +69,42 @@ def override_model(spec: str, thinking: str) -> None:
     docker_agents.get_workflow_settings = chosen
 
 
-def make_task(stage: str, cases: dict[str, dict[str, Any]], fixture: str, keep: bool):
+async def chosen_model(stage: str) -> dict[str, Any]:
+    """The model the stage's agent will run with, saved or given: a result that only says
+    "saved settings" could not be compared with one after they changed."""
+    from app import docker_agents
+
+    return (await docker_agents.get_workflow_settings(cast(Any, stage))).model_dump(mode='json')
+
+
+def make_task(stage: str, cases: dict[str, dict[str, Any]], fixture: str, keep: bool,
+              run: str = ''):
     module = STAGES[stage]
 
     async def task(*, item: Any, **_: Any) -> dict[str, Any]:
-        data = item.input if hasattr(item, 'input') else item['input']
-        case = cases.get(data['case'])
-        if case is None:
-            return {'error': f'No local case {data["case"]}'}
-        session_id = f'eval-{stage}-{case["id"]}-{uuid.uuid4().hex[:8]}'
+        case = cases[scoring.attribute(item, 'input')['case']]
+        # As a delivery's session is named: the ID reaches the agent's container, and a
+        # case's own id tells its label.
+        session_id = f'requirements-session-{uuid.uuid4().hex}'
+        session_dir = GENERATED_CODE_DIR / session_id
         started = time.monotonic()
         try:
-            output = await module.run(case, fixture, session_id)
-        except Exception as exc:  # noqa: BLE001 - a failed run is scored, not raised
-            output = {'error': f'{type(exc).__name__}: {exc}'[:2000]}
+            output = await module.run(case, fixture, session_id, session_dir)
+        except Exception as exc:  # noqa: BLE001 - a failed run is reported, not raised
+            output = {'error': f'{type(exc).__name__}: {exc}'[:2000],
+                      scoring.NOT_RUN: scoring.not_run(exc)}
         finally:
             if not keep:
-                module.cleanup(session_id)
-        return {**output, 'session_id': session_id,
-                'seconds': round(time.monotonic() - started, 1)}
+                shutil.rmtree(session_dir, ignore_errors=True)
+        output = {**output, 'session_id': session_id,
+                  'seconds': round(time.monotonic() - started, 1)}
+        # As it goes: a run that is stopped has still paid for what it finished.
+        RESULTS.mkdir(parents=True, exist_ok=True)
+        with (RESULTS / f'{stage}-outputs.jsonl').open('a') as outputs:
+            outputs.write(json.dumps({'run': run, 'case': case['id'], 'output': output},
+                                     default=str) + '\n')
+        print(f'{stage}/{case["id"]}: {output["seconds"]} s', flush=True)
+        return output
     return task
 
 
@@ -103,8 +126,7 @@ async def run_local(stage: str, items: list[dict[str, Any]], task, concurrency: 
         return LocalResult(item, output, module.evaluate(
             input=item['input'], output=output, expected_output=item['expected_output']))
 
-    results = await asyncio.gather(*(one(item) for item in items))
-    return results, module.summarize(item_results=results)
+    return await asyncio.gather(*(one(item) for item in items))
 
 
 def sync_dataset(client, stage: str, items: dict[str, dict[str, Any]]) -> list[Any]:
@@ -125,24 +147,32 @@ def sync_dataset(client, stage: str, items: dict[str, dict[str, Any]]) -> list[A
     return [item for item in dataset.items if item.id in items]
 
 
-def report(stage: str, results: list[Any], summary: list[Any], name: str) -> None:
-    print(f'\n{stage} — {name}')
-    for result in results:
-        data = result.item.input if hasattr(result.item, 'input') else result.item['input']
-        values = ', '.join(f'{score.name}={score.value:g}' for score in result.evaluations
-                           if isinstance(score.value, (int, float)))
-        error = (result.output or {}).get('error') if isinstance(result.output, dict) else None
-        print(f'  {data["case"]:<32} {values}' + (f'\n      error: {error[:300]}' if error else ''))
+def report(stage: str, results: list[Any], summary: list[Any], run: dict[str, Any]) -> None:
+    """Print each case's runs and the summary over all of them, and keep them in a file."""
+    print(f'\n{stage} — {run["name"]}')
+    for case, passes in scoring.by_case(results).items():
+        print(f'  {case:<32} {sum(passes):g}/{len(passes)} passed')
+        for result in results:
+            if scoring.attribute(result.item, 'input')['case'] != case:
+                continue
+            output = result.output if isinstance(result.output, dict) else {}
+            if scoring.values(result).get('passed') != 1:
+                wrong = '; '.join(f'{score.name}={score.value:g}'
+                                  + (f' ({score.comment})' if score.comment else '')
+                                  for score in result.evaluations if score.name != 'passed')
+                print(f'      {output.get("session_id", "")}: {wrong}'[:600])
+    print()
     for score in summary:
         print(f'  {score.name:<28} {score.value:.3f}  {score.comment or ""}')
     RESULTS.mkdir(parents=True, exist_ok=True)
     path = RESULTS / f'{stage}-{time.strftime("%Y%m%d-%H%M%S")}.json'
     path.write_text(json.dumps({
-        'name': name, 'stage': stage,
+        **run, 'stage': stage,
         'summary': [{'name': score.name, 'value': score.value, 'comment': score.comment}
                     for score in summary],
-        'items': [{'input': result.item.input if hasattr(result.item, 'input')
-                   else result.item['input'], 'output': result.output,
+        'items': [{'input': scoring.attribute(result.item, 'input'),
+                   'expected_output': scoring.attribute(result.item, 'expected_output'),
+                   'output': result.output,
                    'scores': [{'name': score.name, 'value': score.value,
                                'comment': score.comment} for score in result.evaluations]}
                   for result in results]}, indent=2, default=str))
@@ -155,40 +185,48 @@ def run(args: argparse.Namespace) -> int:
     stage = args.stage
     module = STAGES[stage]
     fixture, cases = fixtures.load_cases(stage)
-    if args.case:
-        unknown = set(args.case) - {case['id'] for case in cases}
-        if unknown:
-            sys.exit(f'Unknown cases: {", ".join(sorted(unknown))}')
-        cases = [case for case in cases if case['id'] in args.case]
+    by_id = {case['id']: case for case in cases}
+    if unknown := set(args.case or ()) - set(by_id):
+        sys.exit(f'Unknown cases: {", ".join(sorted(unknown))}')
     if args.model:
         override_model(args.model, args.thinking)
-    by_id = {case['id']: case for case in cases}
-    task = make_task(stage, by_id, fixture, args.keep)
-    items = {item_id(stage, case['id']): module.dataset_item(case) for case in cases}
-    name = args.name or f'{stage} {args.model or "saved settings"}'
+    model = asyncio.run(chosen_model(stage))
+    items = {item_id(stage, case['id']): module.dataset_item(case, fixture) for case in cases}
+    selected = [item_id(stage, case) for case in dict.fromkeys(args.case or by_id)]
+    name = args.name or f'{stage} {model["adapter"]}:{model["model"]}'
+    task = make_task(stage, by_id, fixture, args.keep, name)
     client = None if args.local else tracing_client()
-    if client is None:
-        if not args.local:
-            print('Langfuse is not configured: running locally, nothing is uploaded.')
-        results, summary = asyncio.run(run_local(stage, list(items.values()), task,
-                                                 args.concurrency))
-        report(stage, results, summary, name)
-        return 0
+    if client is None and not args.local:
+        print('Langfuse is not configured: running locally, nothing is uploaded.')
     # Every case is synced, so the dataset stays whole when a run takes only some.
-    synced = sync_dataset(client, stage, {item_id(stage, case['id']): module.dataset_item(case)
-                                          for case in fixtures.load_cases(stage)[1]})
-    data = [item for item in synced if item.id in items]
-    result = client.run_experiment(
-        name=name, description=f'Eval of the {stage} stage over backend/evals/cases.',
-        data=data, task=task, evaluators=[module.evaluate],
-        run_evaluators=[module.summarize], max_concurrency=args.concurrency,
-        metadata={'stage': stage, 'model': args.model or 'saved settings',
-                  'thinking': args.thinking})
-    client.flush()
-    report(stage, result.item_results, result.run_evaluations, name)
-    if result.experiment_url:
-        print(f'  langfuse: {result.experiment_url}')
-    return 0
+    synced = sync_dataset(client, stage, items) if client else []
+    results: list[Any] = []
+    for number in range(1, args.repeat + 1):
+        if client is None:
+            results += asyncio.run(run_local(stage, [items[item] for item in selected], task,
+                                             args.concurrency))
+            continue
+        # Each repetition is an experiment of its own: one holds a case once.
+        result = client.run_experiment(
+            name=name if args.repeat == 1 else f'{name} {number}/{args.repeat}',
+            description=f'Eval of the {stage} stage over backend/evals/cases.',
+            data=[item for item in synced if item.id in selected], task=task,
+            evaluators=[module.evaluate], run_evaluators=[module.summarize],
+            max_concurrency=args.concurrency,
+            metadata={'stage': stage, 'repeat': f'{number}/{args.repeat}',
+                      **{key: str(value) for key, value in model.items()}})
+        client.flush()
+        results += result.item_results
+        if result.experiment_url:
+            print(f'  langfuse: {result.experiment_url}')
+    report(stage, results, module.summarize(item_results=results),
+           {'name': name, 'model': model, 'repeat': args.repeat})
+    # The client drops an item whose task raised: it did not run either.
+    missing = (args.repeat * len(selected)
+               - sum('passed' in scoring.values(result) for result in results))
+    if missing:
+        print(f'\n{missing} runs did not take place and are not in the scores above.')
+    return 1 if missing else 0
 
 
 def main() -> int:
@@ -202,6 +240,8 @@ def main() -> int:
     running.add_argument('--model', help='adapter:model instead of the saved settings, '
                          'e.g. openai:gpt-5.5 or pi:anthropic/claude-sonnet-5')
     running.add_argument('--thinking', default='default', help='thinking level with --model')
+    running.add_argument('--repeat', type=int, default=1, metavar='N',
+                         help='run each case N times: one pass can be luck')
     running.add_argument('--name', help='the experiment run name')
     running.add_argument('--concurrency', type=int, default=2,
                          help='agents at once; each takes up to 4 GB and two CPUs')
@@ -209,6 +249,8 @@ def main() -> int:
     running.add_argument('--keep', action='store_true',
                          help='keep each session directory for inspection')
     args = parser.parse_args()
+    if args.command == 'run' and args.repeat < 1:
+        parser.error('--repeat takes at least 1')
     if args.command == 'check' or args.local:
         # Before the application reads it: neither the run nor its agents send traces.
         os.environ['LANGFUSE_TRACING_ENABLED'] = 'false'
