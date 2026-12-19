@@ -1,0 +1,51 @@
+[
+  {
+    "id": "FR-1",
+    "category": "functional",
+    "title": "Create a room",
+    "description": "POST /rooms with a `name` of 1 to 100 characters and an integer `capacity` of at least 1 creates a room and answers 201 with the room: its `id`, `name` and `capacity`. A body that breaks these rules answers 422.",
+    "priority": "must"
+  },
+  {
+    "id": "FR-2",
+    "category": "functional",
+    "title": "List rooms",
+    "description": "GET /rooms answers 200 with every room, each with its `id`, `name` and `capacity`.",
+    "priority": "must"
+  },
+  {
+    "id": "FR-3",
+    "category": "functional",
+    "title": "Get a room",
+    "description": "GET /rooms/{room_id} answers 200 with the room, or 404 when no room has that id.",
+    "priority": "must"
+  },
+  {
+    "id": "FR-4",
+    "category": "functional",
+    "title": "Book a room",
+    "description": "POST /rooms/{room_id}/bookings with a `date` (YYYY-MM-DD) and integer `start_hour` and `end_hour` from 0 to 24, where `start_hour` is before `end_hour`, books the room for those hours and answers 201 with the booking: its `id`, `room_id`, `date`, `start_hour` and `end_hour`. It answers 404 when no room has that id, and 422 when the body breaks these rules.",
+    "priority": "must"
+  },
+  {
+    "id": "FR-5",
+    "category": "functional",
+    "title": "No double booking",
+    "description": "A booking whose hours overlap those of an existing booking of the same room on the same date is refused with 409. Hours are half-open: bookings that only touch (one ends at the hour the next starts) do not overlap and are both accepted. The same hours in another room or on another date never conflict.",
+    "priority": "must"
+  },
+  {
+    "id": "FR-6",
+    "category": "functional",
+    "title": "List a room's bookings",
+    "description": "GET /rooms/{room_id}/bookings answers 200 with the room's bookings ordered by `date`, then by `start_hour`, or 404 when no room has that id.",
+    "priority": "must"
+  },
+  {
+    "id": "FR-7",
+    "category": "functional",
+    "title": "Cancel a booking",
+    "description": "DELETE /bookings/{booking_id} cancels the booking and answers 204 with no body; its hours can then be booked again. It answers 404 when no booking has that id.",
+    "priority": "must"
+  }
+]

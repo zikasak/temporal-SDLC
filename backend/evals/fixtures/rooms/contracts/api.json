@@ -1,0 +1,59 @@
+{
+  "info": {"title": "Rooms", "version": "1.0.0",
+           "description": "Book meeting rooms by the hour.", "auth": "none"},
+  "schemas": [
+    {"name": "RoomInput", "description": "A room to create.", "properties": [
+      {"name": "name", "type": "string", "required": true, "array": false,
+       "description": "1 to 100 characters."},
+      {"name": "capacity", "type": "integer", "required": true, "array": false,
+       "description": "At least 1."}]},
+    {"name": "Room", "description": "A room.", "properties": [
+      {"name": "id", "type": "integer", "required": true, "array": false},
+      {"name": "name", "type": "string", "required": true, "array": false},
+      {"name": "capacity", "type": "integer", "required": true, "array": false}]},
+    {"name": "BookingInput", "description": "Hours of a room to book.", "properties": [
+      {"name": "date", "type": "string", "required": true, "array": false, "format": "date"},
+      {"name": "start_hour", "type": "integer", "required": true, "array": false,
+       "description": "0 to 24, before end_hour."},
+      {"name": "end_hour", "type": "integer", "required": true, "array": false,
+       "description": "0 to 24, after start_hour."}]},
+    {"name": "Booking", "description": "A booking of a room.", "properties": [
+      {"name": "id", "type": "integer", "required": true, "array": false},
+      {"name": "room_id", "type": "integer", "required": true, "array": false},
+      {"name": "date", "type": "string", "required": true, "array": false, "format": "date"},
+      {"name": "start_hour", "type": "integer", "required": true, "array": false},
+      {"name": "end_hour", "type": "integer", "required": true, "array": false}]}
+  ],
+  "endpoints": [
+    {"method": "POST", "path": "/rooms", "summary": "Create a room", "description": "",
+     "tag": "rooms", "parameters": [], "request_schema": "RoomInput", "response_status": 201,
+     "response_schema": "Room", "response_array": false, "error_statuses": [422],
+     "requirement_ids": ["FR-1"]},
+    {"method": "GET", "path": "/rooms", "summary": "List rooms", "description": "",
+     "tag": "rooms", "parameters": [], "request_schema": null, "response_status": 200,
+     "response_schema": "Room", "response_array": true, "error_statuses": [],
+     "requirement_ids": ["FR-2"]},
+    {"method": "GET", "path": "/rooms/{room_id}", "summary": "Get a room", "description": "",
+     "tag": "rooms", "parameters": [{"name": "room_id", "location": "path", "type": "integer",
+     "required": true}], "request_schema": null, "response_status": 200,
+     "response_schema": "Room", "response_array": false, "error_statuses": [404],
+     "requirement_ids": ["FR-3"]},
+    {"method": "POST", "path": "/rooms/{room_id}/bookings", "summary": "Book a room",
+     "description": "Refused with 409 when the hours overlap a booking of the room on that date.",
+     "tag": "bookings", "parameters": [{"name": "room_id", "location": "path",
+     "type": "integer", "required": true}], "request_schema": "BookingInput",
+     "response_status": 201, "response_schema": "Booking", "response_array": false,
+     "error_statuses": [404, 409, 422], "requirement_ids": ["FR-4", "FR-5"]},
+    {"method": "GET", "path": "/rooms/{room_id}/bookings", "summary": "List a room's bookings",
+     "description": "Ordered by date, then start_hour.", "tag": "bookings",
+     "parameters": [{"name": "room_id", "location": "path", "type": "integer",
+     "required": true}], "request_schema": null, "response_status": 200,
+     "response_schema": "Booking", "response_array": true, "error_statuses": [404],
+     "requirement_ids": ["FR-6"]},
+    {"method": "DELETE", "path": "/bookings/{booking_id}", "summary": "Cancel a booking",
+     "description": "", "tag": "bookings", "parameters": [{"name": "booking_id",
+     "location": "path", "type": "integer", "required": true}], "request_schema": null,
+     "response_status": 204, "response_schema": null, "response_array": false,
+     "error_statuses": [404], "requirement_ids": ["FR-7"]}
+  ]
+}
