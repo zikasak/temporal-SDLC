@@ -70,9 +70,11 @@ def check(proposal: Proposal) -> None:
     if not _START.search(proposal.dockerfile):
         raise ValueError('The runner Dockerfile needs a CMD or ENTRYPOINT that runs the '
                          'run script, which writes JUnit XML to $REPORT_DIR (/reports).')
-    if 'run-tests.sh' not in proposal.dockerfile:
-        raise ValueError('The runner Dockerfile must copy and run run-tests.sh, the run '
-                         'script named in its entry.')
+    run_script = f'{runner_dir(proposal.name)}/run-tests.sh'
+    if run_script not in proposal.dockerfile:
+        raise ValueError(f'The runner Dockerfile must copy {run_script} and run it. It is '
+                         'built with the repository root as its context, so every COPY '
+                         'source is a path from the repository root.')
     if not proposal.tests or len(proposal.tests) > MAX_TESTS:
         raise ValueError(f'Give a smoke test: 1 to {MAX_TESTS} test files.')
     for path, text in proposal.tests.items():

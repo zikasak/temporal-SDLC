@@ -89,7 +89,14 @@ an http surface; a project without one routes nothing to `contract`.
 
 For a full onboarding the LLM detects the surfaces (`draft_onboarding_surfaces`, tool
 `propose_surface`), and `surfaces/drafting.py` turns them into `.sdlc/surfaces.yaml`, each
-command surface's runner Dockerfile, `run-tests.sh`, `AUTHORING.md` and smoke test. Before
+command surface's runner Dockerfile, `run-tests.sh`, `AUTHORING.md` and smoke test. A runner
+is built with the repository root as its context, so its Dockerfile copies
+`.sdlc/runners/<name>/run-tests.sh` by that path (a proposal that does not is refused), and
+it runs without a network, so it fetches its dependencies while it is built. The http
+surface's `test_glob` is the language suite's glob under `contract-tests/`. The contract
+is drafted before the surfaces are known: the drafting LLM records an API only for code
+that serves HTTP, and once no http surface was detected its later turns get no API tools
+but `set_language`. Before
 the delivery starts, `smoke_test_surfaces` builds and runs each one in the sandbox without
 waiting for approval; one that fails or writes no JUnit XML is excluded from the files and
 reported in the session's `surfaces`. Without an http surface the session has no API

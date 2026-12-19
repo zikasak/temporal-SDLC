@@ -43,6 +43,8 @@ from app.tracing import langchain_config
 # The requirements tools of a task's interview that an onboarding has no use for: it has
 # no task kind and ends no requirement of an earlier contract.
 UNUSED_TOOLS = ("set_task_kind", "retire_requirement", "keep_requirement")
+# The API design tools a project that serves no HTTP keeps: it has a language, no API.
+NO_HTTP_API_TOOLS = ("set_language",)
 # How much of the model's summary of an architecture fix goes into the reply.
 SUMMARY_CHARS = 2000
 
@@ -134,9 +136,11 @@ async def onboarding_turn(state: OnboardingState) -> dict[str, Any]:
     if task_flow_id:
         requirements.persist = partial(_store_drafts, task_flow_id)
     asked = question_tools.QuestionsContext()
+    api_tools = [item for item in api_design_tools.build(api)
+                 if state.http_surface is not False or item.name in NO_HTTP_API_TOOLS]
     tools = [*(item for item in requirements_tools.build(requirements)
                if item.name not in UNUSED_TOOLS),
-             *api_design_tools.build(api), *architecture_tools.build(architecture),
+             *api_tools, *architecture_tools.build(architecture),
              *question_tools.build(asked), *repository,
              *requirements_read_tools.build(task_flow_id), *skills.tools]
     started = time.perf_counter()
@@ -299,9 +303,11 @@ def _http_glob(language: str | None) -> str:
     from app.languages import UnsupportedLanguage, get_language
 
     try:
-        return get_language(language or '').test_suite.test_glob
+        # The suite's glob is within its project, which the http surface's tests_dir is.
+        glob = get_language(language or '').test_suite.test_glob
     except UnsupportedLanguage:
-        return f'{surface_drafting.HTTP_TESTS_DIR}/**/*'
+        glob = '**/*'
+    return f'{surface_drafting.HTTP_TESTS_DIR}/{glob}'
 
 
 @activity.defn
