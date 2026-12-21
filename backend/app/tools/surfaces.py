@@ -59,7 +59,8 @@ def build(ctx: SurfacesContext) -> list[BaseTool]:
         authoring: Annotated[str, "A command surface's AUTHORING.md; empty for http."] = "",
         tests: Annotated[dict[str, str] | None,
                          "A command surface's smoke test: file path within its tests "
-                         "directory to the file's text."] = None,
+                         "directory (`smoke.rs`, not `tests/<name>/smoke.rs`) to the "
+                         "file's text."] = None,
         test_glob: Annotated[str, "Glob of the surface's test files, such as "
                                   "`tests/<name>/**/*.sh`."] = "",
     ) -> str:

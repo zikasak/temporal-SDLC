@@ -49,6 +49,13 @@ def tests_dir(name: str) -> str:
     return f'tests/{name}'
 
 
+def test_path(name: str, path: str) -> str:
+    """A smoke test's path within the surface's tests directory. The LLM gives it either
+    there or from the repository root, as `tests/<name>/smoke.rs`, which would otherwise
+    land in `tests/<name>/tests/<name>/`, where the run script does not look."""
+    return path.removeprefix(f'{tests_dir(name)}/')
+
+
 def check(proposal: Proposal) -> None:
     """Raise ValueError, saying why in words the LLM can act on, for an unusable proposal."""
     if not NAME.fullmatch(proposal.name):
@@ -84,6 +91,9 @@ def check(proposal: Proposal) -> None:
                 or len(text) > MAX_FILE_CHARS):
             raise ValueError(f'The test path {path[:80]!r} must be a relative path inside the '
                              'surface\'s tests directory.')
+    paths = [test_path(proposal.name, path) for path in proposal.tests]
+    if len(set(paths)) != len(paths):
+        raise ValueError(f'Give each test file its own path within {tests_dir(proposal.name)}/.')
 
 
 def _entry(proposal: Proposal, http_glob: str) -> dict[str, Any]:
@@ -123,7 +133,8 @@ def build_files(proposals: list[Proposal], http_glob: str = f'{HTTP_TESTS_DIR}/*
             files[f'{directory}/run-tests.sh'] = proposal.run_script.rstrip() + '\n'
             files[f'{directory}/AUTHORING.md'] = proposal.authoring.rstrip() + '\n'
             for path, text in proposal.tests.items():
-                files[f'{tests_dir(proposal.name)}/{path}'] = text.rstrip() + '\n'
+                files[f'{tests_dir(proposal.name)}/{test_path(proposal.name, path)}'] = (
+                    text.rstrip() + '\n')
     files[DESCRIPTOR_PATH] = yaml.safe_dump({'surfaces': entries}, sort_keys=False,
                                             default_flow_style=False)
     read = parse(files[DESCRIPTOR_PATH])
