@@ -94,6 +94,17 @@ def check(proposal: Proposal) -> None:
     paths = [test_path(proposal.name, path) for path in proposal.tests]
     if len(set(paths)) != len(paths):
         raise ValueError(f'Give each test file its own path within {tests_dir(proposal.name)}/.')
+    # Cargo compiles tests/<name>/main.rs as the `<name>` integration-test target and
+    # nothing else in that directory, so a runner that runs `cargo test --test <name>`
+    # needs the smoke test at main.rs: under any other name it is never built, and the
+    # surface would fail its smoke test in the sandbox.
+    if re.search(rf'--test[=\s]+{re.escape(proposal.name)}(?![\w-])',
+                 f'{proposal.dockerfile}\n{proposal.run_script}'):
+        if 'main.rs' not in {test_path(proposal.name, path) for path in proposal.tests}:
+            raise ValueError(
+                f'The runner runs `cargo test --test {proposal.name}`, but Cargo builds '
+                f'only `{tests_dir(proposal.name)}/main.rs` as that target. Name the smoke '
+                f'test `main.rs`, or run the test files another way.')
 
 
 def _entry(proposal: Proposal, http_glob: str) -> dict[str, Any]:
