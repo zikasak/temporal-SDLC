@@ -28,8 +28,12 @@ GUIDANCE = (
     "is built with network access but runs without any, so fetch every dependency and "
     "compile what can be compiled while it is built, and run offline (such as cargo "
     "--offline, or a dependency cache baked into the image). The tests live in "
-    "tests/<name>/; mind the build tool's own conventions for that directory (Cargo, for "
-    "one, builds tests/*.rs and tests/*/main.rs as integration tests). run-tests.sh drives "
+    "tests/<name>/; mind the build tool's own conventions for that directory, and name the "
+    "smoke test file to match them: Cargo, for one, builds tests/*.rs and tests/*/main.rs "
+    "as integration tests, so `cargo test --test <name>` runs only tests/<name>/main.rs. "
+    "Match the project's real entry point too: an integration test cannot `use` a "
+    "binary-only crate (a src/main.rs and no src/lib.rs), so such a runner must drive the "
+    "built binary instead. run-tests.sh drives "
     "the application however the "
     "repository's own tooling does and writes JUnit XML into $REPORT_DIR (/reports, which "
     "the Dockerfile makes writable for its user); an AUTHORING.md telling a test author how "
@@ -59,8 +63,9 @@ def build(ctx: SurfacesContext) -> list[BaseTool]:
         authoring: Annotated[str, "A command surface's AUTHORING.md; empty for http."] = "",
         tests: Annotated[dict[str, str] | None,
                          "A command surface's smoke test: file path within its tests "
-                         "directory (`smoke.rs`, not `tests/<name>/smoke.rs`) to the "
-                         "file's text."] = None,
+                         "directory, relative to it (`main.rs`, not `tests/<name>/main.rs`), "
+                         "to the file's text. Name the file as the build tool's test "
+                         "conventions require."] = None,
         test_glob: Annotated[str, "Glob of the surface's test files, such as "
                                   "`tests/<name>/**/*.sh`."] = "",
     ) -> str:

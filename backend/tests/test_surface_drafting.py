@@ -58,6 +58,36 @@ def test_two_smoke_tests_at_the_same_path_are_refused():
         drafting.check(proposal)
 
 
+RUNS_SURFACE_TARGET = '#!/usr/bin/env bash\ncargo test --offline --test rust-modules\n'
+RUNS_OTHER_TARGET = '#!/usr/bin/env bash\ncargo test --offline --test other\n'
+
+
+def test_a_cargo_test_target_requires_its_main_rs():
+    # cargo test --test <name> only resolves tests/<name>/main.rs, so a smoke test named
+    # anything else is never compiled and the surface fails its smoke test in the sandbox.
+    proposal = _command(RUNNER)
+    proposal.run_script = RUNS_SURFACE_TARGET
+    proposal.tests = {'smoke.rs': '#[test]\nfn works() {}\n'}
+    with pytest.raises(ValueError, match='main.rs'):
+        drafting.check(proposal)
+
+
+def test_a_cargo_test_target_with_main_rs_is_accepted():
+    proposal = _command(RUNNER)
+    proposal.run_script = RUNS_SURFACE_TARGET
+    proposal.tests = {'main.rs': '#[test]\nfn works() {}\n'}
+    drafting.check(proposal)
+
+
+def test_a_cargo_target_other_than_the_surface_is_not_policed():
+    # --test <other> names a target outside the surface's tests directory, such as the
+    # project's own tests; the surface's smoke test files are not that target.
+    proposal = _command(RUNNER)
+    proposal.run_script = RUNS_OTHER_TARGET
+    proposal.tests = {'smoke.rs': '#[test]\nfn works() {}\n'}
+    drafting.check(proposal)
+
+
 @pytest.mark.parametrize('language, test_file', [
     ('rust', 'contract-tests/tests/orders.rs'),
     ('python', 'contract-tests/tests/test_orders.py'),
