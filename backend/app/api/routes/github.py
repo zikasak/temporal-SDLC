@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.errors import http_error
+from app.api.routes.auth import require_permission
 from app.config import GITHUB_ALLOWED_ORIGINS, GITHUB_WEBHOOK_URL
 from app.delivery import service as delivery_service
 from app.github import service, storage, webhooks
@@ -83,7 +84,8 @@ async def get_connection():
 
 
 @router.put("/connection")
-async def connect(body: dict = Depends(mutation_body)):
+async def connect(body: dict = Depends(mutation_body),
+                  _: dict = Depends(require_permission("github.configure"))):
     app_id, private_key, account, webhook_secret = (
         body.get(key) for key in ("app_id", "private_key", "account", "webhook_secret"))
     if (not {"app_id", "private_key"} <= set(body)
@@ -106,7 +108,8 @@ async def connect(body: dict = Depends(mutation_body)):
 
 
 @router.post("/connection/manifest")
-async def connect_created_app(body: dict = Depends(mutation_body)):
+async def connect_created_app(body: dict = Depends(mutation_body),
+                                 _: dict = Depends(require_permission("github.configure"))):
     code = body.get("code")
     if set(body) != {"code"} or not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,200}", code):
         raise HTTPException(422, "Provide the code GitHub returned after creating the app.")
@@ -117,7 +120,8 @@ async def connect_created_app(body: dict = Depends(mutation_body)):
 
 
 @router.post("/connection/check")
-async def check_connection(request: Request, body: dict = Depends(mutation_body)):
+async def check_connection(request: Request, body: dict = Depends(mutation_body),
+                            _: dict = Depends(require_permission("github.configure"))):
     if body:
         raise HTTPException(422, "Send an empty JSON object.")
     try:
@@ -127,7 +131,8 @@ async def check_connection(request: Request, body: dict = Depends(mutation_body)
 
 
 @router.delete("/connection", status_code=204)
-async def disconnect(body: dict = Depends(mutation_body)):
+async def disconnect(body: dict = Depends(mutation_body),
+                         _: dict = Depends(require_permission("github.configure"))):
     if body:
         raise HTTPException(422, "Send an empty JSON object.")
     try:

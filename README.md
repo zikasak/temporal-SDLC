@@ -55,6 +55,30 @@ Sign-in sessions are kept on the server and renewed with rotating refresh tokens
 
 Tokens issued before sessions were tracked are rejected, so every user signs in once again after upgrading.
 
+### Roles and permissions
+
+The first account is an administrator. Administrators have every permission and manage
+the other accounts on the Users page: they register accounts, promote or demote users to
+and from administrator, and grant or revoke individual permissions. The last
+administrator cannot be demoted, so an instance always keeps one. A non-administrator
+has only the permissions granted to them; each is enforced by the backend on the
+request, not just hidden in the interface. The permissions are:
+
+| Permission | Allows |
+| --- | --- |
+| `flows.delete` | Removing a task flow |
+| `settings.change` | Changing the workflow and agent settings |
+| `settings.change_endpoint` | Changing the OpenAI endpoint |
+| `settings.change_build_cache` | Changing the build-cache registry |
+| `onboarding.start` | Starting an onboarding |
+| `requirements.start` | Starting a requirements session |
+| `github.configure` | Configuring the GitHub connection |
+| `skills.manage` | Managing the global skills |
+| `surfaces.decide` | Approving or rejecting surface runner code |
+
+The same changes can be made from the host with `python -m app.auth.users promote`,
+`demote`, `grant` and `revoke` (see `python -m app.auth.users --help`).
+
 Each task flow's requirements are kept in PostgreSQL (the requirements store): a baseline per repository and branch, synced from the branch's `contracts/requirements.json` when a requirements or onboarding flow starts, and the flow's own changes on top of it. Its setting, in `backend/.env`:
 
 | Setting | Default | Meaning |

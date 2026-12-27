@@ -133,13 +133,18 @@ async def database(monkeypatch, endpoint_table):
 
 @pytest.fixture
 def signed_in(monkeypatch):
-    """The signed-in user: the administrator (the first user) unless changed."""
-    user = {'id': ADMIN_ID, 'login': 'admin@example.com'}
+    """The signed-in user: the administrator unless changed. `granted` holds the
+    permissions a non-administrator account has been granted in the test."""
+    user = {'id': ADMIN_ID, 'login': 'admin@example.com', 'granted': set()}
 
-    async def first_user_id():
-        return ADMIN_ID
+    async def get_user_by_id(user_id):
+        return {'id': user_id, 'is_admin': user_id == ADMIN_ID}
 
-    monkeypatch.setattr(settings_routes.auth_storage, 'first_user_id', first_user_id)
+    async def get_permissions(user_id):
+        return sorted(user['granted']) if user_id == OTHER_ID else []
+
+    monkeypatch.setattr(settings_routes.auth_storage, 'get_user_by_id', get_user_by_id)
+    monkeypatch.setattr(settings_routes.auth_storage, 'get_permissions', get_permissions)
     return user
 
 
@@ -359,7 +364,10 @@ async def test_only_the_administrator_changes_the_endpoint(
                                                        'openai_endpoint': section})
         assert response.status_code == 403
     assert database['chat']['adapter'] == 'openai'
-    # Without the section, their workflow settings are saved and the endpoint is kept.
+    # Workflow settings are a permission too: without it they are refused as well.
+    response = await client.put('/settings', json={'workflows': _all_pi(workflows)})
+    assert response.status_code == 403
+    signed_in['granted'].add('settings.change')
     response = await client.put('/settings', json={'workflows': _all_pi(workflows)})
     assert response.status_code == 200
     assert response.json()['openai_endpoint'] == {'display_name': None}
@@ -516,3 +524,26 @@ async def test_build_cache_registry_is_the_administrators_and_never_shows_its_pa
     signed_in['id'] = ADMIN_ID
     assert (await client.delete('/settings/build-cache')).json()['address'] is None
     assert endpoint_table['registry'] is None
+
+
+async def test_endpoint_only_save_needs_only_the_endpoint_permission(
+        database, client, signed_in, endpoint_table, endpoint_server):
+    # The endpoint form resends the saved workflows unchanged: with only
+    # settings.change_endpoint, saving the endpoint must not demand settings.change.
+    signed_in['id'] = OTHER_ID
+    signed_in['granted'].add('settings.change_endpoint')
+    workflows = (await client.get('/settings')).json()['workflows']
+    response = await client.put('/settings', json={
+        'workflows': workflows,
+        'openai_endpoint': {'base_url': 'https://remote.test/v1/', 'api_key': 'new-key',
+                            'display_name': 'Remote'}})
+    assert response.status_code == 200, response.text
+    assert response.json()['openai_endpoint'] == {'base_url': 'https://remote.test/v1/',
+                                                  'display_name': 'Remote', 'api_key_set': True}
+    assert database['chat']['adapter'] == 'openai'  # workflows were kept as saved
+    # Changing a workflow at the same time still needs settings.change.
+    changed = {**workflows, 'chat': {'adapter': 'pi', 'model': 'openai/saved-pi-model',
+                                     'thinking_level': 'high'}}
+    response = await client.put('/settings', json={'workflows': changed,
+                                                   'openai_endpoint': None})
+    assert response.status_code == 403

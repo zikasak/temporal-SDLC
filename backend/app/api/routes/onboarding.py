@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from app.api.errors import http_error
-from app.api.routes.auth import require_user
+from app.api.routes.auth import require_permission, require_user
 from app.api.routes.github import RepositoryInput
 from app.api.routes.requirements import (
     AgentAnswersBody, AnswersBody, FindingsInstructionsBody, ForkBody, MessageBody,
@@ -36,7 +36,8 @@ def _check_session_id(session_id: str) -> None:
 
 
 @router.post("", status_code=201)
-async def create_session(body: CreateBody):
+async def create_session(body: CreateBody,
+                         user: dict = Depends(require_permission("onboarding.start"))):
     try:
         repository = await resolve_repository_selection(
             body.repository.full_name, body.repository.branch,

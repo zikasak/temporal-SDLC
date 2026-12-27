@@ -4,7 +4,7 @@ import binascii
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.errors import http_error
-from app.api.routes.auth import require_user
+from app.api.routes.auth import require_permission, require_user
 from fastapi.responses import JSONResponse
 
 from app.tasks.deletion import DeletionFailed, delete_task_flow
@@ -46,7 +46,7 @@ async def list_workflows(request: Request, type: str | None = None,
 
 
 @router.delete("/{workflow_id}")
-async def delete_workflow(workflow_id: str, user: dict = Depends(require_user)):
+async def delete_workflow(workflow_id: str, user: dict = Depends(require_permission("flows.delete"))):
     """Delete a task flow for good; see app.tasks.deletion."""
     if len(workflow_id) > MAX_WORKFLOW_ID_LENGTH:
         raise HTTPException(status_code=404, detail="Task flow not found")

@@ -8,7 +8,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from app.api.routes.auth import require_first_user
+from app.api.routes.auth import require_permission
 from app.surfaces import approvals, service
 
 logger = logging.getLogger(__name__)
@@ -47,8 +47,8 @@ async def list_surfaces(repository: str | None = None, status: str | None = None
 
 @router.put('/{owner}/{repo}/{surface}/digests/{digest}/decision')
 async def decide(owner: str, repo: str, surface: str, digest: str, body: DecisionBody,
-                 user: dict = Depends(require_first_user)):
-    # require_first_user answers 403 for anyone but the administrator, by the database.
+                 user: dict = Depends(require_permission("surfaces.decide"))):
+    # require_permission answers 403 without the permission, by the database.
     full_name = f'{owner}/{repo}'
     if (not SEGMENT.fullmatch(owner) or not SEGMENT.fullmatch(repo)
             or not SURFACE_NAME.fullmatch(surface) or not DIGEST.fullmatch(digest.lower())):

@@ -3,9 +3,10 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.api.errors import http_error
+from app.auth import permissions as permission_catalog
 from app.auth import sessions, storage
 from app.auth.current import current_user_id
 from app.auth.limits import AttemptLimiter, SignInBusy, check_password, new_password_hash
@@ -74,15 +75,49 @@ async def require_user(request: Request) -> dict:
         raise http_error(exc) from None
 
 
-async def require_first_user(user: dict = Depends(require_user)) -> dict:
-    """Dependency: the first user, by the database rather than the token's own claim."""
+async def _fresh_user(user: dict) -> dict:
+    """The account row for a signed-in user, from the database rather than the token:
+    a token's admin claim can be forged or stale after a demotion."""
     try:
-        first = await storage.first_user_id()
+        row = await storage.get_user_by_id(user["id"])
     except Exception as exc:
         raise http_error(exc) from None
-    if user["id"] != first:
-        raise HTTPException(403, "Only the first user can register accounts.")
-    return user
+    if row is None:
+        raise HTTPException(401, "Sign in to continue.",
+                            headers={"WWW-Authenticate": "Bearer"})
+    return row
+
+
+async def require_admin(user: dict = Depends(require_user)) -> dict:
+    """Dependency: an administrator, by the database rather than the token's own claim."""
+    row = await _fresh_user(user)
+    if not row.get("is_admin"):
+        raise HTTPException(403, "Only an administrator can manage users.")
+    return {**user, "is_admin": True}
+
+
+def require_permission(permission: str):
+    """Dependency factory: a user with `permission`, an administrator always qualifying,
+    checked against the database on every request."""
+    if permission not in permission_catalog.PERMISSION_IDS:
+        raise ValueError(f"Unknown permission: {permission}")
+
+    async def dependency(user: dict = Depends(require_user)) -> dict:
+        row = await _fresh_user(user)
+        if row.get("is_admin"):
+            return {**user, "is_admin": True,
+                    "permissions": permission_catalog.effective_permissions(True, ())}
+        try:
+            granted = await storage.get_permissions(row["id"])
+        except Exception as exc:
+            raise http_error(exc) from None
+        if permission not in granted:
+            raise HTTPException(403, f"You do not have the '{permission}' permission. "
+                                      "Ask an administrator to grant it.")
+        return {**user, "is_admin": False,
+                "permissions": permission_catalog.effective_permissions(False, granted)}
+
+    return dependency
 
 
 def _client_address(request: Request) -> str:
@@ -94,9 +129,9 @@ def _client_address(request: Request) -> str:
     return chain[max(len(chain) - 1 - AUTH_TRUSTED_PROXY_HOPS, 0)]
 
 
-def _profile(user: dict) -> dict:
-    # admin: this user is the first one, who registers the others.
-    return {"login": user["login"], "expires_at": user["expires_at"], "admin": user["admin"]}
+def _profile(user: dict, *, admin: bool, permissions: list[str]) -> dict:
+    return {"login": user["login"], "expires_at": user["expires_at"], "admin": admin,
+            "permissions": permissions}
 
 
 def _limit_attempts(request: Request, limiter: AttemptLimiter | None = None,
@@ -118,8 +153,19 @@ def _new_account(body: Credentials) -> tuple[str, str]:
     return login, body.password
 
 
+async def _access(user: dict) -> tuple[bool, list[str]]:
+    """A user's role and effective permissions from the database."""
+    row = await storage.get_user_by_id(user["id"]) if user.get("id") else None
+    if row is None:
+        return False, []
+    granted = await storage.get_permissions(row["id"]) if not row.get("is_admin") else []
+    return bool(row.get("is_admin")), permission_catalog.effective_permissions(
+        bool(row.get("is_admin")), granted)
+
+
 def _issue(request: Request, response: Response, user: dict, admin: bool, session_id: str,
-           refresh_token: str, started: datetime | None = None) -> dict:
+           refresh_token: str, started: datetime | None = None,
+           permissions: list[str] | None = None) -> dict:
     """The Session body for a new access token of the session, with both cookies set."""
     token, expires = issue_token(user, session_id, admin)
     secure = "https" in (request.url.scheme, request.headers.get("x-forwarded-proto"))
@@ -131,14 +177,16 @@ def _issue(request: Request, response: Response, user: dict, admin: bool, sessio
     response.set_cookie(REFRESH_COOKIE, refresh_token, expires=refresh_expires, httponly=True,
                         samesite="strict", path=REFRESH_COOKIE_PATH, secure=secure)
     return {"access_token": token, "token_type": "bearer",
-            **_profile({**user, "expires_at": expires, "admin": admin}),
+            **_profile({**user, "expires_at": expires}, admin=admin,
+                       permissions=permissions if permissions is not None else []),
             "refresh_token": refresh_token}
 
 
 async def _start_session(request: Request, response: Response, user: dict,
-                         admin: bool) -> dict:
+                         admin: bool, permissions: list[str]) -> dict:
     session_id, refresh_token = await sessions.start_session(user["id"])
-    return _issue(request, response, user, admin, session_id, refresh_token)
+    return _issue(request, response, user, admin, session_id, refresh_token,
+                  permissions=permissions)
 
 
 def _clear_cookies(response: Response) -> None:
@@ -173,8 +221,8 @@ async def login(body: Credentials, request: Request, response: Response):
             logger.warning("Failed sign-in attempt")
             raise HTTPException(401, "Incorrect login or password.")
         check_configured()
-        admin = user["id"] == await storage.first_user_id()
-        return await _start_session(request, response, user, admin)
+        admin, permissions = await _access(user)
+        return await _start_session(request, response, user, admin, permissions)
     except Exception as exc:
         raise _auth_error(exc) from None
 
@@ -204,7 +252,8 @@ async def register(body: Credentials, request: Request, response: Response):
         if not user:
             raise closed
         logger.info("Registered the first user")
-        return await _start_session(request, response, user, True)
+        return await _start_session(request, response, user, True,
+                                   permission_catalog.effective_permissions(True, ()))
     except Exception as exc:
         raise _auth_error(exc) from None
 
@@ -265,34 +314,109 @@ async def refresh(request: Request, response: Response,
             if exc.reason == "revoked":
                 logger.warning("Refresh rejected: the session was revoked")
             return _refresh_rejected(exc.reason)
-        admin = session["id"] == await storage.first_user_id()
+        admin, permissions = await _access(session)
         return _issue(request, response, session, admin, session["session_id"], new_token,
-                      session["created_at"])
+                      session["created_at"], permissions=permissions)
     except Exception as exc:
         raise _auth_error(exc) from None
 
 
 @router.get("/me")
 async def me(user: dict = Depends(require_user)):
-    return _profile(user)
+    admin, permissions = await _access(user)
+    return _profile(user, admin=admin, permissions=permissions)
+
+
+def _user_view(user: dict) -> dict:
+    """One account as the Users page lists it: the permissions granted to it (an
+    administrator has every permission, whatever is granted)."""
+    return {"login": user["login"], "created_at": user["created_at"],
+            "admin": bool(user.get("is_admin")),
+            "permissions": permission_catalog.effective_permissions(
+                False, user.get("permissions") or [])}
 
 
 @router.get("/users")
-async def users(_: dict = Depends(require_first_user)):
+async def users(_: dict = Depends(require_admin)):
     try:
-        return [{"login": user["login"], "created_at": user["created_at"]}
-                for user in await storage.list_users()]
+        return [_user_view(user) for user in await storage.list_users()]
     except Exception as exc:
         raise http_error(exc) from None
 
 
+@router.get("/permissions")
+async def permissions(_: dict = Depends(require_admin)):
+    """The permissions an administrator can grant, with what each allows."""
+    return [{"id": permission.id, "label": permission.label,
+             "description": permission.description}
+            for permission in permission_catalog.PERMISSIONS]
+
+
+class RoleInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    is_admin: bool
+
+
+class PermissionsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    permissions: list[str]
+
+
+def _target_login(login: str) -> str:
+    try:
+        return storage.normalize_login(login)
+    except storage.InvalidLogin as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@router.patch("/users/{login}")
+async def set_role(login: str, body: RoleInput, _: dict = Depends(require_admin)):
+    """Promote a user to administrator or demote one; the last administrator cannot
+    be demoted."""
+    try:
+        updated = await storage.set_admin(_target_login(login), body.is_admin)
+        if updated is None:
+            raise HTTPException(404, "No such user.")
+        return _user_view({**updated, "permissions": await storage.get_permissions(updated["id"])})
+    except storage.LastAdminError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except Exception as exc:
+        raise _auth_error(exc) from None
+
+
+@router.put("/users/{login}/permissions")
+async def set_user_permissions(login: str, body: PermissionsInput,
+                               _: dict = Depends(require_admin)):
+    """Replace the permissions granted to a user with exactly these. Administrators
+    have every permission and cannot be granted or denied one by one."""
+    try:
+        if any(not isinstance(item, str) for item in body.permissions):
+            raise HTTPException(422, "permissions: a list of permission names.")
+        target = _target_login(login)
+        existing = await storage.get_user(target)
+        if existing is None:
+            raise HTTPException(404, "No such user.")
+        if existing.get("is_admin"):
+            raise HTTPException(422, "Administrators have every permission; demote the "
+                                      "user before granting permissions one by one.")
+        updated = await storage.set_permissions(target, list(dict.fromkeys(body.permissions)))
+        assert updated is not None  # the account was found above
+        return _user_view({**updated, "permissions": await storage.get_permissions(updated["id"])})
+    except storage.UnknownPermission as exc:
+        raise HTTPException(422, str(exc)) from None
+    except Exception as exc:
+        raise _auth_error(exc) from None
+
+
 @router.post("/users", status_code=201)
-async def create_user(body: Credentials, _: dict = Depends(require_first_user)):
+async def create_user(body: Credentials, _: dict = Depends(require_admin)):
     try:
         login, password = _new_account(body)
         user = await storage.create_user(login, await new_password_hash(password))
         if not user:
             raise HTTPException(409, f"{login} is already registered.")
-        return {"login": user["login"], "created_at": user["created_at"]}
+        return _user_view({**user, "permissions": []})
     except Exception as exc:
         raise _auth_error(exc) from None

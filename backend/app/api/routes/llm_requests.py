@@ -3,12 +3,13 @@ import re
 from typing import Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 from starlette.datastructures import UploadFile
 
 from app.api.errors import http_error, validation_detail
+from app.api.routes.auth import require_permission
 from app.api.routes.github import RepositoryInput
 from app.api.routes.requirements import ForkBody
 from app.asyncio_utils import run_sync
@@ -292,7 +293,8 @@ class ChatRequirementsBody(BaseModel):
 
 
 @router.post("/llm/requests/{request_id}/requirements-sessions", status_code=201)
-async def start_requirements_from_chat(request_id: str, request: Request):
+async def start_requirements_from_chat(request_id: str, request: Request,
+                                          user: dict = Depends(require_permission("requirements.start"))):
     """Start a requirements session in the chat's repository and branch from the
     confirmed (edited) preview."""
     _check_request_id(request_id, preparation=True)

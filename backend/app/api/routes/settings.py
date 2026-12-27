@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.api.errors import http_error, validation_detail
 from app.api.routes.auth import require_user
+from app.auth import permissions as permission_catalog
 from app.auth import storage as auth_storage
 from app.settings import build_cache
 from app.settings import endpoint as endpoints
@@ -46,21 +47,32 @@ def _error(exc: Exception) -> HTTPException:
     return http_error(exc)
 
 
-async def _is_admin(user: dict) -> bool:
-    # By the database rather than the token's own claim, like the account administration.
-    return user['id'] == await auth_storage.first_user_id()
+async def _effective_permissions(user: dict) -> list[str]:
+    # By the database rather than the token's own claim, like the account administration:
+    # administrators have every permission, others only the granted ones.
+    row = await auth_storage.get_user_by_id(user['id'])
+    if row is None:
+        return []
+    granted = await auth_storage.get_permissions(row['id']) if not row.get('is_admin') else []
+    return permission_catalog.effective_permissions(bool(row.get('is_admin')), granted)
+
+
+async def _has_permission(user: dict, permission: str) -> bool:
+    return permission in await _effective_permissions(user)
 
 
 def _view(settings: WorkflowSettings, agent: AgentSettings,
           providers: dict[str, ProviderOptions],
-          stored: endpoints.StoredEndpoint | None, admin: bool,
+          stored: endpoints.StoredEndpoint | None, permissions,
           registry: build_cache.StoredRegistry | None = None) -> dict[str, Any]:
     view = {**settings.model_dump(), 'agent': agent.model_dump(),
             'workflow_labels': WORKFLOW_LABELS,
             'providers': {adapter: options.model_dump() for adapter, options in providers.items()},
-            'openai_endpoint': endpoints.view(stored, admin=admin)}
-    if admin:
-        # Only the administrator sees the build cache registry, never its password.
+            # The endpoint's key state is shown only to those who may change it.
+            'openai_endpoint': endpoints.view(
+                stored, admin='settings.change_endpoint' in permissions)}
+    if 'settings.change_build_cache' in permissions:
+        # The registry, never its password, only to those who may change it.
         view['build_cache'] = build_cache.view(registry)
     return view
 
@@ -107,13 +119,14 @@ async def _settings_view(user: dict, refresh: bool) -> dict[str, Any]:
     discovery made at once (stored when it succeeds). Each provider carries `stale`: its
     stored list is missing or older than the maximum age."""
     try:
-        admin = await _is_admin(user)
+        permissions = await _effective_permissions(user)
         stored = await endpoints.get_stored_endpoint()
         settings = await storage.get_settings()
         agent = await storage.get_agent_settings()
         providers = await _refreshed_providers() if refresh else await _database_providers(stored)
-        registry = await build_cache.get_stored() if admin else None
-        view = _view(settings, agent, providers, stored, admin, registry)
+        registry = await build_cache.get_stored() \
+            if 'settings.change_build_cache' in permissions else None
+        view = _view(settings, agent, providers, stored, permissions, registry)
         max_age = lists_max_age_seconds()
         view['provider_max_age_seconds'] = max_age
         for entry in view['providers'].values():
@@ -178,9 +191,10 @@ async def _database_providers(stored: endpoints.StoredEndpoint | None) -> dict[s
 
 async def _save_build_cache(section: build_cache.BuildCacheInput | None, user: dict):
     try:
-        if not await _is_admin(user):
+        if not await _has_permission(user, 'settings.change_build_cache'):
             raise HTTPException(status_code=403, detail=(
-                'Only the administrator can change the build cache registry.'))
+                "You do not have the 'settings.change_build_cache' permission. "
+                'Ask an administrator to grant it.'))
         saved = await build_cache.save(section)
         logger.info('Removed the build cache registry' if saved is None
                     else 'Saved the build cache registry')
@@ -191,7 +205,7 @@ async def _save_build_cache(section: build_cache.BuildCacheInput | None, user: d
 
 @router.put('/build-cache')
 async def update_build_cache(body: Any = Body(...), user: dict = Depends(require_user)):
-    """Save the build cache registry; administrator only. Returns the build_cache section
+    """Save the build cache registry; settings.change_build_cache only. Returns the build_cache section
     as GET /settings shows it."""
     try:
         section = build_cache.BuildCacheInput.model_validate(body)
@@ -269,10 +283,11 @@ async def update_settings(body: Any = Body(...), user: dict = Depends(require_us
         if not isinstance(body, dict):
             raise HTTPException(status_code=422, detail='The body must be a JSON object.')
         changes_endpoint = 'openai_endpoint' in body
-        admin = await _is_admin(user)
-        if changes_endpoint and not admin:
-            raise HTTPException(status_code=403,
-                                detail='Only the administrator can change the OpenAI endpoint.')
+        permissions = await _effective_permissions(user)
+        if changes_endpoint and 'settings.change_endpoint' not in permissions:
+            raise HTTPException(status_code=403, detail=(
+                "You do not have the 'settings.change_endpoint' permission. "
+                'Ask an administrator to grant it.'))
         try:
             update = SettingsUpdate.model_validate(body)
         except ValidationError as exc:
@@ -286,6 +301,16 @@ async def update_settings(body: Any = Body(...), user: dict = Depends(require_us
         settings = WorkflowSettings(workflows=update.workflows)
         stored = await endpoints.get_stored_endpoint()
         saved = (await storage.get_settings()).workflows
+        # Only an actual change needs settings.change: the endpoint form always
+        # resends the saved workflows, so an endpoint-only save must not demand it.
+        saved_agent = await storage.get_agent_settings()
+        workflows_changed = any(item != saved.get(workflow)
+                                for workflow, item in settings.workflows.items())
+        if (workflows_changed or (update.agent is not None and update.agent != saved_agent)) \
+                and 'settings.change' not in permissions:
+            raise HTTPException(status_code=403, detail=(
+                "You do not have the 'settings.change' permission. "
+                'Ask an administrator to grant it.'))
         if changes_endpoint and update.openai_endpoint is None:
             using = [workflow for workflow in WORKFLOW_LABELS
                      if saved[workflow].adapter == 'openai'
@@ -326,7 +351,7 @@ async def update_settings(body: Any = Body(...), user: dict = Depends(require_us
                 raise HTTPException(status_code=422, detail=(
                     f'{WORKFLOW_LABELS[workflow]}: compaction must start within the '
                     f'model\'s context window of {model.context_window} tokens.'))
-        agent = update.agent or await storage.get_agent_settings()
+        agent = update.agent or saved_agent
         if changes_endpoint:
             await storage.save_settings(settings, endpoint, encrypted, update.agent)
             stored = await endpoints.get_stored_endpoint()
@@ -337,8 +362,9 @@ async def update_settings(body: Any = Body(...), user: dict = Depends(require_us
             providers = await _store_openai_list(endpoint, providers)
         else:
             await storage.save_settings(settings, agent=update.agent)
-        registry = await build_cache.get_stored() if admin else None
-        return _view(settings, agent, providers, stored, admin, registry)
+        registry = await build_cache.get_stored() \
+            if 'settings.change_build_cache' in permissions else None
+        return _view(settings, agent, providers, stored, permissions, registry)
     except _Conflict as exc:
         return JSONResponse(status_code=409, content=exc.body)
     except Exception as exc:

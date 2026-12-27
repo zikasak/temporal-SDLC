@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useHasPermission, useIsAdmin } from "./Surfaces";
 import { errorMessage, failure, isObject, readBody } from "./api";
 
-// A global skill (Agent Skills format) uploaded by the administrator, available to every
+// A global skill (Agent Skills format) uploaded with skills.manage, available to every
 // user's agents in its selected stages (workflow types).
 type GlobalSkill = {
   skill_id: string;
@@ -72,10 +73,13 @@ function StagePicker({ idPrefix, labels, selected, disabled, onChange }: {
 }
 
 /** The global skills: listed to every signed-in user; uploaded, replaced, given other
- * stages and deleted by the administrator only. */
-export default function GlobalSkills({ workflowLabels, admin }: {
-  workflowLabels: Record<string, string>; admin: boolean;
+ * stages and deleted with skills.manage. */
+export default function GlobalSkills({ workflowLabels }: {
+  workflowLabels: Record<string, string>;
 }) {
+  const isAdmin = useIsAdmin();
+  const canManageSkills = useHasPermission("skills.manage");
+  const admin = isAdmin || canManageSkills;
   const [skills, setSkills] = useState<GlobalSkill[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
@@ -209,7 +213,7 @@ export default function GlobalSkills({ workflowLabels, admin }: {
           plus optional files. A global skill is offered to the agents of every user's sessions in the stages
           selected for it; a repository's own skills in .agents/skills are offered in every stage and take the
           place of a global skill with the same name. Agents read skills as text only; nothing in a skill is run.
-          {admin ? "" : " Only the administrator can upload, change or delete them."}
+          {admin ? "" : " Only a user with the skills.manage permission can upload, change or delete them."}
         </p>
       </div>
       {loading && !skills ? <p role="status">Loading skills…</p> : skills && (

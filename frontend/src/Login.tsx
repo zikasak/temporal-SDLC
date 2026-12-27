@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { errorMessage, failure, readBody } from "./api";
 
-// admin: the first registered user, who registers the others.
-export type User = { login: string; expires_at: string; admin: boolean };
+// admin: an administrator, who has every permission and manages the other users.
+// permissions: the effective permissions; every permission for an administrator.
+export type User = { login: string; expires_at: string; admin: boolean; permissions: string[] };
 
 export function userRecord(value: unknown): User {
   if (typeof value !== "object" || value === null || typeof (value as User).login !== "string" ||
@@ -10,7 +11,9 @@ export function userRecord(value: unknown): User {
     throw new Error("The backend returned an invalid sign-in response.");
   }
   return { login: (value as User).login, expires_at: (value as User).expires_at,
-    admin: (value as User).admin === true };
+    admin: (value as User).admin === true,
+    permissions: Array.isArray((value as User).permissions)
+      ? (value as User).permissions.filter((item): item is string => typeof item === "string") : [] };
 }
 
 /** notice: why the user has to sign in again, such as an expired session. */

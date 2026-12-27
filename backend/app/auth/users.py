@@ -1,9 +1,14 @@
 """Manage user accounts from the host. The first account can also be registered in the
-browser, and its owner registers the others there; this resets and removes them.
+browser, and an administrator registers and manages the others there; this resets and
+removes accounts and changes roles and permissions directly.
 
     python -m app.auth.users add alice@example.com   # also resets an existing password
     python -m app.auth.users remove alice@example.com
     python -m app.auth.users list
+    python -m app.auth.users promote alice@example.com
+    python -m app.auth.users demote alice@example.com
+    python -m app.auth.users grant alice@example.com flows.delete
+    python -m app.auth.users revoke alice@example.com flows.delete
 """
 
 import argparse
@@ -31,14 +36,48 @@ async def _run(args: argparse.Namespace) -> None:
     await sessions.ensure_schema()
     if args.command == "list":
         for user in await storage.list_users():
-            print(user["login"])
+            role = "admin" if user.get("is_admin") else "member"
+            permissions = user.get("permissions") or []
+            print(f'{user["login"]} ({role})'
+                  + (f": {', '.join(permissions)}" if permissions else ""))
         return
     try:
         login = storage.normalize_login(args.login)
     except storage.InvalidLogin as exc:
         raise SystemExit(str(exc)) from None
+    if args.command in ("promote", "demote"):
+        try:
+            updated = await storage.set_admin(login, args.command == "promote")
+        except storage.LastAdminError as exc:
+            raise SystemExit(str(exc)) from None
+        if updated is None:
+            raise SystemExit(f"No user {login}.")
+        print(f"{'Promoted' if args.command == 'promote' else 'Demoted'} {login}.")
+        return
+    if args.command in ("grant", "revoke"):
+        existing = await storage.get_user(login)
+        if existing is None:
+            raise SystemExit(f"No user {login}.")
+        if existing.get("is_admin"):
+            raise SystemExit(f"{login} is an administrator, who has every permission.")
+        current = await storage.get_permissions(existing["id"])
+        wanted = list(dict.fromkeys(current if args.command == "grant" else
+                                     [item for item in current if item != args.permission]))
+        if args.command == "grant" and args.permission not in wanted:
+            wanted.append(args.permission)
+        try:
+            await storage.set_permissions(login, wanted)
+        except storage.UnknownPermission as exc:
+            raise SystemExit(str(exc)) from None
+        print(f"{'Granted' if args.command == 'grant' else 'Revoked'} {args.permission} "
+              f"for {login}.")
+        return
     if args.command == "remove":
-        if not await storage.remove_user(login):
+        try:
+            removed = await storage.remove_user(login)
+        except storage.LastAdminError as exc:
+            raise SystemExit(str(exc)) from None
+        if not removed:
             raise SystemExit(f"No user {login}.")
         print(f"Removed {login} and ended their sessions.")
         return
@@ -58,8 +97,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m app.auth.users", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("add", "remove"):
+    for name in ("add", "remove", "promote", "demote"):
         commands.add_parser(name).add_argument("login", help="username or email address")
+    for name in ("grant", "revoke"):
+        parser_ = commands.add_parser(name)
+        parser_.add_argument("login", help="username or email address")
+        parser_.add_argument("permission", help="a permission from app.auth.permissions")
     commands.add_parser("list")
     asyncio.run(_run(parser.parse_args()))
 

@@ -9,6 +9,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.routes import github, llm_requests, requirements
+from app.api.routes.auth import require_user
+from app.auth import storage as auth_storage
 from app.github import storage
 
 TOKEN = "ghs_SECRET_SENTINEL"
@@ -19,14 +21,29 @@ CREDENTIALS = {"app_id": 123, "private_key": PRIVATE_KEY}
 REPO = {"id": 42, "full_name": "octocat/private-project", "private": True, "default_branch": "main"}
 
 
-@pytest.fixture
-def http(github_connection):
-    github_connection(TOKEN)
+def admin_app(monkeypatch, *routers):
+    """The routers as the application mounts them, signed in as an administrator:
+    require_permission re-reads the role from the accounts table."""
+    async def get_user_by_id(user_id):
+        return {"id": user_id, "is_admin": True}
+
+    async def get_permissions(user_id):
+        return []
+
+    monkeypatch.setattr(auth_storage, "get_user_by_id", get_user_by_id)
+    monkeypatch.setattr(auth_storage, "get_permissions", get_permissions)
     app = FastAPI()
-    app.include_router(github.router)
-    app.include_router(llm_requests.router)
-    app.include_router(requirements.router)
-    return TestClient(app)
+    app.dependency_overrides[require_user] = lambda: {"id": 1, "login": "admin@example.com"}
+    for router in routers:
+        app.include_router(router)
+    return app
+
+
+@pytest.fixture
+def http(github_connection, monkeypatch):
+    github_connection(TOKEN)
+    return TestClient(admin_app(monkeypatch, github.router, llm_requests.router,
+                                requirements.router))
 
 
 def test_status_is_stored_metadata_not_a_credential_or_live_check(http, github_http, caplog):
