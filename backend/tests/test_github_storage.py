@@ -12,6 +12,8 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from app.api.routes.github import router
+from app.api.routes.auth import require_user
+from app.auth import storage as auth_storage
 from app.github import storage
 from app.github.errors import GitHubError
 
@@ -78,6 +80,23 @@ def use_connection_table(monkeypatch):
     return table
 
 
+def admin_app(monkeypatch):
+    """The router as the application mounts it, signed in as an administrator:
+    require_permission re-reads the role from the accounts table."""
+    async def get_user_by_id(user_id):
+        return {"id": user_id, "is_admin": True}
+
+    async def get_permissions(user_id):
+        return []
+
+    monkeypatch.setattr(auth_storage, "get_user_by_id", get_user_by_id)
+    monkeypatch.setattr(auth_storage, "get_permissions", get_permissions)
+    app = FastAPI()
+    app.dependency_overrides[require_user] = lambda: {"id": 1, "login": "admin@example.com"}
+    app.include_router(router)
+    return app
+
+
 @pytest.fixture
 def database(monkeypatch):
     key = Fernet.generate_key().decode()
@@ -87,7 +106,7 @@ def database(monkeypatch):
 
 
 async def test_connection_routes_persist_encrypt_validate_replace_and_disconnect(
-        database, github_http, app_private_key, caplog):
+        database, github_http, app_private_key, caplog, monkeypatch):
     responses, requests = github_http
     installations = [{"id": 99, "account": {"login": "octocat"}}]
     responses["/app"] = httpx.Response(200, json={"id": 123, "slug": "my-app", "untrusted": TOKEN})
@@ -96,8 +115,7 @@ async def test_connection_routes_persist_encrypt_validate_replace_and_disconnect
     responses["/app/installations/99/access_tokens"] = httpx.Response(201, json={"token": TOKEN})
     responses["/users/my-app[bot]"] = httpx.Response(200, json={"id": 77})
     credentials = {"app_id": 123, "private_key": app_private_key}
-    app = FastAPI()
-    app.include_router(router)
+    app = admin_app(monkeypatch)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
         initial = await http.get("/connectors/github/connection")
         assert initial.json()["configured"] is False
@@ -145,7 +163,7 @@ async def test_connection_routes_persist_encrypt_validate_replace_and_disconnect
 
 
 async def test_an_app_created_from_the_manifest_is_saved_and_connected_once_installed(
-        database, github_http, app_private_key, caplog):
+        database, github_http, app_private_key, caplog, monkeypatch):
     responses, requests = github_http
     installations = []
     responses["/app-manifests/v1.code/conversions"] = httpx.Response(201, json={
@@ -157,8 +175,7 @@ async def test_an_app_created_from_the_manifest_is_saved_and_connected_once_inst
     responses["/users/my-app[bot]"] = httpx.Response(200, json={"id": 77})
     # The app has no webhook secret yet: the first check turns its webhook on with one.
     responses["/app/hook/config"] = httpx.Response(200, json={})
-    app = FastAPI()
-    app.include_router(router)
+    app = admin_app(monkeypatch)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
         created = await http.post("/connectors/github/connection/manifest", json={"code": "v1.code"})
         assert created.status_code == 200

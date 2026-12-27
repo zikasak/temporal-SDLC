@@ -73,7 +73,11 @@ async def _run(args: argparse.Namespace) -> None:
               f"for {login}.")
         return
     if args.command == "remove":
-        if not await storage.remove_user(login):
+        try:
+            removed = await storage.remove_user(login)
+        except storage.LastAdminError as exc:
+            raise SystemExit(str(exc)) from None
+        if not removed:
             raise SystemExit(f"No user {login}.")
         print(f"Removed {login} and ended their sessions.")
         return

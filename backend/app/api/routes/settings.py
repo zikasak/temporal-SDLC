@@ -283,12 +283,7 @@ async def update_settings(body: Any = Body(...), user: dict = Depends(require_us
         if not isinstance(body, dict):
             raise HTTPException(status_code=422, detail='The body must be a JSON object.')
         changes_endpoint = 'openai_endpoint' in body
-        changes_settings = 'workflows' in body or 'agent' in body
         permissions = await _effective_permissions(user)
-        if changes_settings and 'settings.change' not in permissions:
-            raise HTTPException(status_code=403, detail=(
-                "You do not have the 'settings.change' permission. "
-                'Ask an administrator to grant it.'))
         if changes_endpoint and 'settings.change_endpoint' not in permissions:
             raise HTTPException(status_code=403, detail=(
                 "You do not have the 'settings.change_endpoint' permission. "
@@ -306,6 +301,16 @@ async def update_settings(body: Any = Body(...), user: dict = Depends(require_us
         settings = WorkflowSettings(workflows=update.workflows)
         stored = await endpoints.get_stored_endpoint()
         saved = (await storage.get_settings()).workflows
+        # Only an actual change needs settings.change: the endpoint form always
+        # resends the saved workflows, so an endpoint-only save must not demand it.
+        saved_agent = await storage.get_agent_settings()
+        workflows_changed = any(item != saved.get(workflow)
+                                for workflow, item in settings.workflows.items())
+        if (workflows_changed or (update.agent is not None and update.agent != saved_agent)) \
+                and 'settings.change' not in permissions:
+            raise HTTPException(status_code=403, detail=(
+                "You do not have the 'settings.change' permission. "
+                'Ask an administrator to grant it.'))
         if changes_endpoint and update.openai_endpoint is None:
             using = [workflow for workflow in WORKFLOW_LABELS
                      if saved[workflow].adapter == 'openai'
@@ -346,7 +351,7 @@ async def update_settings(body: Any = Body(...), user: dict = Depends(require_us
                 raise HTTPException(status_code=422, detail=(
                     f'{WORKFLOW_LABELS[workflow]}: compaction must start within the '
                     f'model\'s context window of {model.context_window} tokens.'))
-        agent = update.agent or await storage.get_agent_settings()
+        agent = update.agent or saved_agent
         if changes_endpoint:
             await storage.save_settings(settings, endpoint, encrypted, update.agent)
             stored = await endpoints.get_stored_endpoint()

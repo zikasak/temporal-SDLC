@@ -77,7 +77,9 @@ function StagePicker({ idPrefix, labels, selected, disabled, onChange }: {
 export default function GlobalSkills({ workflowLabels }: {
   workflowLabels: Record<string, string>;
 }) {
-  const admin = useIsAdmin() || useHasPermission("skills.manage");
+  const isAdmin = useIsAdmin();
+  const canManageSkills = useHasPermission("skills.manage");
+  const admin = isAdmin || canManageSkills;
   const [skills, setSkills] = useState<GlobalSkill[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);

@@ -524,3 +524,26 @@ async def test_build_cache_registry_is_the_administrators_and_never_shows_its_pa
     signed_in['id'] = ADMIN_ID
     assert (await client.delete('/settings/build-cache')).json()['address'] is None
     assert endpoint_table['registry'] is None
+
+
+async def test_endpoint_only_save_needs_only_the_endpoint_permission(
+        database, client, signed_in, endpoint_table, endpoint_server):
+    # The endpoint form resends the saved workflows unchanged: with only
+    # settings.change_endpoint, saving the endpoint must not demand settings.change.
+    signed_in['id'] = OTHER_ID
+    signed_in['granted'].add('settings.change_endpoint')
+    workflows = (await client.get('/settings')).json()['workflows']
+    response = await client.put('/settings', json={
+        'workflows': workflows,
+        'openai_endpoint': {'base_url': 'https://remote.test/v1/', 'api_key': 'new-key',
+                            'display_name': 'Remote'}})
+    assert response.status_code == 200, response.text
+    assert response.json()['openai_endpoint'] == {'base_url': 'https://remote.test/v1/',
+                                                  'display_name': 'Remote', 'api_key_set': True}
+    assert database['chat']['adapter'] == 'openai'  # workflows were kept as saved
+    # Changing a workflow at the same time still needs settings.change.
+    changed = {**workflows, 'chat': {'adapter': 'pi', 'model': 'openai/saved-pi-model',
+                                     'thinking_level': 'high'}}
+    response = await client.put('/settings', json={'workflows': changed,
+                                                   'openai_endpoint': None})
+    assert response.status_code == 403

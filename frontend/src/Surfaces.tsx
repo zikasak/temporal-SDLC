@@ -177,7 +177,9 @@ function Approval({ item, canDecide, onDecided }: {
 /** The runner code a delivery changed, in its flow panel: while it waits, the diff of the
  * runner files and, for a user with surfaces.decide, Approve and Reject. */
 export function RunnerApprovals({ approvals }: { approvals: SurfaceApproval[] }) {
-  const canDecide = useIsAdmin() || useHasPermission("surfaces.decide");
+  const isAdmin = useIsAdmin();
+  const hasDecisionPermission = useHasPermission("surfaces.decide");
+  const canDecide = isAdmin || hasDecisionPermission;
   const [decided, setDecided] = useState<SurfaceApproval[]>([]);
   if (!approvals.length) return null;
   const shown = approvals.map((item) => decided.reduce(withDecision, item));
@@ -203,7 +205,9 @@ export function RunnerApprovals({ approvals }: { approvals: SurfaceApproval[] })
 /** The Settings page's Surfaces section: every repository's surfaces and their runner
  * digests, pending, approved and rejected; decided with surfaces.decide. */
 export default function SurfaceSettings() {
-  const canDecide = useIsAdmin() || useHasPermission("surfaces.decide");
+  const isAdmin = useIsAdmin();
+  const hasDecisionPermission = useHasPermission("surfaces.decide");
+  const canDecide = isAdmin || hasDecisionPermission;
   const [items, setItems] = useState<SurfaceApproval[] | null>(null);
   const [error, setError] = useState("");
 

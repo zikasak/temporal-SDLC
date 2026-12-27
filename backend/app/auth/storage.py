@@ -163,21 +163,49 @@ async def create_user(login: str, password_hash: str, *,
 
 
 async def save_user(login: str, password_hash: str) -> bool:
-    """Create the user or replace their password; True when the user is new."""
+    """Create the user or replace their password; True when the user is new.
+
+    A new account is an administrator when no administrator exists yet, so the
+    first account created from the host (after the API has already started, with
+    its startup backfill already run) can manage the others. Replacing an
+    existing password never changes its role."""
     async with await connect() as conn:
+        await conn.execute("LOCK TABLE app.users IN EXCLUSIVE MODE")
+        has_admin = await (await conn.execute(
+            "SELECT 1 FROM app.users WHERE is_admin LIMIT 1")).fetchone() is not None
         cursor = await conn.execute("""
-            INSERT INTO app.users (login, password_hash) VALUES (%s, %s)
+            INSERT INTO app.users (login, password_hash, is_admin) VALUES (%s, %s, %s)
             ON CONFLICT (login) DO UPDATE SET
                 password_hash = EXCLUDED.password_hash, updated_at = now()
             RETURNING created_at = updated_at AS created
-        """, (login, password_hash))
+        """, (login, password_hash, not has_admin))
         row = await cursor.fetchone()
         assert row is not None  # the upsert returns its row
         return row["created"]
 
 
 async def remove_user(login: str) -> bool:
+    """Remove an account; False when there is no such account.
+
+    Removing the last administrator while another account remains raises
+    LastAdminError: the instance would be left with no administrator and
+    registration closed. Removing the only account is fine: registration
+    reopens for the next first account."""
     async with await connect() as conn:
+        await conn.execute("LOCK TABLE app.users IN EXCLUSIVE MODE")
+        user = await (await conn.execute(
+            "SELECT * FROM app.users WHERE login = %s", (login,))).fetchone()
+        if user is None:
+            return False
+        if user["is_admin"]:
+            admins = await (await conn.execute(
+                "SELECT count(*) AS count FROM app.users WHERE is_admin")).fetchone()
+            others = await (await conn.execute(
+                "SELECT count(*) AS count FROM app.users WHERE id <> %s", (user["id"],))).fetchone()
+            if admins["count"] <= 1 and others["count"] > 0:
+                raise LastAdminError(
+                    "The last administrator cannot be removed while other accounts remain; "
+                    "promote another account first.")
         cursor = await conn.execute("DELETE FROM app.users WHERE login = %s", (login,))
         return cursor.rowcount > 0
 

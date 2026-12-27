@@ -81,6 +81,28 @@ def use_accounts(monkeypatch, users):
             user["is_admin"] = False
         return user
 
+    async def save_user(login, password_hash):
+        user = users.get(login)
+        if user is not None:
+            user["password_hash"] = password_hash
+            return False
+        users[login] = {"id": 100 + len(users), "login": login,
+                        "password_hash": password_hash,
+                        "created_at": "2026-01-02T00:00:00Z",
+                        "is_admin": not any(other["is_admin"] for other in users.values()),
+                        "permissions": []}
+        return True
+
+    async def remove_user(login):
+        user = users.get(login)
+        if user is None:
+            return False
+        if user["is_admin"] and sum(1 for other in users.values()
+                                    if other["is_admin"]) <= 1 and len(users) > 1:
+            raise storage.LastAdminError("The last administrator cannot be removed.")
+        del users[login]
+        return True
+
     async def set_permissions(login, permissions):
         user = users.get(login)
         if user is None:
@@ -93,7 +115,7 @@ def use_accounts(monkeypatch, users):
         return user
 
     for function in (get_user, get_user_by_id, get_permissions, first_user_id, create_user,
-                     list_users, set_admin, set_permissions):
+                     list_users, save_user, remove_user, set_admin, set_permissions):
         monkeypatch.setattr(storage, function.__name__, function)
     return use_sessions(monkeypatch, users)
 
@@ -506,3 +528,29 @@ def test_a_permission_gates_the_action_it_names(http, monkeypatch):
     sign_in(http, login="carol@example.com", password="carol's own password")
     assert http.delete("/workflows/some-flow").status_code == 200
     assert deleted == ["some-flow"]
+
+
+async def test_save_user_makes_the_first_account_an_administrator(monkeypatch):
+    use_accounts(monkeypatch, {})
+    assert await storage.save_user("alice@example.com", "hash") is True
+    assert (await storage.get_user("alice@example.com"))["is_admin"] is True
+    # A second account is a member, and resetting a password keeps the role.
+    assert await storage.save_user("bob@example.com", "hash") is True
+    assert (await storage.get_user("bob@example.com"))["is_admin"] is False
+    assert await storage.save_user("alice@example.com", "new-hash") is False
+    assert (await storage.get_user("alice@example.com"))["is_admin"] is True
+
+
+async def test_remove_user_refuses_the_last_administrator(monkeypatch):
+    use_accounts(monkeypatch, {"alice@example.com": {
+        "id": 7, "login": "alice@example.com", "password_hash": "hash",
+        "created_at": "2026-01-01T00:00:00Z", "is_admin": True, "permissions": []},
+        "bob@example.com": {
+        "id": 8, "login": "bob@example.com", "password_hash": "hash",
+        "created_at": "2026-01-01T00:00:00Z", "is_admin": False, "permissions": []}})
+    with pytest.raises(storage.LastAdminError):
+        await storage.remove_user("alice@example.com")
+    assert await storage.remove_user("bob@example.com") is True
+    # The only account may be removed: registration reopens.
+    assert await storage.remove_user("alice@example.com") is True
+    assert await storage.remove_user("alice@example.com") is False
