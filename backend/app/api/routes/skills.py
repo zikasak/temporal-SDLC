@@ -1,4 +1,4 @@
-"""Global skills: listed to every signed-in user, managed by the administrator only."""
+"""Global skills: listed to every signed-in user, managed with skills.manage."""
 import json
 import logging
 from typing import Any
@@ -61,15 +61,22 @@ def _error(exc: Exception) -> HTTPException:
     return HTTPException(status_code=503, detail=STORAGE_UNAVAILABLE)
 
 
-async def _require_admin(user: dict) -> None:
+async def _require_permission(user: dict, permission: str) -> None:
     try:
         # By the database rather than the token's own claim, like the settings.
-        admin = user['id'] == await auth_storage.first_user_id()
+        row = await auth_storage.get_user_by_id(user['id'])
+        if row is None:
+            raise HTTPException(status_code=401, detail='Sign in to continue.',
+                                headers={'WWW-Authenticate': 'Bearer'})
+        if row.get('is_admin'):
+            return
+        granted = await auth_storage.get_permissions(row['id'])
     except (OSError, psycopg.Error) as exc:
         raise _error(exc) from exc
-    if not admin:
+    if permission not in granted:
         raise HTTPException(status_code=403,
-                            detail='Only the administrator can manage global skills.')
+                            detail=f"You do not have the '{permission}' permission. "
+                                   'Ask an administrator to grant it.')
 
 
 async def _bounded_body(request: Request) -> bytes:
@@ -163,7 +170,7 @@ async def list_global_skills() -> list[dict[str, Any]]:
 
 @router.post('', status_code=201, openapi_extra=UPLOAD_SCHEMA)
 async def upload_global_skill(request: Request, user: dict = Depends(require_user)):
-    await _require_admin(user)
+    await _require_permission(user, "skills.manage")
     try:
         skill, stages = await _upload(request)
         return await storage.create_skill(skill, stages)
@@ -174,7 +181,7 @@ async def upload_global_skill(request: Request, user: dict = Depends(require_use
 @router.put('/{skill_id}', openapi_extra=UPLOAD_SCHEMA)
 async def replace_global_skill(skill_id: str, request: Request,
                                user: dict = Depends(require_user)):
-    await _require_admin(user)
+    await _require_permission(user, "skills.manage")
     try:
         skill, stages = await _upload(request)
         return await storage.replace_skill(skill_id, skill, stages)
@@ -185,7 +192,7 @@ async def replace_global_skill(skill_id: str, request: Request,
 @router.patch('/{skill_id}')
 async def change_global_skill_stages(skill_id: str, body: Any = Body(...),
                                      user: dict = Depends(require_user)):
-    await _require_admin(user)
+    await _require_permission(user, "skills.manage")
     try:
         try:
             stages = StagesInput.model_validate(body)
@@ -198,7 +205,7 @@ async def change_global_skill_stages(skill_id: str, body: Any = Body(...),
 
 @router.delete('/{skill_id}', status_code=204)
 async def delete_global_skill(skill_id: str, user: dict = Depends(require_user)):
-    await _require_admin(user)
+    await _require_permission(user, "skills.manage")
     try:
         await storage.delete_skill(skill_id)
     except Exception as exc:

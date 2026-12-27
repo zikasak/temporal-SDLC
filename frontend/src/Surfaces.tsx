@@ -89,6 +89,12 @@ export function useIsAdmin() {
   return useContext(AdministratorContext);
 }
 
+/** The signed-in user's effective permissions, provided the same way. */
+export const PermissionsContext = createContext<string[]>([]);
+export function useHasPermission(permission: string) {
+  return useContext(PermissionsContext).includes(permission);
+}
+
 const STATUS_LABELS: Record<SurfaceStatus, string> = {
   pending: "Waiting for approval", approved: "Approved", rejected: "Rejected",
 };
@@ -105,10 +111,11 @@ function decisionPath(item: SurfaceApproval) {
     `${encodeURIComponent(item.surface)}/digests/${encodeURIComponent(item.digest)}/decision`;
 }
 
-/** One digest: its surface, status, decision and runner-file diff; the administrator can
- * approve or reject it while it is the surface's current one. Anyone else sees it read-only. */
-function Approval({ item, admin, onDecided }: {
-  item: SurfaceApproval; admin: boolean; onDecided: (item: SurfaceApproval) => void;
+/** One digest: its surface, status, decision and runner-file diff; a user with
+ * surfaces.decide can approve or reject it while it is the surface's current one.
+ * Anyone else sees it read-only. */
+function Approval({ item, canDecide, onDecided }: {
+  item: SurfaceApproval; canDecide: boolean; onDecided: (item: SurfaceApproval) => void;
 }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -133,7 +140,7 @@ function Approval({ item, admin, onDecided }: {
     }
   }
 
-  const canDecide = admin && item.current;
+  const decideNow = canDecide && item.current;
   return (
     <li className={`surface-approval surface-${item.status}`}>
       <div className="surface-summary">
@@ -156,7 +163,7 @@ function Approval({ item, admin, onDecided }: {
         <summary>Diff of the runner files</summary>
         <pre>{item.diff}</pre>
       </details>}
-      {canDecide && <div className="repository-actions surface-actions">
+      {decideNow && <div className="repository-actions surface-actions">
         {item.status !== "approved" && <button type="button" className="submit-button" disabled={!!busy}
           onClick={() => void decide("approve")}>{busy === "approve" ? "Approving…" : "Approve"}</button>}
         {item.status !== "rejected" && <button type="button" className="workflows-refresh" disabled={!!busy}
@@ -168,9 +175,9 @@ function Approval({ item, admin, onDecided }: {
 }
 
 /** The runner code a delivery changed, in its flow panel: while it waits, the diff of the
- * runner files and, for the administrator, Approve and Reject. */
+ * runner files and, for a user with surfaces.decide, Approve and Reject. */
 export function RunnerApprovals({ approvals }: { approvals: SurfaceApproval[] }) {
-  const admin = useIsAdmin();
+  const canDecide = useIsAdmin() || useHasPermission("surfaces.decide");
   const [decided, setDecided] = useState<SurfaceApproval[]>([]);
   if (!approvals.length) return null;
   const shown = approvals.map((item) => decided.reduce(withDecision, item));
@@ -181,12 +188,12 @@ export function RunnerApprovals({ approvals }: { approvals: SurfaceApproval[] })
       <h3 id="runner-approvals-title">Runner code</h3>
       {waiting && <p role="status">
         This delivery changed the runner code of {shown.length === 1 ? "a surface" : "surfaces"} and waits for
-        the administrator's decision before it runs {shown.length === 1 ? "it" : "them"}.
-        {!admin && " Only the administrator can approve or reject it."}
+        a decision before it runs {shown.length === 1 ? "it" : "them"}.
+        {!canDecide && " Only a user with the surfaces.decide permission can approve or reject it."}
       </p>}
       {rejected && <p role="alert">The runner code was rejected, which ended the delivery.</p>}
       <ul className="surface-list">
-        {shown.map((item) => <Approval key={`${item.surface}:${item.digest}`} item={item} admin={admin}
+        {shown.map((item) => <Approval key={`${item.surface}:${item.digest}`} item={item} canDecide={canDecide}
           onDecided={(updated) => setDecided((current) => [...current.filter((other) => !sameDigest(other, updated)), updated])} />)}
       </ul>
     </section>
@@ -194,10 +201,9 @@ export function RunnerApprovals({ approvals }: { approvals: SurfaceApproval[] })
 }
 
 /** The Settings page's Surfaces section: every repository's surfaces and their runner
- * digests, pending, approved and rejected; decided by the administrator only. */
-export default function SurfaceSettings({ admin: given }: { admin?: boolean }) {
-  const fromUser = useIsAdmin();
-  const admin = given ?? fromUser;
+ * digests, pending, approved and rejected; decided with surfaces.decide. */
+export default function SurfaceSettings() {
+  const canDecide = useIsAdmin() || useHasPermission("surfaces.decide");
   const [items, setItems] = useState<SurfaceApproval[] | null>(null);
   const [error, setError] = useState("");
 
@@ -228,8 +234,8 @@ export default function SurfaceSettings({ admin: given }: { admin?: boolean }) {
         <h2 id="surfaces-title">Surfaces</h2>
         <p>
           A repository declares what its tests can observe in <code>.sdlc/surfaces.yaml</code>. Each surface's
-          runner code is approved by the administrator before a delivery runs it; any change to its files
-          asks again.{!admin && " You can see the surfaces and their status; only the administrator can decide."}
+          runner code is approved before a delivery runs it; any change to its files
+          asks again.{!canDecide && " You can see the surfaces and their status; only a user with the surfaces.decide permission can decide."}
         </p>
       </div>
       {error && <p className="connector-error" role="alert">{error}</p>}
@@ -241,7 +247,7 @@ export default function SurfaceSettings({ admin: given }: { admin?: boolean }) {
           <ul className="surface-list">
             {(items ?? []).filter((item) => item.repository === repository).map((item) => (
               <Approval key={`${item.surface}:${item.digest}:${item.source}:${item.delivery_workflow_id ?? ""}`}
-                item={item} admin={admin} onDecided={decided} />
+                item={item} canDecide={canDecide} onDecided={decided} />
             ))}
           </ul>
         </div>

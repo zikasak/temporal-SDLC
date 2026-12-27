@@ -133,13 +133,18 @@ async def database(monkeypatch, endpoint_table):
 
 @pytest.fixture
 def signed_in(monkeypatch):
-    """The signed-in user: the administrator (the first user) unless changed."""
-    user = {'id': ADMIN_ID, 'login': 'admin@example.com'}
+    """The signed-in user: the administrator unless changed. `granted` holds the
+    permissions a non-administrator account has been granted in the test."""
+    user = {'id': ADMIN_ID, 'login': 'admin@example.com', 'granted': set()}
 
-    async def first_user_id():
-        return ADMIN_ID
+    async def get_user_by_id(user_id):
+        return {'id': user_id, 'is_admin': user_id == ADMIN_ID}
 
-    monkeypatch.setattr(settings_routes.auth_storage, 'first_user_id', first_user_id)
+    async def get_permissions(user_id):
+        return sorted(user['granted']) if user_id == OTHER_ID else []
+
+    monkeypatch.setattr(settings_routes.auth_storage, 'get_user_by_id', get_user_by_id)
+    monkeypatch.setattr(settings_routes.auth_storage, 'get_permissions', get_permissions)
     return user
 
 
@@ -359,7 +364,10 @@ async def test_only_the_administrator_changes_the_endpoint(
                                                        'openai_endpoint': section})
         assert response.status_code == 403
     assert database['chat']['adapter'] == 'openai'
-    # Without the section, their workflow settings are saved and the endpoint is kept.
+    # Workflow settings are a permission too: without it they are refused as well.
+    response = await client.put('/settings', json={'workflows': _all_pi(workflows)})
+    assert response.status_code == 403
+    signed_in['granted'].add('settings.change')
     response = await client.put('/settings', json={'workflows': _all_pi(workflows)})
     assert response.status_code == 200
     assert response.json()['openai_endpoint'] == {'display_name': None}

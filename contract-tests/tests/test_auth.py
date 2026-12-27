@@ -24,8 +24,12 @@ def test_registration_closes_once_an_account_exists(admin_session, anonymous):
 def test_profile_of_the_signed_in_user(admin_session, admin):
     response = admin.get("/auth/me")
     assert response.status_code == 200
-    assert response.json() == {"login": admin_session["login"],
-                               "expires_at": admin_session["expires_at"], "admin": True}
+    profile = response.json()
+    assert profile["login"] == admin_session["login"]
+    assert profile["expires_at"] == admin_session["expires_at"]
+    assert profile["admin"] is True
+    # An administrator has every permission.
+    assert "flows.delete" in profile["permissions"] and "onboarding.start" in profile["permissions"]
 
 
 def test_endpoints_require_sign_in(anonymous):

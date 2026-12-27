@@ -38,9 +38,22 @@ async def no_connection():
 
 
 def use_accounts(monkeypatch, users):
-    """Replace the accounts table with `users`, keyed by login."""
+    """Replace the accounts table with `users`, keyed by login. Each account gains an
+    `is_admin` flag (the earliest one, by default) and a `permissions` grant list."""
+    first = min(users.values(), key=lambda user: user["id"]) if users else None
+    for user in users.values():
+        user.setdefault("is_admin", user is first)
+        user.setdefault("permissions", [])
+
     async def get_user(login):
         return users.get(login)
+
+    async def get_user_by_id(user_id):
+        return next((user for user in users.values() if user["id"] == user_id), None)
+
+    async def get_permissions(user_id):
+        user = next((user for user in users.values() if user["id"] == user_id), None)
+        return sorted(user["permissions"]) if user else []
 
     async def first_user_id():
         return min((user["id"] for user in users.values()), default=None)
@@ -49,13 +62,38 @@ def use_accounts(monkeypatch, users):
         if login in users or (only_first and users):
             return None
         users[login] = {"id": 100 + len(users), "login": login, "password_hash": password_hash,
-                        "created_at": "2026-01-02T00:00:00Z"}
+                        "created_at": "2026-01-02T00:00:00Z", "is_admin": only_first,
+                        "permissions": []}
         return users[login]
 
     async def list_users():
         return sorted(users.values(), key=lambda user: user["login"])
 
-    for function in (get_user, first_user_id, create_user, list_users):
+    async def set_admin(login, is_admin):
+        user = users.get(login)
+        if user is None:
+            return None
+        if is_admin:
+            user["is_admin"] = True
+        elif user["is_admin"]:
+            if sum(1 for other in users.values() if other["is_admin"]) <= 1:
+                raise storage.LastAdminError("The last administrator cannot be demoted.")
+            user["is_admin"] = False
+        return user
+
+    async def set_permissions(login, permissions):
+        user = users.get(login)
+        if user is None:
+            return None
+        unknown = [item for item in permissions
+                   if item not in __import__("app.auth.permissions", fromlist=["x"]).PERMISSION_IDS]
+        if unknown:
+            raise storage.UnknownPermission(f"Unknown permission: {unknown[0]}")
+        user["permissions"] = list(dict.fromkeys(permissions))
+        return user
+
+    for function in (get_user, get_user_by_id, get_permissions, first_user_id, create_user,
+                     list_users, set_admin, set_permissions):
         monkeypatch.setattr(storage, function.__name__, function)
     return use_sessions(monkeypatch, users)
 
@@ -362,3 +400,109 @@ def test_refresh_without_a_signing_secret_is_unavailable(http, monkeypatch):
     token = sign_in(http).json()["refresh_token"]
     monkeypatch.setattr(tokens, "AUTH_JWT_SECRET", "")
     assert refresh(http, token).status_code == 503
+
+
+def _member(http, login="carol@example.com", password="carol's own password"):
+    assert sign_in(http).status_code == 200  # signed in as alice, the administrator
+    created = http.post("/auth/users", json={"login": login, "password": password})
+    assert created.status_code == 201, created.text
+    return created.json()
+
+
+def test_an_administrator_promotes_and_demotes_other_users(http):
+    member = _member(http)
+    assert member["admin"] is False and member["permissions"] == []
+    promoted = http.patch("/auth/users/carol@example.com", json={"is_admin": True})
+    assert promoted.status_code == 200 and promoted.json()["admin"] is True
+    # A second administrator can sign in as one and manage users.
+    assert sign_in(http, login="carol@example.com",
+                   password="carol's own password").json()["admin"] is True
+    demoted = http.patch("/auth/users/carol@example.com", json={"is_admin": False})
+    assert demoted.status_code == 200 and demoted.json()["admin"] is False
+    http.cookies.clear()
+    sign_in(http)
+    assert http.patch("/auth/users/nobody@example.com", json={"is_admin": True}).status_code == 404
+
+
+def test_the_last_administrator_cannot_be_demoted(http):
+    assert sign_in(http).status_code == 200
+    # Alice is the only administrator: demoting herself (the last admin) is refused.
+    assert http.patch("/auth/users/alice@example.com",
+                      json={"is_admin": False}).status_code == 409
+    assert http.get("/auth/me").json()["admin"] is True
+    # With a second administrator, one of them can be demoted, but not the last one left.
+    _member(http)
+    assert http.patch("/auth/users/carol@example.com",
+                      json={"is_admin": True}).status_code == 200
+    assert http.patch("/auth/users/alice@example.com",
+                      json={"is_admin": False}).status_code == 200
+    http.cookies.clear()
+    sign_in(http, login="carol@example.com", password="carol's own password")
+    assert http.patch("/auth/users/carol@example.com",
+                      json={"is_admin": False}).status_code == 409
+
+
+def test_an_administrator_grants_and_revokes_specific_permissions(http):
+    _member(http)
+    granted = http.put("/auth/users/carol@example.com/permissions",
+                       json={"permissions": ["flows.delete", "onboarding.start"]})
+    assert granted.status_code == 200
+    assert granted.json()["permissions"] == ["flows.delete", "onboarding.start"]
+    assert http.put("/auth/users/carol@example.com/permissions",
+                    json={"permissions": ["no.such.permission"]}).status_code == 422
+    assert http.put("/auth/users/nobody@example.com/permissions",
+                    json={"permissions": []}).status_code == 404
+    # Grants are visible on sign-in, and revoking replaces the whole set.
+    signed = sign_in(http, login="carol@example.com", password="carol's own password")
+    assert signed.json()["permissions"] == ["flows.delete", "onboarding.start"]
+    http.cookies.clear()
+    sign_in(http)
+    revoked = http.put("/auth/users/carol@example.com/permissions", json={"permissions": []})
+    assert revoked.status_code == 200 and revoked.json()["permissions"] == []
+    assert http.put("/auth/users/alice@example.com/permissions",
+                    json={"permissions": ["flows.delete"]}).status_code == 422
+
+
+def test_only_an_administrator_manages_users_and_permissions(http):
+    _member(http)
+    http.cookies.clear()
+    sign_in(http, login="carol@example.com", password="carol's own password")
+    assert http.get("/auth/users").status_code == 403
+    assert http.get("/auth/permissions").status_code == 403
+    assert http.post("/auth/users", json={"login": "dave@example.com",
+                                          "password": PASSWORD}).status_code == 403
+    assert http.patch("/auth/users/carol@example.com",
+                      json={"is_admin": True}).status_code == 403
+    assert http.put("/auth/users/carol@example.com/permissions",
+                    json={"permissions": ["flows.delete"]}).status_code == 403
+    # A forged admin claim in the token does not help: the database decides.
+    session_id = jwt.decode(http.cookies.get("access_token"), "s" * 32,
+                            algorithms=["HS256"])["sid"]
+    forged = jwt.encode({"sub": "101", "login": "carol@example.com", "admin": True,
+                         "sid": session_id, "exp": 4102444800}, "s" * 32, algorithm="HS256")
+    http.cookies.clear()
+    assert http.get("/auth/users", headers={"Authorization": f"Bearer {forged}"}).status_code == 403
+
+
+def test_a_permission_gates_the_action_it_names(http, monkeypatch):
+    from app.api.routes import workflows as workflow_routes
+    deleted = []
+
+    async def delete_task_flow(workflow_id, user):
+        deleted.append(workflow_id)
+        return {"deleted": workflow_id}
+
+    monkeypatch.setattr(workflow_routes, "delete_task_flow", delete_task_flow)
+    _member(http)
+    http.cookies.clear()
+    sign_in(http, login="carol@example.com", password="carol's own password")
+    assert http.delete("/workflows/some-flow").status_code == 403
+    assert deleted == []
+    http.cookies.clear()
+    sign_in(http)
+    assert http.put("/auth/users/carol@example.com/permissions",
+                    json={"permissions": ["flows.delete"]}).status_code == 200
+    http.cookies.clear()
+    sign_in(http, login="carol@example.com", password="carol's own password")
+    assert http.delete("/workflows/some-flow").status_code == 200
+    assert deleted == ["some-flow"]

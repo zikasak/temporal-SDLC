@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.api.downloads import session_document_download
 from app.api.errors import http_error
-from app.api.routes.auth import require_user
+from app.api.routes.auth import require_permission, require_user
 from app.api.routes.github import RepositoryInput
 from app.delivery import service as delivery_service
 from app.github.service import resolve_repository_selection
@@ -128,7 +128,8 @@ def _follow_up(session_id: str) -> bool:
 
 
 @router.post("/sessions", status_code=201)
-async def create_session(body: CreateBody):
+async def create_session(body: CreateBody,
+                         user: dict = Depends(require_permission("requirements.start"))):
     try:
         repository = await resolve_repository_selection(
             body.repository.full_name, body.repository.branch,

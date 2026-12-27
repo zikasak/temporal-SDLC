@@ -8,7 +8,7 @@ import { TASK_FLOW_DELETED } from "./DeleteTaskFlow";
 import Flows from "./Flows";
 import GitHubSettings from "./GitHubSettings";
 import Login, { userRecord, type User } from "./Login";
-import { AdministratorContext } from "./Surfaces";
+import { AdministratorContext, PermissionsContext } from "./Surfaces";
 import Users from "./Users";
 import Settings from "./Settings";
 import { PanelTools } from "./SessionDetails";
@@ -27,7 +27,7 @@ const pages: [Page, string][] = [
   ["flows", "Flows"],
   ["github", "GitHub"],
   ["settings", "Settings"],
-  // Shown to the first user only.
+  // Shown to administrators only.
   ["users", "Users"],
 ];
 // Shown on the sign-in form when a session could not be renewed.
@@ -241,6 +241,7 @@ function Shell() {
 
   return (
     <AdministratorContext.Provider value={user.admin === true}>
+    <PermissionsContext.Provider value={user.permissions}>
       <nav className="mode-switch" aria-label="Workflow">
         {available.map(([item, label]) => (
           <button
@@ -281,6 +282,7 @@ function Shell() {
       {shown === "github" && <GitHubSettings />}
       {shown === "users" && <Users />}
       {shown === "settings" && <Settings />}
+    </PermissionsContext.Provider>
     </AdministratorContext.Provider>
   );
 }

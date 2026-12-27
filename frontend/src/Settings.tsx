@@ -23,9 +23,9 @@ type ProviderOptions = {
 };
 // The openai adapter is listed only while an OpenAI endpoint is set up.
 type Providers = Partial<Record<Adapter, ProviderOptions>>;
-// Base URL and api_key_set are shown to the administrator only; the key never is.
+// Base URL and api_key_set are shown only to those who may change the endpoint; the key never is.
 type OpenAIEndpointView = { base_url?: string | null; display_name: string | null; api_key_set?: boolean };
-// The registry that keeps the Docker build cache onboarding agents read; administrator only,
+// The registry that keeps the Docker build cache onboarding agents read; settings.change_build_cache only,
 // its password never shown. An address starting with http:// is a registry without TLS.
 type BuildCacheView = { address: string | null; username: string | null; password_set: boolean };
 type SettingsResponse = {
@@ -420,7 +420,7 @@ export default function Settings() {
                   </label>
                   {compaction && <p id={`${key}-compaction-error`} className="settings-selection-error connector-error">{compaction}</p>}
                   {!selectionValid && <p id={`${key}-selection-error`} className="settings-selection-error connector-error">
-                    {!provider ? "The OpenAI endpoint is not set up, so this choice fails until it is. Choose another adapter, or have the administrator set up the endpoint." :
+                    {!provider ? "The OpenAI endpoint is not set up, so this choice fails until it is. Choose another adapter, or have someone with the settings.change_endpoint permission set up the endpoint." :
                       !providerModels.length ? (provider.error
                         ? "Refresh provider options or choose another adapter to verify this selection."
                         : "No model list is stored for this provider yet. Saving waits until one is.") :
@@ -511,8 +511,7 @@ export default function Settings() {
           onSaved={(registry) => setData((current) => current && { ...current, build_cache: registry })} />
       )}
       {data && (
-        <GlobalSkills workflowLabels={data.workflow_labels}
-          admin={typeof data.openai_endpoint.api_key_set === "boolean"} />
+        <GlobalSkills workflowLabels={data.workflow_labels} />
       )}
       {data && <SurfaceSettings />}
     </main>
@@ -532,7 +531,7 @@ function validBaseUrl(value: string) {
   }
 }
 
-/** The shared OpenAI endpoint, administrator only: saved with the saved workflow settings
+/** The shared OpenAI endpoint, settings.change_endpoint only: saved with the saved workflow settings
  * (PUT /settings), checked by the backend first; the API key is never shown again. */
 function OpenAIEndpointSettings({ settings, disabled, onBusyChange, onSaved }: {
   settings: SettingsResponse; disabled: boolean; onBusyChange: (busy: boolean) => void;
@@ -605,7 +604,7 @@ function OpenAIEndpointSettings({ settings, disabled, onBusyChange, onSaved }: {
     <section className="workflow-settings openai-endpoint-settings" aria-labelledby="openai-endpoint-heading">
       <div className="settings-heading">
         <h2 id="openai-endpoint-heading">OpenAI endpoint</h2>
-        <p>The OpenAI-compatible endpoint every model run and coding agent of the openai adapter uses. Only you, the administrator, can change it. Until a base URL is saved the openai adapter is not offered.</p>
+        <p>The OpenAI-compatible endpoint every model run and coding agent of the openai adapter uses. Only a user with the settings.change_endpoint permission can change it. Until a base URL is saved the openai adapter is not offered.</p>
       </div>
       <form className="message-form github-token-form" onSubmit={save}>
         <label htmlFor="openai-base-url">Base URL</label>
@@ -659,7 +658,7 @@ function registryHost(value: string) {
   return value.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
 }
 
-/** The registry that keeps the Docker build cache of onboarding agents, administrator only
+/** The registry that keeps the Docker build cache of onboarding agents, settings.change_build_cache only
  * (PUT and DELETE /settings/build-cache); its password is never shown again. */
 function BuildCacheSettings({ registry, onSaved }: {
   registry: BuildCacheView; onSaved: (saved: BuildCacheView) => void;
@@ -726,7 +725,7 @@ function BuildCacheSettings({ registry, onSaved }: {
     <section className="workflow-settings build-cache-settings" aria-labelledby="build-cache-heading">
       <div className="settings-heading">
         <h2 id="build-cache-heading">Build cache registry</h2>
-        <p>The Docker registry that keeps a build cache for each repository, so an onboarding agent's builds reuse the layers of earlier ones instead of building every one again. The worker's own builds write it; agents only read it, through a proxy that logs in for them. Only you, the administrator, can change it. Without one, each agent builds from scratch. It takes effect on workers that give agents a Docker daemon of their own (AGENT_DOCKER_DAEMON).</p>
+        <p>The Docker registry that keeps a build cache for each repository, so an onboarding agent's builds reuse the layers of earlier ones instead of building every one again. The worker's own builds write it; agents only read it, through a proxy that logs in for them. Only a user with the settings.change_build_cache permission can change it. Without one, each agent builds from scratch. It takes effect on workers that give agents a Docker daemon of their own (AGENT_DOCKER_DAEMON).</p>
       </div>
       <form className="message-form github-token-form" onSubmit={save}>
         <label htmlFor="build-cache-address">Registry address</label>
