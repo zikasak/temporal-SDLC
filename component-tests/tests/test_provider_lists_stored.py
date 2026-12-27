@@ -246,8 +246,11 @@ def _workflow_settings() -> WorkflowSettings:
 
 
 def _install_settings_collaborators(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def first_user_id() -> int:
-        return 1
+    async def get_user_by_id(user_id: int) -> dict[str, Any]:
+        return {"id": user_id, "is_admin": user_id == 1}
+
+    async def get_permissions(user_id: int) -> list[str]:
+        return []
 
     async def get_stored_endpoint() -> None:
         return None
@@ -261,7 +264,8 @@ def _install_settings_collaborators(monkeypatch: pytest.MonkeyPatch) -> None:
     async def get_stored() -> None:
         return None
 
-    patch_everywhere(monkeypatch, [auth_storage, settings_route], "first_user_id", first_user_id)
+    patch_everywhere(monkeypatch, [auth_storage, settings_route], "get_user_by_id", get_user_by_id)
+    patch_everywhere(monkeypatch, [auth_storage, settings_route], "get_permissions", get_permissions)
     patch_everywhere(monkeypatch, [endpoint_module, settings_route],
                      "get_stored_endpoint", get_stored_endpoint)
     patch_everywhere(monkeypatch, [settings_storage, settings_route], "get_settings", get_settings)
